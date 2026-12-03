@@ -9,8 +9,6 @@
 #include "chiaki/remote/holepunch.h"
 #ifdef Q_OS_MACOS
 #include "macWakeSleep.h"
-#elif defined(Q_OS_WINDOWS)
-#include "windowsWakeSleep.h"
 #endif
 #if CHIAKI_GUI_ENABLE_STEAM_SHORTCUT
 #include "steamtools.h"
@@ -442,10 +440,6 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     mac_wake_sleep = new MacWakeSleep(this);
     connect(mac_wake_sleep, &MacWakeSleep::wokeUp, this, &QmlBackend::resumeFromSleep);
     connect(ControllerManager::GetInstance(), &ControllerManager::ControllerMoved, mac_wake_sleep, &MacWakeSleep::simulateUserActivity);
-#elif defined(Q_OS_WINDOWS)
-    windows_wake_sleep = new WindowsWakeSleep(this);
-    connect(windows_wake_sleep, &WindowsWakeSleep::wokeUp, this, &QmlBackend::resumeFromSleep);
-    connect(windows_wake_sleep, &WindowsWakeSleep::sleeping, this, &QmlBackend::goToSleep);
 #endif
     refreshPsnToken();
 }
@@ -581,14 +575,6 @@ void QmlBackend::goToSleep()
 }
 void QmlBackend::resumeFromSleep()
 {
-#ifdef Q_OS_WINDOWS
-    if(windows_wake_sleep->getWakeState() == WindowsWakeState::AboutToSleep)
-    {
-        windows_wake_sleep->setWakeState(WindowsWakeState::Awake);
-        return;
-    }
-    windows_wake_sleep->setWakeState(WindowsWakeState::Awake);
-#endif
     if (resume_session) {
         qCInfo(chiakiGui) << "Resuming session...";
         resume_session = false;
@@ -719,11 +705,6 @@ void QmlBackend::profileChanged()
     mac_wake_sleep = new MacWakeSleep(this);
     connect(mac_wake_sleep, &MacWakeSleep::wokeUp, this, &QmlBackend::resumeFromSleep);
     connect(ControllerManager::GetInstance(), &ControllerManager::ControllerMoved, mac_wake_sleep, &MacWakeSleep::simulateUserActivity);
-#elif defined(Q_OS_WINDOWS)
-    windows_wake_sleep->deleteLater();
-    windows_wake_sleep = new WindowsWakeSleep(this);
-    connect(windows_wake_sleep, &WindowsWakeSleep::wokeUp, this, &QmlBackend::resumeFromSleep);
-    connect(windows_wake_sleep, &WindowsWakeSleep::sleeping, this, &QmlBackend::goToSleep);
 #endif
     refreshPsnToken();
     emit hostsChanged();
@@ -1007,20 +988,6 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
             session_info.hw_decoder = "vaapi";
             fallbackApplied = true;
         }
-#elif defined(Q_OS_WIN)
-        if (prefer_cuda)
-        {
-            qCInfo(chiakiGui) << "Renderer backend is OpenGL, falling back from vulkan decoder to cuda";
-            session_info.hw_decoder = "cuda";
-            fallbackApplied = true;
-        }
-        else
-        if (availableDecoders.contains("d3d11va"))
-        {
-            qCInfo(chiakiGui) << "Renderer backend is OpenGL, falling back from vulkan decoder to d3d11va";
-            session_info.hw_decoder = "d3d11va";
-            fallbackApplied = true;
-        }
 #elif defined(Q_OS_MACOS)
         if (availableDecoders.contains("videotoolbox"))
         {
@@ -1054,22 +1021,6 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
             qCInfo(chiakiGui) << "Auto hw decoder selecting vaapi";
             session_info.hw_decoder = "vaapi";
         }
-#elif defined(Q_OS_WIN)
-        if(!use_opengl_renderer && availableDecoders.contains("vulkan"))
-        {
-            qCInfo(chiakiGui) << "Auto hw decoder selecting vulkan";
-            session_info.hw_decoder = "vulkan";
-        }
-        else if(prefer_cuda)
-        {
-            qCInfo(chiakiGui) << "Auto hw decoder selecting cuda";
-            session_info.hw_decoder = "cuda";
-        }
-        else if(availableDecoders.contains("d3d11va"))
-        {
-            qCInfo(chiakiGui) << "Auto hw decoder selecting d3d11va";
-            session_info.hw_decoder = "d3d11va";
-        }
 #elif defined(Q_OS_MACOS)
         if(availableDecoders.contains("videotoolbox"))
         {
@@ -1095,17 +1046,6 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
             {
                 qCInfo(chiakiGui) << "Falling back to vaapi";
                 session_info.hw_decoder = "vaapi";
-            }
-#elif defined(Q_OS_WIN)
-            if(prefer_cuda)
-            {
-                qCInfo(chiakiGui) << "Falling back to cuda";
-                session_info.hw_decoder = "cuda";
-            }
-            else if(availableDecoders.contains("d3d11va"))
-            {
-                qCInfo(chiakiGui) << "Falling back to d3d11va";
-                session_info.hw_decoder = "d3d11va";
             }
 #endif
         }
@@ -1186,13 +1126,6 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
 
         sleep_inhibit->release();
         setDiscoveryEnabled(true);
-#ifdef Q_OS_WINDOWS
-        qCInfo(chiakiGui) << "Checking sleep state: ";
-        if(windows_wake_sleep->getWakeState() == WindowsWakeState::Awake)
-            QTimer::singleShot(2000, this, &QmlBackend::resumeFromSleep);
-        else
-            windows_wake_sleep->setWakeState(WindowsWakeState::Sleeping);
-#endif
     });
 
     connect(session, &StreamSession::LoginPINRequested, this, [this, connect_info](bool incorrect) {
@@ -1507,21 +1440,13 @@ void QmlBackend::setWebEngineHints(QQuickWebEngineProfile *profile)
     auto userAgent = profile->httpUserAgent();
     userAgent = userAgent.replace(QRegularExpression(" \\bQtWebEngine[^ ]*\\b"), "");
     userAgent = userAgent.replace(QRegularExpression("\\bChrome[^ ]*\\b"), QString("Chrome/%1.0.0.0").arg(chrome_version));
-#ifdef Q_OS_WINDOWS
-    userAgent = userAgent.replace("Windows NT 6.2", "Windows NT 10.0");
-    userAgent += QString(" Edg/%1.0.0.0").arg(chrome_version);
-#endif
     profile->setHttpUserAgent(userAgent);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     auto hints = profile->clientHints();
     hints->setFullVersion(QString("%1.0.0.0").arg(chrome_version));
     QMap<QString, QVariant> fullVersionList;
     fullVersionList.insert("Not A(Brand", "99.0.0.0");
-#ifdef Q_OS_WINDOWS
-    fullVersionList.insert("Microsoft Edge", QString("%1.0.0.0").arg(chrome_version));
-#else
     fullVersionList.insert("Google Chrome", QString("%1.0.0.0").arg(chrome_version));
-#endif
     fullVersionList.insert("Chromium", QString("%1.0.0.0").arg(chrome_version));
     hints->setFullVersionList(fullVersionList);
 #endif

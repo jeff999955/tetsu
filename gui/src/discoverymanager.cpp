@@ -6,17 +6,12 @@
 
 #include <cstring>
 
-#ifdef _WIN32
-#include <winsock2.h>
-#include <iphlpapi.h>
-#else
 #include <netinet/in.h>
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <netdb.h>
 #include <net/if.h>
 #include <ifaddrs.h>
-#endif
 
 #define PING_MS		500
 #define HOSTS_MAX	16
@@ -81,73 +76,6 @@ void DiscoveryManager::SetActive(bool active)
 			options.broadcast_num = 0;
 			QList<int32_t> broadcast_addresses;
 			bool status = false;
-#ifdef _WIN32
-			uint8_t loc_address[4] = {0};
-			uint8_t loc_mask[4] = {0};
-			uint8_t loc_broadcast[4] = {0};
-			PIP_ADAPTER_INFO pAdapterInfo;
-			PIP_ADAPTER_INFO pAdapter = NULL;
-#define MALLOC(x) HeapAlloc(GetProcessHeap(), 0, (x))
-#define FREE(x) HeapFree(GetProcessHeap(), 0, (x))
-			DWORD dwRetVal = 0;
-			ULONG ulOutBufLen = sizeof (IP_ADAPTER_INFO);
-			pAdapterInfo = (IP_ADAPTER_INFO *) MALLOC(sizeof (IP_ADAPTER_INFO));
-			if (pAdapterInfo == NULL) {
-				CHIAKI_LOGE(&log, "Error allocating memory needed to call GetAdaptersinfo\n");
-				return;
-			}
-			if (GetAdaptersInfo(pAdapterInfo, &ulOutBufLen) == ERROR_BUFFER_OVERFLOW) {
-				FREE(pAdapterInfo);
-				pAdapterInfo = (IP_ADAPTER_INFO *) MALLOC(ulOutBufLen);
-				if (pAdapterInfo == NULL) {
-					CHIAKI_LOGE(&log, "Error allocating memory needed to call GetAdaptersinfo\n");
-					return;
-				}
-			}
-
-			if ((dwRetVal = GetAdaptersInfo(pAdapterInfo, &ulOutBufLen)) == NO_ERROR) {
-				pAdapter = pAdapterInfo;
-				while (pAdapter) {
-					if(pAdapter->Type != IF_TYPE_IEEE80211 && pAdapter->Type != MIB_IF_TYPE_ETHERNET)
-					{
-						pAdapter = pAdapter->Next;
-						continue;
-					}
-					for(IP_ADDR_STRING *str = &pAdapter->IpAddressList; str != NULL; str = str->Next)
-					{
-						if(strcmp(str->IpAddress.String, "") == 0)
-						{
-							continue;
-						}
-						if(strcmp(str->IpAddress.String, "0.0.0.0") == 0)
-						{
-							continue;
-						}
-						inet_pton(AF_INET, str->IpAddress.String, &loc_address);
-						inet_pton(AF_INET, str->IpMask.String, &loc_mask);
-						for(int i = 0; i < 4; i++)
-						{
-							loc_broadcast[i] = loc_address[i] | ~loc_mask[i];
-						}
-						uint32_t final = 0;
-						memcpy(&final, &loc_broadcast, 4);
-						char address[INET_ADDRSTRLEN];
-						inet_ntop(AF_INET, &loc_broadcast, address, INET_ADDRSTRLEN);
-						if(!broadcast_addresses.contains(final))
-							broadcast_addresses.append(final);
-						status = true;
-					}
-					pAdapter = pAdapter->Next;
-				}
-			} else {
-				CHIAKI_LOGE(&log, "GetAdaptersInfo failed with error: %d\n", dwRetVal);
-
-			}
-			if (pAdapterInfo)
-				FREE(pAdapterInfo);
-#undef MALLOC
-#undef FREE
-#else
 			struct ifaddrs *local_addrs, *current_addr;
 			struct sockaddr_in *res4 = NULL;
 
@@ -180,7 +108,6 @@ void DiscoveryManager::SetActive(bool active)
 				status = true;
 			}
 			freeifaddrs(local_addrs);
-#endif
 			if(status)
 			{
 				options.broadcast_addrs = (struct sockaddr_storage *)malloc(broadcast_addresses.size() * sizeof(struct sockaddr_storage));

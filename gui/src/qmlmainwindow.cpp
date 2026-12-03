@@ -4975,8 +4975,6 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
             Q_UNREACHABLE();
 #elif defined(Q_OS_MACOS)
         vk_exts[0] = VK_EXT_METAL_SURFACE_EXTENSION_NAME;
-#elif defined(Q_OS_WIN)
-        vk_exts[0] = VK_KHR_WIN32_SURFACE_EXTENSION_NAME;
 #endif
 
         const char *opt_extensions[] = {
@@ -5009,8 +5007,6 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
             GET_PROC(vkCreateXcbSurfaceKHR)
 #elif defined(Q_OS_MACOS)
         GET_PROC(vkCreateMetalSurfaceEXT)
-#elif defined(Q_OS_WIN)
-        GET_PROC(vkCreateWin32SurfaceKHR)
 #endif
         GET_PROC(vkDestroySurfaceKHR)
         GET_PROC(vkGetPhysicalDeviceQueueFamilyProperties)
@@ -5969,12 +5965,6 @@ void QmlMainWindow::createSwapchain()
     surfaceInfo.sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT;
     surfaceInfo.pLayer = reinterpret_cast<const CAMetalLayer*>(layer);
     err = vk_funcs.vkCreateMetalSurfaceEXT(placebo_vk_inst->instance, &surfaceInfo, nullptr, &surface);
-#elif defined(Q_OS_WIN)
-    VkWin32SurfaceCreateInfoKHR surfaceInfo = {};
-    surfaceInfo.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
-    surfaceInfo.hinstance = GetModuleHandle(nullptr);
-    surfaceInfo.hwnd = reinterpret_cast<HWND>(winId());
-    err = vk_funcs.vkCreateWin32SurfaceKHR(placebo_vk_inst->instance, &surfaceInfo, nullptr, &surface);
 #endif
 
     if (err != VK_SUCCESS) {

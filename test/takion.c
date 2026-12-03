@@ -11,12 +11,10 @@
 
 #include "test_log.h"
 
-#ifndef _WIN32
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/time.h>
-#endif
 
 
 static MunitResult test_av_packet_parse(const MunitParameter params[], void *user)
@@ -202,7 +200,6 @@ static MunitResult test_takion_format_congestion(const MunitParameter params[], 
 	return MUNIT_OK;
 }
 
-#ifndef _WIN32
 typedef struct takion_teardown_test_t
 {
 	ChiakiTakion takion;
@@ -242,13 +239,9 @@ static void takion_test_write_header(uint8_t *buf, uint32_t tag, uint8_t chunk_t
 	buf[1 + 0xc] = chunk_type;
 	*((chiaki_unaligned_uint16_t *)(buf + 1 + 0xe)) = htons((uint16_t)(payload_size + 4));
 }
-#endif
 
 static MunitResult test_takion_send_after_receive_error(const MunitParameter params[], void *user)
 {
-#ifdef _WIN32
-	return MUNIT_SKIP;
-#else
 	// Fake console: a UDP socket on localhost that completes the Takion handshake
 	int peer = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 	munit_assert_int(peer, >=, 0);
@@ -323,7 +316,6 @@ static MunitResult test_takion_send_after_receive_error(const MunitParameter par
 
 	munit_assert_int(err, ==, CHIAKI_ERR_DISCONNECTED);
 	return MUNIT_OK;
-#endif
 }
 
 MunitTest tests_takion[] = {

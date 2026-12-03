@@ -6,14 +6,6 @@ if sys.version_info < (3, 0, 0):
 	print("DO NOT use Python 2.\nEVER.\nhttps://pythonclock.org")
 	exit(1)
 
-import platform
-oldexit = exit
-def exit(code):
-	if platform.system() == "Windows":
-		import atexit
-		input("Press Enter to exit.")
-	oldexit(code)
-
 if sys.stdout.encoding.lower() == "ascii":
 	import codecs
 	sys.stdout = codecs.getwriter('utf-8')(sys.stdout.buffer)
@@ -23,23 +15,8 @@ try:
 	import requests
 except ImportError as e:
 	print(e)
-	if platform.system() == "Windows":
-		from distutils.util import strtobool
-		a = input("The requests module is not available. Should we try to install it automatically using pip? [y/n] ")
-		while True:
-			try:
-				a = strtobool(a)
-				break
-			except ValueError:
-				a = input("Please answer with y or n: ")
-		if a == 1:
-			import subprocess
-			subprocess.call([sys.executable, "-m", "pip", "install", "requests"])
-		else:
-			exit(1)
-	else:
-		print("\"requests\" is not available. Install it with pip or your distribution's package manager.")
-		exit(1)
+	print("\"requests\" is not available. Install it with pip or your distribution's package manager.")
+	exit(1)
 
 import requests
 

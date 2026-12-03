@@ -15,10 +15,6 @@ endif()
 find_package(Qt6 COMPONENTS WebEngineQuick)
 find_package(Qt6 COMPONENTS DBus)
 
-if(WIN32)
-	add_definitions(-DWIN32_LEAN_AND_MEAN)
-endif()
-
 set(SOURCE_FILES
 	include/exception.h
 	src/main.cpp
@@ -59,12 +55,6 @@ set(RESOURCE_FILES "")
 
 if(APPLE)
 	list(APPEND RESOURCE_FILES "chiaking.icns")
-elseif(WIN32)
-	configure_file(
-		${CMAKE_CURRENT_SOURCE_DIR}/chiaking.rc.in
-		${CMAKE_CURRENT_SOURCE_DIR}/chiaking.rc
-		@ONLY)
-	list(APPEND RESOURCE_FILES "chiaking.rc")
 endif()
 
 if(APPLE)
@@ -74,14 +64,9 @@ if(APPLE)
 		include/macWakeSleep.h
 		src/macWakeSleep.cpp
 	)
-elseif(WIN32)
-	list(APPEND SOURCE_FILES
-		include/windowsWakeSleep.h
-		src/windowsWakeSleep.cpp
-	)
 endif()
 
-add_executable(chiaki WIN32
+add_executable(chiaki
 		${RESOURCE_FILES}
 		${SOURCE_FILES}
 )
@@ -98,7 +83,7 @@ if(CHIAKI_ENABLE_CLI)
 endif()
 
 target_link_libraries(chiaki Qt::Core Qt::Gui Qt::GuiPrivate Qt::Concurrent Qt::Svg Qt::Qml Qt::Quick Qt::Widgets)
-if (${Qt6DBus_FOUND} AND NOT WIN32)
+if (${Qt6DBus_FOUND})
 	target_link_libraries(chiaki Qt::DBus)
 if (NOT APPLE)
 	target_compile_definitions(chiaki PRIVATE CHIAKI_HAVE_DBUS)

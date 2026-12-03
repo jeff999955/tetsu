@@ -65,7 +65,6 @@ static MunitParameterEnum params[] = {
 		{ NULL, NULL }
 };
 
-#ifndef _WIN32
 #include <chiaki/thread.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -135,7 +134,6 @@ static MunitResult test_http_recv_header_too_long(const MunitParameter params[],
 	}
 	return MUNIT_OK;
 }
-#endif
 
 MunitTest tests_http[] = {
 	{
@@ -146,7 +144,6 @@ MunitTest tests_http[] = {
 		MUNIT_TEST_OPTION_NONE,
 		params
 	},
-#ifndef _WIN32
 	{
 		"/recv_http_header_split",
 		test_http_recv_header_split,
@@ -163,6 +160,5 @@ MunitTest tests_http[] = {
 		MUNIT_TEST_OPTION_NONE,
 		NULL
 	},
-#endif
 	{ NULL, NULL, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL }
 };
