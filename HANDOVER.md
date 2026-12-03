@@ -166,6 +166,17 @@ Acceptance: **the app can be invoked through the terminal.** That is,
 `build/gui/chiaki.app/Contents/MacOS/chiaki`, unsigned and straight from the build tree,
 starts and works from a terminal command.
 
+Status (2026-12-03): **met.** Tested by the owner on the unsigned build-tree app:
+
+| Check | Result |
+|---|---|
+| Starts from the terminal | Works |
+| PSN login (external browser; macOS skips the WebEngine view by default) | Works: "PSN Remote Connection Tokens Generated" |
+| Stream to the owner's PS5 | Works |
+| Controller over SDL2 | Works |
+| Audio | Works |
+| Microphone | Not tested. The owner does not use it. `macMicPermission.m` is kept. |
+
 ### Step 5. iOS spike
 
 Start this step only after Step 4 passes.
