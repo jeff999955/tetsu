@@ -113,7 +113,9 @@ ctest --test-dir build-lib --output-on-failure
 build-lib/test/chiaki-unit --no-fork
 ```
 
-`$VENV` is a uv venv: `uv venv $VENV && uv pip install --python $VENV/bin/python 'protobuf>=7.36,<7.37'`.
+`$VENV` is a Python venv with protobuf: `python3 -m venv $VENV && $VENV/bin/pip install 'protobuf>=7.36,<7.37'`.
+The baseline itself was measured with an equivalent uv-made venv (Python 3.12.13). A rebuild with a `python3 -m venv` venv (Python 3.14.7) gives the same result, 125 of 125.
+`PYTHON_EXECUTABLE`, the legacy variable, is the one that matters. nanopb's generator runs through it. Setting only `Python_EXECUTABLE` leaves Homebrew's Python in use, and that Python has no protobuf.
 
 **PASSES** (exit 0). Configure summary:
 
