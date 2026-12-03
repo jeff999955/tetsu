@@ -11,8 +11,8 @@
 #   -h        help
 #
 # Prerequisites (once):
-#   brew install cmake ninja pkg-config qt@6 ffmpeg openssl@3 opus json-c libevent \
-#       sdl2 libplacebo little-cms2 speexdsp miniupnpc protobuf protobuf@29 nasm
+#   brew install cmake ninja pkg-config qt@6 ffmpeg openssl@3 opus \
+#       sdl2 libplacebo little-cms2 speexdsp protobuf protobuf@29 nasm
 #   git submodule update --init --recursive
 # The script creates .venv with Python protobuf matched to protoc (see BASELINE.md §8).
 #
@@ -98,9 +98,6 @@ cmake_args=(
 	-DCMAKE_PREFIX_PATH="$ssl;$P/opt/qt@6;$P/opt/protobuf@29"
 	-DPYTHON_EXECUTABLE="$py" -DPython_EXECUTABLE="$py" -DPython3_EXECUTABLE="$py"
 )
-if [[ "$gui" == OFF ]] && ! brew list miniupnpc >/dev/null 2>&1; then
-	cmake_args+=(-DCHIAKI_LIB_MINIUPNPC_EXTERNAL_PROJECT=ON)
-fi
 
 echo "==> Configuring ($build_type, GUI=$gui) in $build_dir"
 cmake "${cmake_args[@]}"

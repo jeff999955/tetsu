@@ -17,7 +17,7 @@ function(chiaki_setup_dependencies)
 	set(BUILD_SHARED_LIBS OFF)
 	# A configure check must not find a function that the SDK has but the deployment target
 	# lacks; otherwise the binary needs a newer OS than CMAKE_OSX_DEPLOYMENT_TARGET says.
-	# Seen with libevent and pipe2 at a macOS 15 target; it matters again for iOS.
+	# Seen with pipe2 at a macOS 15 target; it matters again for iOS.
 	string(APPEND CMAKE_REQUIRED_FLAGS " -Werror=unguarded-availability -Werror=unguarded-availability-new")
 
 	if(CHIAKI_LIB_ENABLE_OPUS)
@@ -42,25 +42,6 @@ function(chiaki_setup_dependencies)
 		endif()
 		target_include_directories(opus SYSTEM INTERFACE "$<BUILD_INTERFACE:${bridge}>")
 	endif()
-
-	# libevent 2.1 declares CMake 3.1 as its minimum, which CMake 4 no longer accepts
-	set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
-	CPMAddPackage(
-		NAME libevent
-		VERSION 2.1.13
-		URL https://github.com/libevent/libevent/releases/download/release-2.1.13-stable/libevent-2.1.13-stable.tar.gz
-		URL_HASH SHA256=f7e9383b8c0baa81b687e5b5eecc01beefaf1b19b64151d95ed61647fe7a315c
-		EXCLUDE_FROM_ALL YES
-		SYSTEM YES
-		OPTIONS
-			"EVENT__LIBRARY_TYPE STATIC"
-			"EVENT__DISABLE_OPENSSL ON"
-			"EVENT__DISABLE_MBEDTLS ON"
-			"EVENT__DISABLE_TESTS ON"
-			"EVENT__DISABLE_REGRESS ON"
-			"EVENT__DISABLE_SAMPLES ON"
-			"EVENT__DISABLE_BENCHMARK ON"
-	)
 endfunction()
 
 chiaki_setup_dependencies()
