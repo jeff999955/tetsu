@@ -1,6 +1,11 @@
 
 cmake_minimum_required(VERSION 3.10)
 
+# One fixed minimum macOS, set before project() so every target and Info.plist use it.
+# Homebrew's libraries are built for the build machine's macOS, so a Homebrew build still
+# needs that macOS at run time; the fork-built pinned dependency set (HANDOVER Step 3) removes that limit.
+set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Minimum macOS version" FORCE)
+
 project(chiaki)
 
 # Like option(), but the value can also be AUTO
@@ -45,23 +50,9 @@ set(CPACK_PACKAGE_VERSION_MINOR ${CHIAKI_VERSION_MINOR})
 set(CPACK_PACKAGE_VERSION_PATCH ${CHIAKI_VERSION_PATCH})
 include(CPack)
 
-if(APPLE)
-	if(CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "arm64")
-		# The app bundles Homebrew's libraries, which are built for the macOS they were installed on,
-		# so the app can't run on anything older than the build machine's macOS; say so in Info.plist
-		execute_process(COMMAND sw_vers -productVersion OUTPUT_VARIABLE CHIAKI_HOST_MACOS_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE)
-		string(REGEX MATCH "^[0-9]+" CHIAKI_HOST_MACOS_MAJOR "${CHIAKI_HOST_MACOS_VERSION}")
-		if(NOT CHIAKI_HOST_MACOS_MAJOR)
-			message(FATAL_ERROR "Could not read the macOS version from sw_vers: '${CHIAKI_HOST_MACOS_VERSION}'")
-		endif()
-		set(CMAKE_OSX_DEPLOYMENT_TARGET ${CHIAKI_HOST_MACOS_MAJOR}.0 CACHE STRING "Minimum OS X deployment version" FORCE)
-	else()
-		set(CMAKE_OSX_DEPLOYMENT_TARGET 12.0 CACHE STRING "Minimum OS X deployment version" FORCE)
-	endif()
-endif()
-
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
-set(CMAKE_CXX_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 if(CHIAKI_USE_SYSTEM_JERASURE)
 	if(CHIAKI_USE_SYSTEM_JERASURE STREQUAL AUTO)

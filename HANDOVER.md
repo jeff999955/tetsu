@@ -82,6 +82,7 @@ The agent must not reopen these.
 | Repository | Private fork. It already exists. |
 | Upstream | **Hard fork.** The fork branches away from `streetpea/chiaki-ng` and does not rebase onto it. The owner accepts every future PS5 firmware change as his own work. |
 | Architecture | Apple Silicon. The owner has no Intel Mac. |
+| Dependencies | No vcpkg. The fork builds its own pinned libraries from source. Qt comes from Qt's official binaries or a self-built Qt, supplied by the developer. (2026-12-03) |
 
 ## 5. Instructions
 
@@ -125,8 +126,14 @@ Upstream bundles Homebrew's libraries. Thus the root `CMakeLists.txt` forces
 `CMAKE_OSX_DEPLOYMENT_TARGET` to the **build machine's** macOS major version on arm64. The
 app then cannot run on an older macOS than the machine that built it.
 
-1. Replace the Homebrew bundle with a pinned dependency set. Use vcpkg, because
-   `vcpkg.json` exists already.
+1. Replace the Homebrew bundle with a pinned dependency set that the fork builds itself
+   (owner decision, 2026-12-03: **no vcpkg**; `vcpkg.json` is removed). Every library is
+   built from source at a pinned version, for a target the build chooses: macOS now,
+   iOS later. Pure-CMake libraries can come through CMake itself (`FetchContent` or
+   CPM.cmake); the others (FFmpeg, libplacebo, MoltenVK and the autotools ones) come
+   through a build script or `ExternalProject`. **Qt is not built by the fork:** the
+   developer supplies it, either Qt's official binaries (for example through
+   `aqtinstall`) or a self-built Qt, and points `CMAKE_PREFIX_PATH` at it.
 2. Set one fixed deployment target. Do not read it from `sw_vers`.
 3. Raise `CMAKE_CXX_STANDARD` from 11 to 17 or 20.
 
@@ -164,7 +171,7 @@ from a build.
 |---|---|
 | `CHIAKI_ENABLE_STEAMDECK_NATIVE` defaults to **ON**. It fails configuration when HIDAPI or FFTW3 are absent. | A stock macOS configure may need two dependencies that the fork then deletes. |
 | `CHIAKI_ENABLE_SETSU` turns itself off when SDL2 is 2.0.14 or newer. | It is probably inert on macOS already. Confirm it. |
-| curl must have experimental WebSocket support. | Confirm which dependency path supplies it, and whether vcpkg's curl does. |
+| curl must have experimental WebSocket support. | The bundled `third-party/curl` submodule (8.11.1) is built with WebSockets; keep it. |
 | libplacebo uses Vulkan. On Apple it runs through MoltenVK. | Confirm that it builds and renders on arm64 macOS. It decides whether the renderer transfers to iOS. |
 | `WebEngineQuick` does not exist on iOS. | PSN login needs another path on the handhelds. This is input to the deferred frontend decision. |
 | Code signing for the owner's own iPhone and iPad. | Step 5 needs a signed build on real hardware. Check the current signing options and certificate lifetimes before the spike starts, because they decide how often the owner must re-install the app. |

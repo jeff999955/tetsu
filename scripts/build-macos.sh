@@ -1,6 +1,6 @@
 #!/bin/bash
 # Configure, build and test chiaki-ng on macOS arm64 with Homebrew dependencies.
-# This is the BASELINE.md C3 recipe. Step 3 of HANDOVER.md replaces Homebrew with vcpkg.
+# This is the BASELINE.md C3 recipe. Step 3 of HANDOVER.md replaces Homebrew with a fork-built, pinned dependency set.
 #
 # Usage: scripts/build-macos.sh [options]
 #   -b DIR    build directory (default: build)
