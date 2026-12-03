@@ -20,7 +20,6 @@
 #include <QWebEngineUrlRequestInterceptor>
 #endif
 
-class SystemdInhibit;
 #ifdef Q_OS_MACOS
     class MacWakeSleep;
 #endif
@@ -294,7 +293,6 @@ private:
     QHash<int, QmlController*> controllers;
     DisplayServer regist_dialog_server;
     StreamSessionConnectInfo session_info = {};
-    SystemdInhibit *sleep_inhibit = {};
 #ifdef Q_OS_MACOS
     MacWakeSleep *mac_wake_sleep = {};
 #endif

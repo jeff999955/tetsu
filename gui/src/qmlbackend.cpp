@@ -5,7 +5,6 @@
 #include "controllermanager.h"
 #include "psnaccountid.h"
 #include "psntoken.h"
-#include "systemdinhibit.h"
 #include "chiaki/remote/holepunch.h"
 #ifdef Q_OS_MACOS
 #include "macWakeSleep.h"
@@ -201,10 +200,6 @@ static bool frame_can_use_direct_render(const AVFrame *frame, bool use_opengl_re
     switch (frame->format) {
     case AV_PIX_FMT_VULKAN:
         return true;
-#ifdef Q_OS_LINUX
-    case AV_PIX_FMT_VAAPI:
-        return !use_opengl_renderer;
-#endif
     default:
         return false;
     }
@@ -432,10 +427,6 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
         }
     });
     psn_auto_connect_timer->start(PSN_INTERNET_WAIT_SECONDS * 1000);
-    sleep_inhibit = new SystemdInhibit(QGuiApplication::applicationName(), tr("Remote Play session"), "sleep", "delay", this);
-    connect(sleep_inhibit, &SystemdInhibit::sleep, this, &QmlBackend::goToSleep);
-    connect(sleep_inhibit, &SystemdInhibit::resume, this, &QmlBackend::resumeFromSleep);
-    connect(ControllerManager::GetInstance(), &ControllerManager::ControllerMoved, sleep_inhibit, &SystemdInhibit::simulateUserActivity);
 #ifdef Q_OS_MACOS
     mac_wake_sleep = new MacWakeSleep(this);
     connect(mac_wake_sleep, &MacWakeSleep::wokeUp, this, &QmlBackend::resumeFromSleep);
@@ -695,11 +686,6 @@ void QmlBackend::profileChanged()
         QString refresh_token = this->settings->GetPsnRefreshToken();
         psnToken->RefreshPsnToken(std::move(refresh_token));
     });
-    sleep_inhibit->deleteLater();
-    sleep_inhibit = new SystemdInhibit(QGuiApplication::applicationName(), tr("Remote Play session"), "sleep", "delay", this);
-    connect(sleep_inhibit, &SystemdInhibit::sleep, this, &QmlBackend::goToSleep);
-    connect(sleep_inhibit, &SystemdInhibit::resume, this, &QmlBackend::resumeFromSleep);
-    connect(ControllerManager::GetInstance(), &ControllerManager::ControllerMoved, sleep_inhibit, &SystemdInhibit::simulateUserActivity);
 #ifdef Q_OS_MACOS
     mac_wake_sleep->deleteLater();
     mac_wake_sleep = new MacWakeSleep(this);
@@ -933,7 +919,6 @@ void QmlBackend::startSession(bool emit_session_changed)
     if (emit_session_changed)
         emit sessionChanged(session);
 
-    sleep_inhibit->inhibit();
 }
 
 void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
@@ -968,27 +953,12 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         session_info.hw_decoder = "auto";
     }
     bool use_opengl_renderer = window && window->runtimeRendererBackend() == static_cast<int>(RenderBackend::OpenGL);
-    bool prefer_cuda = window && window->nvidiaCard() && availableDecoders.contains("cuda");
     auto fallbackVulkanDecoderForOpenGL = [&]() {
         if (!use_opengl_renderer || session_info.hw_decoder != "vulkan")
             return;
 
         bool fallbackApplied = false;
-#if defined(Q_OS_LINUX)
-        if (prefer_cuda)
-        {
-            qCInfo(chiakiGui) << "Renderer backend is OpenGL, falling back from vulkan decoder to cuda";
-            session_info.hw_decoder = "cuda";
-            fallbackApplied = true;
-        }
-        else
-        if (availableDecoders.contains("vaapi"))
-        {
-            qCInfo(chiakiGui) << "Renderer backend is OpenGL, falling back from vulkan decoder to vaapi";
-            session_info.hw_decoder = "vaapi";
-            fallbackApplied = true;
-        }
-#elif defined(Q_OS_MACOS)
+#if defined(Q_OS_MACOS)
         if (availableDecoders.contains("videotoolbox"))
         {
             qCInfo(chiakiGui) << "Renderer backend is OpenGL, falling back from vulkan decoder to videotoolbox";
@@ -1005,23 +975,7 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
     if(session_info.hw_decoder == "auto")
     {
         session_info.hw_decoder = QString();
-#if defined(Q_OS_LINUX)
-        if(!use_opengl_renderer && availableDecoders.contains("vulkan"))
-        {
-            qCInfo(chiakiGui) << "Auto hw decoder selecting vulkan";
-            session_info.hw_decoder = "vulkan";
-        }
-        else if(prefer_cuda)
-        {
-            qCInfo(chiakiGui) << "Auto hw decoder selecting cuda";
-            session_info.hw_decoder = "cuda";
-        }
-        else if(availableDecoders.contains("vaapi"))
-        {
-            qCInfo(chiakiGui) << "Auto hw decoder selecting vaapi";
-            session_info.hw_decoder = "vaapi";
-        }
-#elif defined(Q_OS_MACOS)
+#if defined(Q_OS_MACOS)
         if(availableDecoders.contains("videotoolbox"))
         {
             qCInfo(chiakiGui) << "Auto hw decoder selecting videotoolbox";
@@ -1036,18 +990,6 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         {
             session_info.hw_decoder.clear();
             qCInfo(chiakiGui) << "vulkan video decoding not supported by your gpu driver, retrying other hw video decoders";
-#if defined(Q_OS_LINUX)
-            if(prefer_cuda)
-            {
-                qCInfo(chiakiGui) << "Falling back to cuda";
-                session_info.hw_decoder = "cuda";
-            }
-            else if(availableDecoders.contains("vaapi"))
-            {
-                qCInfo(chiakiGui) << "Falling back to vaapi";
-                session_info.hw_decoder = "vaapi";
-            }
-#endif
         }
         if(session_info.hw_decoder.isEmpty())
             qCInfo(chiakiGui) << "Falling back to software decoder";
@@ -1124,7 +1066,6 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         teardownSession();
         emit sessionChanged(session);
 
-        sleep_inhibit->release();
         setDiscoveryEnabled(true);
     });
 
@@ -2337,17 +2278,6 @@ void QmlBackend::applyStartupWindowSizing()
 
 #if CHIAKI_GUI_ENABLE_STEAM_SHORTCUT
 QString QmlBackend::getExecutable() {
-#if defined(Q_OS_LINUX)
-    //Check for flatpak
-    const QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    QString flatpakId = env.value("FLATPAK_ID");
-    QString appImagePath = env.value("APPIMAGE");
-    if (!flatpakId.isEmpty()) {
-        return QString("flatpak");
-    }
-    if (!appImagePath.isEmpty())
-        return appImagePath;
-#endif
     return QCoreApplication::applicationFilePath();
 }
 
@@ -2392,12 +2322,6 @@ void QmlBackend::createSteamShortcut(QString shortcutName, QString launchOptions
     }
 
     QString executable = getExecutable();
-    if(executable == "flatpak")
-    {
-        const QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-        QString flatpakId = env.value("FLATPAK_ID");
-        launchOptions.prepend(QString("run %1 ").arg(flatpakId));
-    }
     SteamShortcutEntry newShortcut = steam_tools->buildShortcutEntry(std::move(shortcutName), std::move(executable), std::move(launchOptions), std::move(artwork));
 
     QVector<SteamShortcutEntry> shortcuts = steam_tools->parseShortcuts();

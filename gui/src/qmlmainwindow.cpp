@@ -2913,19 +2913,14 @@ void QmlMainWindow::show()
     auto screen_size = QGuiApplication::primaryScreen()->availableSize();
     resize(screen_size);
 
-    if (qEnvironmentVariable("XDG_CURRENT_DESKTOP") == "gamescope")
-        fullscreenTime();
-    else
+    if(!settings->GetGeometry().isEmpty())
     {
-        if(!settings->GetGeometry().isEmpty())
-        {
-            setGeometry(settings->GetGeometry());
-            showNormal();
-        }
-        else
-            showMaximized();
-        setWindowAdjustable(true);
+        setGeometry(settings->GetGeometry());
+        showNormal();
     }
+    else
+        showMaximized();
+    setWindowAdjustable(true);
 }
 
 namespace {
@@ -4966,14 +4961,7 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
             VK_KHR_SURFACE_EXTENSION_NAME,
         };
 
-#if defined(Q_OS_LINUX)
-        if (QGuiApplication::platformName().startsWith("wayland"))
-            vk_exts[0] = VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME;
-        else if (QGuiApplication::platformName().startsWith("xcb"))
-            vk_exts[0] = VK_KHR_XCB_SURFACE_EXTENSION_NAME;
-        else
-            Q_UNREACHABLE();
-#elif defined(Q_OS_MACOS)
+#if defined(Q_OS_MACOS)
         vk_exts[0] = VK_EXT_METAL_SURFACE_EXTENSION_NAME;
 #endif
 
@@ -5000,12 +4988,7 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
         goto vulkan_setup_done; \
     } }
         GET_PROC(vkGetDeviceProcAddr)
-#if defined(Q_OS_LINUX)
-        if (QGuiApplication::platformName().startsWith("wayland"))
-            GET_PROC(vkCreateWaylandSurfaceKHR)
-        else if (QGuiApplication::platformName().startsWith("xcb"))
-            GET_PROC(vkCreateXcbSurfaceKHR)
-#elif defined(Q_OS_MACOS)
+#if defined(Q_OS_MACOS)
         GET_PROC(vkCreateMetalSurfaceEXT)
 #endif
         GET_PROC(vkDestroySurfaceKHR)
@@ -5260,16 +5243,13 @@ renderer_backend_ready:
             quick_need_render.storeRelaxed(1);
             setStreamMaxFPS(60);
             setStreamWindowAdjustable(false);
-            if(qEnvironmentVariable("XDG_CURRENT_DESKTOP") != "gamescope")
+            if(!this->settings->GetGeometry().isEmpty())
             {
-                if(!this->settings->GetGeometry().isEmpty())
-                {
-                    setGeometry(this->settings->GetGeometry());
-                    normalTime();
-                }
-                else
-                    showMaximized();
+                setGeometry(this->settings->GetGeometry());
+                normalTime();
             }
+            else
+                showMaximized();
             scheduleUpdate(true, UpdateRequestReason::SceneChanged);
         }
     });
@@ -5934,23 +5914,7 @@ void QmlMainWindow::createSwapchain()
     }
 
     VkResult err = VK_ERROR_UNKNOWN;
-#if defined(Q_OS_LINUX)
-    if (QGuiApplication::platformName().startsWith("wayland")) {
-        VkWaylandSurfaceCreateInfoKHR surfaceInfo = {};
-        surfaceInfo.sType = VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR;
-        surfaceInfo.display = reinterpret_cast<struct wl_display*>(QGuiApplication::platformNativeInterface()->nativeResourceForWindow("display", this));
-        surfaceInfo.surface = reinterpret_cast<struct wl_surface*>(QGuiApplication::platformNativeInterface()->nativeResourceForWindow("surface", this));
-        err = vk_funcs.vkCreateWaylandSurfaceKHR(placebo_vk_inst->instance, &surfaceInfo, nullptr, &surface);
-    } else if (QGuiApplication::platformName().startsWith("xcb")) {
-        VkXcbSurfaceCreateInfoKHR surfaceInfo = {};
-        surfaceInfo.sType = VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR;
-        surfaceInfo.connection = reinterpret_cast<xcb_connection_t*>(QGuiApplication::platformNativeInterface()->nativeResourceForWindow("connection", this));
-        surfaceInfo.window = static_cast<xcb_window_t>(winId());
-        err = vk_funcs.vkCreateXcbSurfaceKHR(placebo_vk_inst->instance, &surfaceInfo, nullptr, &surface);
-    } else {
-        Q_UNREACHABLE();
-    }
-#elif defined(Q_OS_MACOS)
+#if defined(Q_OS_MACOS)
     auto send_id = reinterpret_cast<id(*)(id, SEL)>(objc_msgSend);
     auto send_is_kind = reinterpret_cast<BOOL(*)(id, SEL, Class)>(objc_msgSend);
     auto send_responds = reinterpret_cast<BOOL(*)(id, SEL, SEL)>(objc_msgSend);

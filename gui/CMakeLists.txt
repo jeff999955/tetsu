@@ -13,7 +13,6 @@ if(Qt6_VERSION VERSION_GREATER_EQUAL "6.10.0")
 endif()
 
 find_package(Qt6 COMPONENTS WebEngineQuick)
-find_package(Qt6 COMPONENTS DBus)
 
 set(SOURCE_FILES
 	include/exception.h
@@ -48,8 +47,6 @@ set(SOURCE_FILES
 	src/qmlsettings.cpp
 	include/qmlsvgprovider.h
 	src/qmlsvgprovider.cpp
-	include/systemdinhibit.h
-	src/systemdinhibit.cpp
 	)
 set(RESOURCE_FILES "")
 
@@ -83,12 +80,6 @@ if(CHIAKI_ENABLE_CLI)
 endif()
 
 target_link_libraries(chiaki Qt::Core Qt::Gui Qt::GuiPrivate Qt::Concurrent Qt::Svg Qt::Qml Qt::Quick Qt::Widgets)
-if (${Qt6DBus_FOUND})
-	target_link_libraries(chiaki Qt::DBus)
-if (NOT APPLE)
-	target_compile_definitions(chiaki PRIVATE CHIAKI_HAVE_DBUS)
-endif()
-endif()
 if (${Qt6WebEngineQuick_FOUND})
 	target_link_libraries(chiaki Qt::WebEngineQuick)
 	target_compile_definitions(chiaki PRIVATE CHIAKI_HAVE_WEBENGINE)
@@ -141,6 +132,3 @@ set_target_properties(chiaki PROPERTIES
 install(TARGETS chiaki
 		RUNTIME DESTINATION bin
 		BUNDLE DESTINATION bin)
-install(FILES chiaking.desktop DESTINATION share/applications)
-install(FILES chiaking.png DESTINATION share/icons/hicolor/512x512/apps)
-install(FILES io.github.streetpea.Chiaki4deck.appdata.xml DESTINATION share/metainfo)

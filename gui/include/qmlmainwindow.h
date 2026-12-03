@@ -25,11 +25,7 @@ extern "C" {
 }
 
 #include <vulkan/vulkan.h>
-#if defined(Q_OS_LINUX)
-#include <xcb/xcb.h>
-#include <vulkan/vulkan_xcb.h>
-#include <vulkan/vulkan_wayland.h>
-#elif defined(Q_OS_MACOS)
+#if defined(Q_OS_MACOS)
 #include <vulkan/vulkan_metal.h>
 #endif
 
@@ -466,10 +462,7 @@ private:
 
     struct {
         PFN_vkGetDeviceProcAddr vkGetDeviceProcAddr;
-#if defined(Q_OS_LINUX)
-        PFN_vkCreateXcbSurfaceKHR vkCreateXcbSurfaceKHR;
-        PFN_vkCreateWaylandSurfaceKHR vkCreateWaylandSurfaceKHR;
-#elif defined(Q_OS_MACOS)
+#if defined(Q_OS_MACOS)
         PFN_vkCreateMetalSurfaceEXT vkCreateMetalSurfaceEXT;
 #endif
         PFN_vkDestroySurfaceKHR vkDestroySurfaceKHR;

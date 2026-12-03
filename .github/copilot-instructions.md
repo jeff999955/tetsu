@@ -28,11 +28,11 @@
   - Many options are tri-state (`AUTO|ON|OFF`), not booleans.
 - GUI behavior is heavily settings-driven via `Settings` and `QmlSettings`; avoid hardcoding defaults in session code.
 - Protobuf is generated at build time from `lib/protobuf/takion.proto`; do not commit generated `takion.pb.c/.h` artifacts.
-- Keep platform-specific logic behind existing guards (`Q_OS_*`, `WIN32`, `CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE`, `CHIAKI_GUI_ENABLE_SETSU`, etc.).
+- Keep platform-specific logic behind existing guards (`Q_OS_*`, `WIN32`, `CHIAKI_GUI_ENABLE_*`, etc.).
 
 ## Dependencies and integration points
 - Core integrations: Qt6 (Core/Gui/Qml/Quick/Widgets), SDL2, FFmpeg, libplacebo, curl (WebSocket support), json-c, miniupnpc, OpenSSL or mbedTLS, Nanopb, Jerasure, Opus.
-- Optional integrations controlled by flags: SpeexDSP, HIDAPI + FFTW (Steam Deck native), Setsu (`udev` + `evdev`), Raspberry Pi decoder.
+- Optional integrations controlled by flags: SpeexDSP.
 - PSN remote-connect path crosses GUI and lib:
   - GUI token/connection flow in `gui/src/qmlbackend.cpp`.
   - Holepunch/RUDP primitives in `lib/src/remote/` and `lib/src/session.c`.
