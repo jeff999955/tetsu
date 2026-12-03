@@ -67,13 +67,6 @@ elseif(WIN32)
 	list(APPEND RESOURCE_FILES "chiaking.rc")
 endif()
 
-if(CHIAKI_ENABLE_STEAMDECK_NATIVE AND LINUX)
-	list(APPEND SOURCE_FILES
-		include/sdinputcontext.h
-		src/sdinputcontext.cpp
-	)
-endif()
-
 if(APPLE)
 	list(APPEND SOURCE_FILES
 		include/macMicPermission.h
@@ -122,14 +115,6 @@ if(CHIAKI_ENABLE_SPEEX)
 endif()
 if(CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
 	target_compile_definitions(chiaki PRIVATE CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
-endif()
-if(CHIAKI_ENABLE_SETSU)
-	target_link_libraries(chiaki setsu)
-	target_compile_definitions(chiaki PRIVATE CHIAKI_GUI_ENABLE_SETSU)
-endif()
-if(CHIAKI_ENABLE_STEAMDECK_NATIVE)
-	target_link_libraries(chiaki sdeck)
-	target_compile_definitions(chiaki PRIVATE QT_STATICPLUGIN CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE)
 endif()
 if(CHIAKI_ENABLE_STEAM_SHORTCUT)
 	target_link_libraries(chiaki cpp-steam-tools)
