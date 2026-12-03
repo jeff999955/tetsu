@@ -167,17 +167,21 @@ library) would be a third branch in that pattern, and the `rpcrypt` and `gkcrypt
 check it directly. Step 2's second commit was allowed to remove the mbedtls path; it has
 not been removed yet, and it shows the shape the Apple backend would take.
 
-### 4.2 Remote play (holepunch) is the hardest part to make native
+### 4.2 Remote play over the internet: dropped
 
-`holepunch.c` is 6,348 lines of C tied to curl (93 `curl_easy_setopt` calls, WebSockets),
-json-c, libevent and miniupnpc. A native version means rewriting it in Swift on top of
-`URLSession`, or giving the C code a small networking interface that a Swift layer
-implements. It is only needed for play outside the home network. On the LAN, a session
-uses none of these four libraries.
+Owner decision, 2026-12-03: the fork targets the home network only. `holepunch.c` (6,348
+lines of C tied to curl, json-c, libevent and miniupnpc), RUDP, STUN and PSN
+auto-registration go. Outside the home, a VPN such as Tailscale puts the client on the
+console's network; the client then connects to the console's address as a manual host.
+LAN broadcast discovery does not cross most VPNs, so discovery shows nothing there, but a
+manual host, wake and streaming work over unicast.
+
+The PSN login that fetches the **account ID** stays: PS5 registration needs it. The PSN
+**tokens** (access and refresh) exist only for remote play and go with it.
 
 ### 4.3 What a minimal native client needs
 
-For LAN play only, a native client needs from `lib/` just the core protocol (§2.1 without
+With remote play dropped (§4.2), a native client needs from `lib/` just the core protocol (§2.1 without
 `remote/` and the helpers), plus:
 
 - crypto: OpenSSL, or CommonCrypto plus secp256k1;
@@ -216,7 +220,7 @@ miniupnpc and Qt.
 2. **Order of replacement.** One possible order, from cheapest to hardest:
    SDL2 controllers → GameController; FFmpeg → VideoToolbox; libplacebo → Metal or
    `AVSampleBufferDisplayLayer`; SDL2 audio → AVAudioEngine; OpenSSL → CommonCrypto plus
-   secp256k1; holepunch networking last, or never.
-3. **Remote play over the internet:** keep it (and its four libraries), port it, or drop it.
+   secp256k1 (expected to be easy, §4.1).
+3. ~~Remote play over the internet~~: **decided 2026-12-03, dropped** (§4.2).
 4. **Keep `lib/` in C?** Recommended: yes. It is portable, tested (125 runs), and native
    code can call it directly. Replace what is around it, not the protocol.
