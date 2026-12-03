@@ -125,6 +125,21 @@ if(NOT CHIAKI_ENABLE_FFMPEG_DECODER)
 endif()
 if(APPLE)
 	target_link_libraries(chiaki "-framework AVFoundation" "-framework IOKit")
+
+	# Qt opens the Vulkan loader by the bare name "vulkan", which no package installs, so a
+	# build-tree app fell back to OpenGL. Link "vulkan" to the loader in a build folder and
+	# put that folder on the build rpath. The bundle itself is untouched (deploying adds its
+	# own Frameworks/vulkan link).
+	find_library(CHIAKI_VULKAN_LOADER NAMES vulkan.1 vulkan)
+	if(CHIAKI_VULKAN_LOADER)
+		set(CHIAKI_VULKAN_LINK_DIR "${CMAKE_CURRENT_BINARY_DIR}/vulkan-loader")
+		file(MAKE_DIRECTORY "${CHIAKI_VULKAN_LINK_DIR}")
+		file(CREATE_LINK "${CHIAKI_VULKAN_LOADER}" "${CHIAKI_VULKAN_LINK_DIR}/vulkan" SYMBOLIC)
+		set_property(TARGET chiaki APPEND PROPERTY BUILD_RPATH "${CHIAKI_VULKAN_LINK_DIR}")
+		message(STATUS "Vulkan loader for Qt: ${CHIAKI_VULKAN_LOADER}")
+	else()
+		message(STATUS "Vulkan loader not found; Qt will fall back to OpenGL")
+	endif()
 endif()
 
 # set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fanalyzer")
