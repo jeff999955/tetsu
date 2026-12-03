@@ -1,10 +1,10 @@
 
 cmake_minimum_required(VERSION 3.10)
 
-# One fixed minimum macOS, set before project() so every target and Info.plist use it.
-# Homebrew's libraries are built for the build machine's macOS, so a Homebrew build still
-# needs that macOS at run time; the fork-built pinned dependency set (HANDOVER Step 3) removes that limit.
-set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Minimum macOS version" FORCE)
+# One fixed minimum macOS (owner decision 2026-12-03: macOS 27, no older Macs), set before
+# project() so every target and Info.plist use it. Fixed, not read from sw_vers, so the
+# result does not depend on the build machine.
+set(CMAKE_OSX_DEPLOYMENT_TARGET "27.0" CACHE STRING "Minimum macOS version" FORCE)
 
 project(chiaki)
 
@@ -37,6 +37,7 @@ tri_option(CHIAKI_USE_SYSTEM_NANOPB "Use system-provided nanopb instead of submo
 tri_option(CHIAKI_USE_SYSTEM_CURL "Use system-provided curl instead of submodule. Has to be built with experimental WebSocket support!" OFF)
 option(CHIAKI_LIB_JSONC_EXTERNAL_PROJECT "Build json-c from source via FetchContent" OFF)
 option(CHIAKI_LIB_MINIUPNPC_EXTERNAL_PROJECT "Build miniupnpc from source via FetchContent" OFF)
+option(CHIAKI_FETCH_DEPENDENCIES "Build the pinned libraries in cmake/Dependencies.cmake instead of finding installed ones" ON)
 
 set(CHIAKI_VERSION_MAJOR 1)
 set(CHIAKI_VERSION_MINOR 10)
@@ -160,6 +161,10 @@ endif()
 
 if(CHIAKI_LIB_MINIUPNPC_EXTERNAL_PROJECT)
 	include(MiniupnpcExternalProject)
+endif()
+
+if(CHIAKI_FETCH_DEPENDENCIES)
+	include(Dependencies)
 endif()
 
 add_subdirectory(lib)

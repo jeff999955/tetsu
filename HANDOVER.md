@@ -82,6 +82,7 @@ The agent must not reopen these.
 | Repository | Private fork. It already exists. |
 | Upstream | **Hard fork.** The fork branches away from `streetpea/chiaki-ng` and does not rebase onto it. The owner accepts every future PS5 firmware change as his own work. |
 | Architecture | Apple Silicon. The owner has no Intel Mac. |
+| Minimum macOS | macOS 27.0, fixed. Compatibility with older macOS is not a goal for now. (2026-12-03) |
 | Dependencies | No vcpkg. The fork builds its own pinned libraries from source. Qt comes from Qt's official binaries or a self-built Qt, supplied by the developer. (2026-12-03) |
 
 ## 5. Instructions
@@ -134,10 +135,13 @@ app then cannot run on an older macOS than the machine that built it.
    through a build script or `ExternalProject`. **Qt is not built by the fork:** the
    developer supplies it, either Qt's official binaries (for example through
    `aqtinstall`) or a self-built Qt, and points `CMAKE_PREFIX_PATH` at it.
-2. Set one fixed deployment target. Do not read it from `sw_vers`.
+2. Set one fixed deployment target. Do not read it from `sw_vers`. (Owner decision,
+   2026-12-03: **macOS 27.0**.)
 3. Raise `CMAKE_CXX_STANDARD` from 11 to 17 or 20.
 
-Acceptance: the app runs on a Mac with an older macOS than the build machine.
+Acceptance: every library except Qt is built by the fork from a pinned source, and the
+tests match `docs/BASELINE.md`. (The original check, "the app runs on an older macOS than
+the build machine", was dropped with the macOS 27 decision on 2026-12-03.)
 
 **Do this step before any iOS work.** Homebrew cannot supply libraries for iOS.
 

@@ -61,6 +61,9 @@ done
 
 P="$(brew --prefix)"
 
+# Downloads of the pinned libraries in cmake/Dependencies.cmake, shared by all build folders
+export CPM_SOURCE_CACHE="${CPM_SOURCE_CACHE:-$HOME/.cache/CPM}"
+
 # Python with a protobuf runtime that matches protoc's major.minor; nanopb's generator needs it.
 venv="$root/.venv"
 protoc_ver="$(protoc --version | awk '{print $2}')"          # e.g. 36.2
