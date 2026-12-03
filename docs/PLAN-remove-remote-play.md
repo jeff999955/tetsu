@@ -41,10 +41,10 @@ numbers drift as commits land; the function and file names are the stable anchor
 |---|---|---|
 | `#include "remote/holepunch.h"`, `"remote/rudp.h"` | `session.h:17-18` | Remove. Check that nothing else relied on these headers' transitive includes. |
 | `ChiakiConnectInfo.holepunch_session`, `.rudp_sock`, `.auto_regist` | `session.h:86-88` | Remove. |
-| `ChiakiConnectInfo.psn_account_id` | `session.h:89` | **Check at implementation.** Used for PSN auto-registration; the LAN path may not read it. Remove if unused. |
+| `ChiakiConnectInfo.psn_account_id` and the session's copy | `session.h:89`; `session.c:224-226` | Remove. Only copied inside `if(session->holepunch_session)` and read only by PSN registration (`session.c:472`). `ChiakiRegistInfo.psn_account_id` **stays**: PIN registration of a PS5 sends it (`regist.c:211`). |
 | `CHIAKI_EVENT_HOLEPUNCH` and `data_holepunch` in the event union | `session.h:159`, `:195` | Remove. |
 | `CHIAKI_EVENT_REGIST` | `session.h:160` | Fired only by `regist_cb` for auto-registration (`session.c:1112`). Remove, with its handler in `gui/`. |
-| `CHIAKI_EVENT_NICKNAME_RECEIVED` from `regist_cb` | `session.c:1121` | **Check at implementation** whether anything else fires it. If `regist_cb` is its only source, remove it too. |
+| `CHIAKI_EVENT_NICKNAME_RECEIVED` | `session.h`; `session.c:1124` | Remove. Its only source is `regist_cb`, which only runs for PSN registration. |
 | `ChiakiSession.holepunch_session`, `.rudp`, `.auto_regist` | `session.h:260`, `:273-274` | Remove. |
 | Init, fini and error-path cleanup of both | `session.c:182-184`, `:224`, `:279-280`, `:295-298` | Remove. |
 | RUDP init at session start | `session.c:450-459` | Remove. |
@@ -174,25 +174,115 @@ changes one call (the dropped `holepunch_info` argument) and must still pass wit
 expected bytes. Every other test must pass unchanged. A different count, or any failure,
 means the removal took something the LAN path needs.
 
-## 6. Order of work
+## 6. Parallel execution in worktrees
 
-Each commit must build and pass its tests on its own.
+The work splits into four workstreams that run at the same time, each in its own git
+worktree and branch. They can run in parallel because:
 
-1. **`gui/` first.** Strip PSN tokens, PSN hosts, holepunch and auto-registration from the GUI
-   (§3), and move the DUID generator into `gui/`. `lib/` still has the remote code, so the
-   build stays green. Tests: 125 of 125 (lib unchanged).
-2. **`lib/` second.** Remove the remote branches (§2.1-2.4), delete `remote/` and AIA, update
-   `test/regist.c`, drop `test/aia.c`. Tests: 113 of 113.
-3. **Build system and dependencies.** §4: CMake options, curl submodule, json-c, libevent,
-   miniupnpc, find modules, the build script. Tests: 113 of 113.
-4. **Docs.** `BASELINE.md`: a short "after removal" note with the new count and why (the
-   baseline table itself stays as the historical record). `ARCHITECTURE.md`: dependency
-   map and §4.2. HANDOVER: Step 3 deferred list (curl's extra libraries, json-c, miniupnpc
-   no longer apply). Delete `scripts/holepunch/`.
+1. **Each file belongs to exactly one workstream** (§6.2), so merges cannot conflict.
+2. **The interface between `gui/` and `lib/` is fixed up front** (§6.1), so neither side
+   waits for the other.
+3. **Each workstream has its own standalone check** (§6.3), and one integration check runs
+   after all merges (§6.5).
+
+### 6.1 Interface contract (fixed before any work starts)
+
+These `lib/` public symbols are **removed** by workstream B. After workstream A, `gui/`
+must not refer to any of them. Counts are current `gui/` references.
+
+| Symbol | `gui/` refs | Notes |
+|---|---|---|
+| `#include <chiaki/remote/holepunch.h>`, `<chiaki/remote/rudp.h>` | 2 | |
+| All `chiaki_holepunch_*` functions, `ChiakiHolepunch*` types | 12 + 4 | Includes `chiaki_holepunch_generate_client_device_uid`; A copies it into `gui/` (§3.2). |
+| `CHIAKI_DUID_STR_SIZE`, `DUID_PREFIX` | 1 | A defines its own constants in `gui/`. |
+| `ChiakiConnectInfo.holepunch_session`, `.rudp_sock`, `.auto_regist`, `.psn_account_id` | (in 19 / 7 / 8 refs) | `gui/` stops setting them. Safe against the current `lib/` because `streamsession.cpp:259` zero-initialises the struct (`= {}`). |
+| `ChiakiRegistInfo.holepunch_info`, `.rudp` | 2 | `qmlbackend.cpp:1261-1262`; also zero-initialised (`:1254`). `ChiakiRegistInfo.psn_account_id` stays. |
+| `CHIAKI_EVENT_HOLEPUNCH`, `data_holepunch` | 1 + 1 | Event handler cases in `streamsession.cpp`. |
+| `CHIAKI_EVENT_REGIST`, `CHIAKI_EVENT_NICKNAME_RECEIVED` | 1 + 1 | Same. |
+| `chiaki_session_set_stream_connection_switch_received` | 0 | |
+
+Everything else in `lib/`'s public API stays exactly as it is. In particular
+`chiaki_regist_request_payload_format` loses its last parameter, but `gui/` does not call it.
+Nothing in `cli/` uses any removed symbol.
+
+### 6.2 Workstreams and file ownership
+
+| WS | Branch | Owns (only this workstream edits these) | Content |
+|---|---|---|---|
+| **A: GUI** | `remove-remote/gui` | `gui/**` | §3 entirely, including the DUID generator copy and the `PSNAccountID` change. |
+| **B: lib** | `remove-remote/lib` | `lib/**` (incl. `lib/CMakeLists.txt`), `test/**`, `third-party/CMakeLists.txt`, `.gitmodules`, `third-party/curl` | §2 entirely; `lib/CMakeLists.txt` sources and linking (curl, json-c, miniupnpc, libevent, `holepunch-test`, AIA); `test/regist.c` call; delete `test/aia*`; remove the bundled curl block and submodule. |
+| **C: build** | `remove-remote/build` | root `CMakeLists.txt`, `cmake/**`, `scripts/build-macos.sh` | Root options (`CHIAKI_ENABLE_RUDP`, `CHIAKI_USE_SYSTEM_CURL` and its `find_package`, `CHIAKI_LIB_JSONC_EXTERNAL_PROJECT`, `CHIAKI_LIB_MINIUPNPC_EXTERNAL_PROJECT` and their includes); delete `cmake/FindCURL.cmake`, `JsoncExternalProject.cmake`, `MiniupnpcExternalProject.cmake`; remove libevent from `cmake/Dependencies.cmake`; drop the miniupnpc branch and the json-c, libevent, miniupnpc prerequisites from the build script. |
+| **D: docs** | `remove-remote/docs` | `docs/**`, `HANDOVER.md`, `scripts/holepunch/` | §6 step 4 content below; delete `scripts/holepunch/`. |
+
+**Why the split is buildable:** C only removes options and modules that become unused, and
+it never removes something `lib/` still needs. With C alone, `lib/` still links json-c and
+libevent through pkg-config (the fallback branches stay in B's file until B removes them),
+and the bundled curl still builds (that block belongs to B). B removes code and its build
+wiring together, inside files B owns.
+
+### 6.3 Standalone checks (each workstream, before it is merged)
+
+| WS | Build | Tests | Extra |
+|---|---|---|---|
+| A | Full build with the GUI, against the **current** `lib/`: `scripts/build-macos.sh -b build-wsA` | 125 of 125 (lib unchanged) | `grep -rnE "holepunch\|rudp\|DUID_PREFIX\|psn_token\|refresh_token\|PsnHost\|CHIAKI_EVENT_(HOLEPUNCH\|REGIST\|NICKNAME_RECEIVED)" gui` finds nothing. The app starts from the terminal; Settings has no Remote tab; the account-ID PSN login works. |
+| B | **lib and tests only**: `scripts/build-macos.sh -l -b build-wsB`. The GUI is expected **not** to build on B alone: it still includes the removed headers until A is merged. | **113 of 113** | `grep` for the §7 pattern in `lib test third-party/CMakeLists.txt` finds nothing. `otool -L build-wsB/test/chiaki-unit` shows no curl, json-c, libevent or miniupnpc. |
+| C | Full build: `scripts/build-macos.sh -b build-wsC` | 125 of 125 | Configure output no longer mentions the removed options. |
+| D | none | none | Links between docs resolve; numbers match §5. |
+
+### 6.4 Merge order
+
+Into `apple-fork`, as separate merges (or fast-forwards after rebasing):
+
+1. **A** first: `gui/` stops using the removed symbols, so B can follow.
+2. **C** next: independent of A and B.
+3. **B** after A. **B must not be merged before A**, or the GUI stops building.
+4. **D** last: it describes the merged result.
+
+The file sets are disjoint, so no merge can conflict. If a workstream finishes early it
+waits; it does not take on files outside its set.
+
+### 6.5 Integration check (after all four merges)
+
+On `apple-fork`, in a fresh build folder: full build with the GUI, 113 of 113 tests, the
+§7 grep over the whole tree, then the owner's stream test (§7.3).
+
+If the integration build fails, the failure is in the boundary: either A left a reference
+listed in §6.1, or B removed something not listed there. Fix it on `apple-fork` directly as
+one small commit, and add the item to §6.1 for the record.
+
+### 6.6 Worktree setup
+
+From the main checkout, once per workstream (example for A):
+
+```sh
+git worktree add ../chiaki-ng-wsA -b remove-remote/gui apple-fork
+cd ../chiaki-ng-wsA
+git submodule update --init --recursive   # each worktree needs its own submodule checkouts
+scripts/build-macos.sh -b build-wsA       # creates its own .venv on first run
+```
+
+- Downloads in `~/.cache/CPM` are shared between worktrees, so opus is not fetched four times.
+- Each worktree builds in its own folder. Do not share a build folder between worktrees.
+- When an agent runs a workstream, the Agent tool's `isolation: "worktree"` gives the same
+  separation; the agent works only on its branch and only inside its owned files.
+- After the merges: `git worktree remove ../chiaki-ng-wsA` (and B, C, D), then delete the
+  merged branches.
+
+### 6.7 Workstream D content
+
+D can be written in parallel because its numbers are fixed by this plan:
+
+- `BASELINE.md`: an "After removing remote play" note: 49 test functions, 113 runs, the 12
+  `aia` tests removed with the AIA code, and the libraries that left. The baseline table
+  stays as the historical record.
+- `ARCHITECTURE.md`: dependency map without curl, json-c, libevent, miniupnpc and AIA;
+  §1 diagram without `remote/`; §4.2 "removed" instead of "dropped".
+- HANDOVER Step 3's deferred list: remove json-c, miniupnpc and curl's extra libraries.
+- Delete `scripts/holepunch/` (5 tracked files).
 
 ## 7. Acceptance
 
-1. Tests: 113 of 113 after commits 2 and 3.
+1. Tests: 113 of 113 on `apple-fork` after all merges (§6.5).
 2. `grep -rniE "holepunch|rudp|psn_token|refresh_token|curl|json_object|event2|miniupnpc" lib gui cli test cmake CMakeLists.txt`
    finds nothing outside comments that say why something was removed.
 3. The owner, on the terminal-run app: adds the PS5 (discovered, or as a manual host),
@@ -205,7 +295,5 @@ Each commit must build and pass its tests on its own.
 |---|---|
 | A LAN path hidden inside an `if(session->rudp)` else-branch gets deleted with the branch. | Remove branches one function at a time, keeping the non-RUDP side; build after each file. Commit 2's 113-run test and the owner's stream test catch mistakes. |
 | `session.h` stops including `remote/*.h`, and code that relied on their transitive includes (sockets, `stdbool`) fails to build. | Add the direct includes where the build complains. |
-| `CHIAKI_EVENT_NICKNAME_RECEIVED` has another source. | Grep for it before removing (§2.1). |
-| `psn_account_id` in the connect info is used by the LAN session. | Grep for reads in `session.c`, `ctrl.c` and `streamconnection.c` before removing (§2.1). |
 | Existing settings files contain the removed keys. | No action: QSettings ignores keys nothing reads. The owner can clear them with a fresh profile. |
 | The curl submodule removal leaves a stale checkout in `.git/modules/third-party/curl`. | Harmless. Remove it with `rm -rf .git/modules/third-party/curl` only if the owner wants the space back. |
