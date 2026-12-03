@@ -11,8 +11,6 @@
 #include <chiaki/config.h>
 
 #define SETTINGS_VERSION 2
-static const int PORT_GUESS_COUNT_DEFAULT = 75;
-static const int PORT_GUESS_SOCKS_DEFAULT = 250;
 
 static const QMap<PlaceboFrameMixer, QString> placebo_frame_mixer_values = {
 	{ PlaceboFrameMixer::None, "none" },
@@ -864,40 +862,6 @@ void Settings::SetWifiDroppedNotif(unsigned int percent)
 	settings.setValue("settings/wifi_dropped_notif_percent", percent);
 }
 
-bool Settings::GetPortGuessingEnabled() const
-{
-	return settings.value("settings/port_guessing_enabled", false).toBool();
-}
-
-void Settings::SetPortGuessingEnabled(bool enabled)
-{
-	settings.setValue("settings/port_guessing_enabled", enabled);
-}
-
-int Settings::GetPortGuessCount() const
-{
-	return settings.value("settings/port_guessing_count", PORT_GUESS_COUNT_DEFAULT).toInt();
-}
-
-void Settings::SetPortGuessCount(int count)
-{
-	if(count < 0)
-		count = 0;
-	settings.setValue("settings/port_guessing_count", count);
-}
-
-int Settings::GetPortGuessSocketCount() const
-{
-	return settings.value("settings/port_guessing_socket_count", PORT_GUESS_SOCKS_DEFAULT).toInt();
-}
-
-void Settings::SetPortGuessSocketCount(int count)
-{
-	if(count < 0)
-		count = 0;
-	settings.setValue("settings/port_guessing_socket_count", count);
-}
-
 #if CHIAKI_GUI_ENABLE_SPEEX
 
 bool Settings::GetSpeechProcessingEnabled() const
@@ -930,36 +894,6 @@ void Settings::SetEchoSuppressLevel(int reduceby)
 	settings.setValue("settings/echo_suppress_level", reduceby);
 }
 #endif
-
-QString Settings::GetPsnAuthToken() const
-{
-	return settings.value("settings/psn_auth_token").toString();
-}
-
-void Settings::SetPsnAuthToken(QString auth_token)
-{
-	settings.setValue("settings/psn_auth_token", auth_token);
-}
-
-QString Settings::GetPsnRefreshToken() const
-{
-	return settings.value("settings/psn_refresh_token").toString();
-}
-
-void Settings::SetPsnRefreshToken(QString refresh_token)
-{
-	settings.setValue("settings/psn_refresh_token", refresh_token);
-}
-
-QString Settings::GetPsnAuthTokenExpiry() const
-{
-	return settings.value("settings/psn_auth_token_expiry").toString();
-}
-
-void Settings::SetPsnAuthTokenExpiry(QString expiry_date)
-{
-	settings.setValue("settings/psn_auth_token_expiry", expiry_date);
-}
 
 QString Settings::GetCurrentProfile() const
 {

@@ -22,6 +22,14 @@ namespace PSNAuth {
             .arg(CLIENT_ID);
     static const QString TOKEN_URL = "https://auth.api.sonyentertainmentnetwork.com/2.0/oauth/token";
     static const std::string REDIRECT_PAGE = "https://remoteplay.dl.playstation.net/remoteplay/redirect";
+
+    // Client device ID ("duid") for the login URL: this prefix, then 16 random bytes as 32 lowercase hex characters.
+    static const char DEVICE_UID_PREFIX[] = "0000000700410080";
+    static const size_t DEVICE_UID_RANDOM_BYTES = 16;
+    static const size_t DEVICE_UID_STR_SIZE = sizeof(DEVICE_UID_PREFIX) - 1 + DEVICE_UID_RANDOM_BYTES * 2 + 1; // 48 characters + terminator = 49
+
+    // Returns a new client device ID, or an empty string if no random bytes are available.
+    QString GenerateDeviceUid();
 }
 
 class PSNAccountID : public QObject {

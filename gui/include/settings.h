@@ -250,8 +250,6 @@ class Settings : public QObject
 		QRect GetStreamGeometry() const;
 		void SetStreamGeometry(QRect geometry);
 
-		bool GetRemotePlayAsk() const           { return settings.value("settings/remote_play_ask", true).toBool(); }
-		void SetRemotePlayAsk(bool asked)       { settings.setValue("settings/remote_play_ask", asked); }
 
 		bool GetAddSteamShortcutAsk() const           { return settings.value("settings/add_steam_shortcut_ask", true).toBool(); }
 		void SetAddSteamShortcutAsk(bool asked)       { settings.setValue("settings/add_steam_shortcut_ask", asked); }
@@ -410,22 +408,6 @@ class Settings : public QObject
 
 		uint GetWifiDroppedNotif() const;
 		void SetWifiDroppedNotif(uint percent);
-
-		bool GetPortGuessingEnabled() const;
-		void SetPortGuessingEnabled(bool enabled);
-		int GetPortGuessCount() const;
-		void SetPortGuessCount(int count);
-		int GetPortGuessSocketCount() const;
-		void SetPortGuessSocketCount(int count);
-
-		QString GetPsnAuthToken() const;
-		void SetPsnAuthToken(QString auth_token);
-
-		QString GetPsnRefreshToken() const;
-		void SetPsnRefreshToken(QString refresh_token);
-
-		QString GetPsnAuthTokenExpiry() const;
-		void SetPsnAuthTokenExpiry(QString expiry_date);
 
 		QString GetCurrentProfile() const;
 		void SetCurrentProfile(QString profile);

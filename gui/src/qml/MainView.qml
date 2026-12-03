@@ -14,14 +14,7 @@ Pane {
         {
             root.initialAsk = true;
             if(Chiaki.settings.addSteamShortcutAsk && (typeof Chiaki.createSteamShortcut === "function"))
-                root.showRemindDialog(qsTr("Official Steam artwork + controller layout"), qsTr("Would you like to either create a new non-Steam game for chiaki-ng\nor update an existing non-Steam game with the official artwork and controller layout?") + "\n\n" + qsTr("(Note: If you select no now and want to do this later, click the button or press R3 from the main menu.)"), false, () => root.showSteamShortcutDialog(true));
-            else if(Chiaki.settings.remotePlayAsk)
-            {
-                if(!Chiaki.settings.psnRefreshToken || !Chiaki.settings.psnAuthToken || !Chiaki.settings.psnAuthTokenExpiry || !Chiaki.settings.psnAccountId)
-                    root.showRemindDialog(qsTr("Remote Play via PSN"), qsTr("Would you like to connect to PSN?\nThis enables:\n- Automatic registration\n- Playing outside of your home network without port forwarding?") + "\n\n" + qsTr("(Note: If you select no now and want to do this later, go to the Config section of the settings.)"), true, () => root.showPSNTokenDialog(false));
-                else
-                    Chiaki.settings.remotePlayAsk = false;
-            }
+                root.showRemindDialog(qsTr("Official Steam artwork + controller layout"), qsTr("Would you like to either create a new non-Steam game for chiaki-ng\nor update an existing non-Steam game with the official artwork and controller layout?") + "\n\n" + qsTr("(Note: If you select no now and want to do this later, click the button or press R3 from the main menu.)"), () => root.showSteamShortcutDialog(true));
         }
     }
     Keys.onUpPressed: {
@@ -51,10 +44,6 @@ Pane {
         switch (event.key) {
         case Qt.Key_PageUp:
             if (hostsView.currentItem) hostsView.currentItem.setConsolePin();
-            event.accepted = true;
-            break;
-        case Qt.Key_PageDown:
-            if (Chiaki.settings.psnAuthToken) Chiaki.refreshPsnToken();
             event.accepted = true;
             break;
         case Qt.Key_F1:
@@ -117,27 +106,6 @@ Pane {
                     sourceSize: Qt.size(width, height)
                     source: "qrc:/icons/l3.svg"
                 }
-            }
-
-            Button {
-                Layout.fillHeight: true
-                Layout.preferredWidth: 400
-                flat: true
-                text: "Refresh PSN Hosts"
-                icon.source: "qrc:/icons/r1.svg"
-                focusPolicy: Qt.NoFocus
-                onClicked: Chiaki.refreshPsnToken();
-                Material.roundedScale: Material.SmallScale
-                visible: Chiaki.settings.psnAuthToken
-            }
-
-            Button {
-                Layout.fillHeight: true
-                Layout.preferredWidth: 400
-                flat: true
-                focusPolicy: Qt.NoFocus
-                Material.roundedScale: Material.SmallScale
-                visible: !Chiaki.settings.psnAuthToken
             }
 
             Button {
@@ -221,7 +189,7 @@ Pane {
             }
 
             function wakeUpHost() {
-                if(!modelData.discovered && !modelData.duid)
+                if(!modelData.discovered)
                     Chiaki.wakeUpHost(index);
             }
 
@@ -266,26 +234,16 @@ Pane {
                             t += qsTr("Address: %1").arg(Chiaki.settings.streamerMode ? "hidden" : modelData.address);
                         if (modelData.mac)
                             t += "\n" + qsTr("ID: %1 (%2)").arg(Chiaki.settings.streamerMode ? "hidden" : modelData.mac).arg(modelData.registered ? qsTr("registered") : qsTr("unregistered"));
-                        if (modelData.duid)
+                        t += "\n";
+                        if(modelData.discovered)
                         {
-                            if(modelData.discovered)
-                                t += "\n" + qsTr("Automatic Registration Available");
+                            if(modelData.manual)
+                                t += qsTr("discovered + manual")
                             else
-                                t += "\n" + qsTr("Remote Connection via PSN");
-                        } 
-                        else
-                        {
-                            t += "\n";
-                            if(modelData.discovered)
-                            {
-                                if(modelData.manual)
-                                    t += qsTr("discovered + manual")
-                                else
-                                    t += qsTr("discovered");
-                            }
-                            else
-                                t += qsTr("manual");
+                                t += qsTr("discovered");
                         }
+                        else
+                            t += qsTr("manual");
                         return t;
                     }
                 }
@@ -294,8 +252,6 @@ Pane {
                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                     text: {
                         let t = "";
-                        if(modelData.duid)
-                            return t;
                         t += qsTr("State: %1").arg(modelData.state);
                         if(!modelData.discovered)
                             return t;
@@ -344,7 +300,7 @@ Pane {
                         flat: true
                         padding: 20
                         leftPadding: delegate.highlighted ? 50 : undefined
-                        visible: modelData.registered && !modelData.duid && !modelData.discovered
+                        visible: modelData.registered && !modelData.discovered
                         focusPolicy: Qt.NoFocus
                         onClicked: delegate.wakeUpHost()
                         Material.roundedScale: Material.SmallScale

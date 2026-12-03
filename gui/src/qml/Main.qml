@@ -38,13 +38,6 @@ Item {
             item.forceActiveFocus(Qt.TabFocusReason);
     }
 
-    function autoRegister(auto, host, ps5) {
-        if(auto)
-            Chiaki.autoRegister()
-        else
-            showRegistDialog(host, ps5);
-    }
-
     function openDisplaySettings() {
         useSeparateStreamSettingsWindows = preferSeparateStreamSettingsWindows;
         const loader = useSeparateStreamSettingsWindows ? separateDisplaySettingsLoader : displaySettingsLoader;
@@ -143,10 +136,6 @@ Item {
         stack.replace(stack.get(0), streamViewComponent);
     }
 
-    function showPsnView() {
-        stack.replace(stack.get(0), psnViewComponent, {}, StackView.Immediate)
-    }
-
     function showManualHostDialog() {
         stack.push(manualHostDialogComponent);
     }
@@ -172,10 +161,9 @@ Item {
                        qsTr("Vulkan renderer is unavailable and chiaki-ng switched to OpenGL.\n\nReason: %1").arg(reason));
     }
 
-    function showRemindDialog(title, text, remotePlay, callback) {
+    function showRemindDialog(title, text, callback) {
         remindDialog.title = title;
         remindDialog.text = text;
-        remindDialog.remotePlay = remotePlay;
         remindDialog.callback = callback;
         remindDialog.restoreFocusItem = Window.window.activeFocusItem;
         remindDialog.open();
@@ -232,10 +220,6 @@ Item {
 
     function showSteamShortcutDialog(fromReminder) {
         stack.push(steamShortcutDialogComponent, {fromReminder: fromReminder});
-    }
-
-    function showPSNTokenDialog(psnurl, expired) {
-        stack.push(psnTokenDialogComponent, {psnurl: psnurl, expired: expired});
     }
 
     function showControllerMappingDialog() {
@@ -527,34 +511,14 @@ Item {
                 root.showStreamView();
         }
 
-        function onShowPsnView() {
-            root.showPsnView();
-        }
-
-        function onPsnCredsExpired() {
-            Chiaki.settings.psnRefreshToken = ""
-            Chiaki.settings.psnAuthToken = ""
-            Chiaki.settings.psnAuthTokenExpiry = ""
-            Chiaki.settings.psnAccountId = ""
-            root.showPSNTokenDialog(true);
-        }
-
         function onError(title, text) {
             errorTitleLabel.text = title;
             errorTextLabel.text = text;
             errorHideTimer.start();
         }
 
-        function onRegistDialogRequested(host, ps5, duid) {
-            if(!duid)
-                showRegistDialog(host, ps5);
-            else
-            {
-                if(ps5)
-                    root.showConfirmDialog(qsTr("Registration Type"), qsTr("Would you like to use automatic registration?"), () => root.autoRegister(true, host, ps5), () => root.autoRegister(false, host, ps5))
-                else
-                    root.showConfirmDialog(qsTr("Registration Type"), qsTr("Would you like to use automatic registration (must be main PS4 console registered to your PSN)?"), () => root.autoRegister(true, host, ps5), () => root.autoRegister(false, host, ps5))
-            }
+        function onRegistDialogRequested(host, ps5) {
+            showRegistDialog(host, ps5);
         }
 
         function onWakeupStartInitiated() {
@@ -575,11 +539,6 @@ Item {
     Component {
         id: autoConnectViewComponent
         AutoConnectView { }
-    }
-
-    Component {
-        id: psnViewComponent
-        PsnView {}
     }
 
     Component {
@@ -620,11 +579,6 @@ Item {
     Component {
         id: steamShortcutDialogComponent
         SteamShortcutDialog { }
-    }
-
-    Component {
-        id: psnTokenDialogComponent
-        PSNTokenDialog { }
     }
 
     Component {

@@ -9,7 +9,6 @@ import org.streetpea.chiaking
 Dialog {
     id: dialog
     property alias text: label.text
-    property var remotePlay
     property var callback
     property bool newDialogOpen: false
     property Item restoreFocusItem
@@ -25,22 +24,12 @@ Dialog {
         callback();
     }
     onRejected: {
-        if(dialog.remotePlay)
-            Chiaki.settings.remotePlayAsk = false;
-        else
-            Chiaki.settings.addSteamShortcutAsk = false;
+        Chiaki.settings.addSteamShortcutAsk = false;
     }
     onClosed: {
         if(newDialogOpen)
             return;
         restoreFocus();
-        if(!remotePlay && Chiaki.settings.remotePlayAsk)
-        {
-            if(!Chiaki.settings.psnRefreshToken || !Chiaki.settings.psnAuthToken || !Chiaki.settings.psnAuthTokenExpiry || !Chiaki.settings.psnAccountId)
-                root.showRemindDialog(qsTr("Remote Play via PSN"), qsTr("Would you like to connect to PSN?\nThis enables:\n- Automatic registration\n- Playing outside of your home network without port forwarding?") + "\n\n" + qsTr("(Note: If you select no now and want to do this later, go to the Config section of the settings.)"), true, () => root.showPSNTokenDialog(false));
-            else
-                Chiaki.settings.remotePlayAsk = false;
-        }
     }
 
     function restoreFocus() {

@@ -67,17 +67,6 @@ QmlSettings::QmlSettings(Settings *settings, QObject *parent)
     connect(settings, &Settings::ProfilesUpdated, this, &QmlSettings::profilesChanged);
 }
 
-bool QmlSettings::remotePlayAsk() const
-{
-    return settings->GetRemotePlayAsk();
-}
-
-void QmlSettings::setRemotePlayAsk(bool asked)
-{
-    settings->SetRemotePlayAsk(asked);
-    emit remotePlayAskChanged();
-}
-
 bool QmlSettings::addSteamShortcutAsk() const
 {
     return settings->GetAddSteamShortcutAsk();
@@ -696,72 +685,6 @@ void QmlSettings::setWifiDroppedNotif(const uint percent)
 {
     settings->SetWifiDroppedNotif(percent);
     emit wifiDroppedNotifChanged();
-}
-
-bool QmlSettings::portGuessingEnabled() const
-{
-    return settings->GetPortGuessingEnabled();
-}
-
-void QmlSettings::setPortGuessingEnabled(bool enabled)
-{
-    settings->SetPortGuessingEnabled(enabled);
-    emit portGuessingEnabledChanged();
-}
-
-int QmlSettings::portGuessCount() const
-{
-    return settings->GetPortGuessCount();
-}
-
-void QmlSettings::setPortGuessCount(int count)
-{
-    settings->SetPortGuessCount(count);
-    emit portGuessCountChanged();
-}
-
-int QmlSettings::portGuessSocketCount() const
-{
-    return settings->GetPortGuessSocketCount();
-}
-
-void QmlSettings::setPortGuessSocketCount(int count)
-{
-    settings->SetPortGuessSocketCount(count);
-    emit portGuessSocketCountChanged();
-}
-
-QString QmlSettings::psnAuthToken() const
-{
-    return settings->GetPsnAuthToken();
-}
-
-void QmlSettings::setPsnAuthToken(const QString &auth_token)
-{
-    settings->SetPsnAuthToken(auth_token);
-    emit psnAuthTokenChanged();
-}
-
-QString QmlSettings::psnRefreshToken() const
-{
-    return settings->GetPsnRefreshToken();
-}
-
-void QmlSettings::setPsnRefreshToken(const QString &refresh_token)
-{
-    settings->SetPsnRefreshToken(refresh_token);
-    emit psnRefreshTokenChanged();
-}
-
-QString QmlSettings::psnAuthTokenExpiry() const
-{
-    return settings->GetPsnAuthTokenExpiry();
-}
-
-void QmlSettings::setPsnAuthTokenExpiry(const QString &expiry)
-{
-    settings->SetPsnAuthTokenExpiry(expiry);
-    emit psnAuthTokenExpiryChanged();
 }
 
 QString QmlSettings::psnAccountId() const
@@ -1850,7 +1773,6 @@ void QmlSettings::setSettings(Settings *new_settings)
 
 void QmlSettings::refreshAllKeys()
 {
-    emit remotePlayAskChanged();
     emit addSteamShortcutAskChanged();
     emit hideCursorChanged();
     emit audioVideoDisabledChanged();
@@ -1895,9 +1817,6 @@ void QmlSettings::refreshAllKeys()
     emit audioOutDeviceChanged();
     emit audioInDeviceChanged();
     emit wifiDroppedNotifChanged();
-    emit portGuessingEnabledChanged();
-    emit portGuessCountChanged();
-    emit portGuessSocketCountChanged();
     emit decoderChanged();
     emit windowTypeChanged();
     emit customResolutionWidthChanged();
@@ -1909,9 +1828,6 @@ void QmlSettings::refreshAllKeys()
     emit autoConnectMacChanged();
     emit audioDevicesChanged();
     emit registeredHostsChanged();
-    emit psnAuthTokenChanged();
-    emit psnRefreshTokenChanged();
-    emit psnAuthTokenExpiryChanged();
     emit psnAccountIdChanged();
     emit mouseTouchEnabledChanged();
     emit keyboardEnabledChanged();

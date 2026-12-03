@@ -76,24 +76,17 @@ class ChiakiException: public Exception
 		bool keyboard_controller_enabled;
 		bool mouse_touch_enabled;
 		bool enable_dualsense;
-		bool auto_regist;
 		float haptic_override;
 		ChiakiDisableAudioVideo audio_video_disabled;
 		RumbleHapticsIntensity rumble_haptics_intensity;
 		bool buttons_by_pos;
 		bool enable_idr_on_fec_failure;
 		bool start_mic_unmuted;
-		bool port_guessing_enabled;
-		int port_guess_count;
-		int port_guess_socket_count;
 #if CHIAKI_GUI_ENABLE_SPEEX
 		bool speech_processing_enabled;
 		int32_t noise_suppress_level;
 		int32_t echo_suppress_level;
 #endif
-		QString duid;
-		QString psn_token;
-		QString psn_account_id;
 		uint16_t dpad_touch_increment;
 		uint dpad_touch_shortcut1;
 		uint dpad_touch_shortcut2;
@@ -109,8 +102,6 @@ class ChiakiException: public Exception
 			QByteArray regist_key,
 			QByteArray morning,
 			QString initial_login_pin,
-			QString duid,
-			bool auto_regist,
 			bool fullscreen,
 			bool zoom,
 			bool stretch);
@@ -144,9 +135,6 @@ class StreamSession : public QObject
 		bool connected;
 		bool muted;
 		bool mic_connected;
-		bool port_guessing_enabled;
-		int port_guess_count;
-		int port_guess_socket_count;
 #ifdef Q_OS_MACOS
 		bool mic_authorization;
 #endif
@@ -222,7 +210,6 @@ class StreamSession : public QObject
 		bool audio_out_drain_requested = false;
 		size_t haptics_buffer_size;
 		unsigned int audio_buffer_size;
-		ChiakiHolepunchSession holepunch_session;
 #if CHIAKI_GUI_ENABLE_SPEEX
 		SpeexEchoState *echo_state;
 		SpeexPreprocessState *preprocess_state;
@@ -259,7 +246,6 @@ class StreamSession : public QObject
 		void PushAudioFrame(int16_t *buf, size_t samples_count);
 		void PushHapticsFrame(uint8_t *buf, size_t buf_size);
 		void CantDisplayMessage(bool cant_display);
-		ChiakiErrorCode InitiatePsnConnection(QString psn_token);
 #ifdef Q_OS_MACOS
 		void SetMicAuthorization(Authorization authorization);
 #endif
@@ -301,8 +287,6 @@ class StreamSession : public QObject
 		void SetMuted(bool enable)	{ if (enable != muted) ToggleMute(); }
 		void SetAudioVolume(int volume) { audio_volume = volume; }
 		bool GetCantDisplay()	{ return cant_display; }
-		ChiakiErrorCode ConnectPsnConnection(QString duid, bool ps5);
-		void CancelPsnConnection(bool stop_thread);
 
 		ChiakiLog *GetChiakiLog()				{ return log.GetChiakiLog(); }
 		QList<Controller *> GetControllers()	{ return controllers.values(); }
@@ -331,9 +315,6 @@ class StreamSession : public QObject
 		void DualSenseIntensityChanged(uint8_t intensity);
 		void SessionQuit(ChiakiQuitReason reason, const QString &reason_str);
 		void LoginPINRequested(bool incorrect);
-		void DataHolepunchProgress(bool finished);
-		void AutoRegistSucceeded(const ChiakiRegisteredHost &host);
-		void NicknameReceived(QString nickname);
 		void ConnectedChanged();
 		void MeasuredBitrateChanged();
 		void AveragePacketLossChanged();

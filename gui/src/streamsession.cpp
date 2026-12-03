@@ -6,10 +6,8 @@
 
 #include <chiaki/base64.h>
 #include <chiaki/streamconnection.h>
-#include <chiaki/remote/holepunch.h>
 #include <chiaki/session.h>
 #include <chiaki/time.h>
-#include "../../lib/src/utils.h"
 
 #include <QKeyEvent>
 #include <QMutexLocker>
@@ -70,8 +68,6 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 		QByteArray regist_key,
 		QByteArray morning,
 		QString initial_login_pin,
-		QString duid,
-		bool auto_regist,
 		bool fullscreen, 
 		bool zoom, 
 		bool stretch)
@@ -88,7 +84,7 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	audio_volume = settings->GetAudioVolume();
 	log_file = CreateLogFilename();
 	// local connection
-	if(duid.isEmpty() && isLocalAddress(host))
+	if(isLocalAddress(host))
 		video_profile = chiaki_target_is_ps5(target) ? settings->GetVideoProfileLocalPS5(): settings->GetVideoProfileLocalPS4();
 	// remote connection
 	else
@@ -112,9 +108,6 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->rumble_haptics_intensity = settings->GetRumbleHapticsIntensity();
 	this->buttons_by_pos = settings->GetButtonsByPosition();
 	this->start_mic_unmuted = settings->GetStartMicUnmuted();
-	this->port_guessing_enabled = settings->GetPortGuessingEnabled();
-	this->port_guess_count = settings->GetPortGuessCount();
-	this->port_guess_socket_count = settings->GetPortGuessSocketCount();
 	this->packet_loss_max = settings->GetPacketLossReportedMax();
 	this->audio_video_disabled = settings->GetAudioVideoDisabled();
 	this->haptic_override = settings->GetHapticOverride();
@@ -123,10 +116,6 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->noise_suppress_level = settings->GetNoiseSuppressLevel();
 	this->echo_suppress_level = settings->GetEchoSuppressLevel();
 #endif
-	this->psn_token = settings->GetPsnAuthToken();
-	this->psn_account_id = settings->GetPsnAccountId();
-	this->duid = std::move(duid);
-	this->auto_regist = auto_regist;
 	this->dpad_touch_increment = settings->GetDpadTouchEnabled() ? settings->GetDpadTouchIncrement(): 0;
 	this->dpad_touch_shortcut1 = settings->GetDpadTouchShortcut1();
 	if(this->dpad_touch_shortcut1 > 0)
@@ -169,7 +158,6 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		mic_resampler_buf(nullptr),
 #endif
 	haptics_resampler_buf(nullptr),
-	holepunch_session(nullptr),
 	rumble_multiplier(1),
 	ps5_rumble_intensity(0x00),
 	ps5_trigger_intensity(0x00),
@@ -180,9 +168,6 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	connected = false;
 	muted = true;
 	mic_connected = false;
-	port_guessing_enabled = connect_info.port_guessing_enabled;
-	port_guess_count = connect_info.port_guess_count;
-	port_guess_socket_count = connect_info.port_guess_socket_count;
 #ifdef Q_OS_MACOS
 	mic_authorization = false;
 #endif
@@ -265,7 +250,6 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	chiaki_connect_info.enable_idr_on_fec_failure = connect_info.enable_idr_on_fec_failure;
 	chiaki_connect_info.enable_dualsense = connect_info.enable_dualsense;
 	chiaki_connect_info.packet_loss_max = connect_info.packet_loss_max;
-	chiaki_connect_info.auto_regist = connect_info.auto_regist;
 	chiaki_connect_info.audio_video_disabled = connect_info.audio_video_disabled;
 
 	dpad_touch_shortcut1 = connect_info.dpad_touch_shortcut1;
@@ -280,16 +264,13 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		chiaki_connect_info.video_profile.codec = CHIAKI_CODEC_H264;
 	}
 #endif
-	if(connect_info.duid.isEmpty())
-	{
-		if(connect_info.regist_key.size() != sizeof(chiaki_connect_info.regist_key))
-			throw ChiakiException("RegistKey invalid");
-		memcpy(chiaki_connect_info.regist_key, connect_info.regist_key.constData(), sizeof(chiaki_connect_info.regist_key));
+	if(connect_info.regist_key.size() != sizeof(chiaki_connect_info.regist_key))
+		throw ChiakiException("RegistKey invalid");
+	memcpy(chiaki_connect_info.regist_key, connect_info.regist_key.constData(), sizeof(chiaki_connect_info.regist_key));
 
-		if(connect_info.morning.size() != sizeof(chiaki_connect_info.morning))
-			throw ChiakiException("Morning invalid");
-		memcpy(chiaki_connect_info.morning, connect_info.morning.constData(), sizeof(chiaki_connect_info.morning));
-	}
+	if(connect_info.morning.size() != sizeof(chiaki_connect_info.morning))
+		throw ChiakiException("Morning invalid");
+	memcpy(chiaki_connect_info.morning, connect_info.morning.constData(), sizeof(chiaki_connect_info.morning));
 
 	if(chiaki_connect_info.ps5)
 	{
@@ -324,20 +305,6 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 			SendFeedbackState();
 		}
 	});
-	// If duid isn't empty connect with psn
-	chiaki_connect_info.holepunch_session = NULL;
-	if(!connect_info.duid.isEmpty())
-	{
-		err = InitiatePsnConnection(connect_info.psn_token);
-		if (err != CHIAKI_ERR_SUCCESS)
-			throw ChiakiException("Psn Connection Failed " + QString::fromLocal8Bit(chiaki_error_string(err)));
-		chiaki_connect_info.holepunch_session = holepunch_session;
-        QByteArray psn_account_id = QByteArray::fromBase64(connect_info.psn_account_id.toUtf8());
-        if (psn_account_id.size() != CHIAKI_PSN_ACCOUNT_ID_SIZE) {
-            throw ChiakiException((tr("Invalid Account-ID"), tr("The PSN Account-ID must be exactly %1 bytes encoded as base64.")).arg(CHIAKI_PSN_ACCOUNT_ID_SIZE));
-        }
-        memcpy(chiaki_connect_info.psn_account_id, psn_account_id.constData(), CHIAKI_PSN_ACCOUNT_ID_SIZE);
-	}
 	err = chiaki_session_init(&session, &chiaki_connect_info, GetChiakiLog());
 	if(err != CHIAKI_ERR_SUCCESS)
 		throw ChiakiException("Chiaki Session Init failed: " + QString::fromLocal8Bit(chiaki_error_string(err)));
@@ -1972,7 +1939,7 @@ void StreamSession::Event(ChiakiEvent *event)
 			emit ConnectedChanged();
 			break;
 		case CHIAKI_EVENT_QUIT:
-			if(!connected && !holepunch_session && chiaki_quit_reason_is_error(event->quit.reason) && connect_timer.elapsed() < SESSION_RETRY_SECONDS * 1000)
+			if(!connected && chiaki_quit_reason_is_error(event->quit.reason) && connect_timer.elapsed() < SESSION_RETRY_SECONDS * 1000)
 			{
 				QTimer::singleShot(SESSION_RETRY_SECONDS / 3, this, &StreamSession::Start);
 				return;
@@ -1981,17 +1948,8 @@ void StreamSession::Event(ChiakiEvent *event)
 			emit ConnectedChanged();
 			emit SessionQuit(event->quit.reason, event->quit.reason_str ? QString::fromUtf8(event->quit.reason_str) : QString());
 			break;
-		case CHIAKI_EVENT_REGIST:
-			emit AutoRegistSucceeded(event->host);
-			break;
 		case CHIAKI_EVENT_LOGIN_PIN_REQUEST:
 			emit LoginPINRequested(event->login_pin_request.pin_incorrect);
-			break;
-		case CHIAKI_EVENT_HOLEPUNCH:
-			emit DataHolepunchProgress(event->data_holepunch.finished);
-			break;
-		case CHIAKI_EVENT_NICKNAME_RECEIVED:
-			emit NicknameReceived(event->server_nickname);
 			break;
 		case CHIAKI_EVENT_RUMBLE: {
 			if(ps5_rumble_intensity < 0)
@@ -2129,87 +2087,6 @@ void StreamSession::CantDisplayMessage(bool cant_display)
 {
 	this->cant_display = cant_display;
 	emit CantDisplayChanged(cant_display);
-}
-
-ChiakiErrorCode StreamSession::InitiatePsnConnection(QString psn_token)
-{
-	ChiakiLog *log = GetChiakiLog();
-	holepunch_session = chiaki_holepunch_session_init(psn_token.toUtf8().constData(), log);
-	if(!holepunch_session)
-	{
-		CHIAKI_LOGE(log, "!! Failed to initialize session");
-		return CHIAKI_ERR_MEMORY;
-	}
-	chiaki_holepunch_session_force_port_guessing(
-			holepunch_session,
-			port_guessing_enabled);
-	chiaki_holepunch_session_set_port_guessing_ports(
-				holepunch_session,
-				port_guess_count);
-	chiaki_holepunch_session_set_port_guessing_socks(
-			holepunch_session,
-			port_guess_socket_count);
-	return CHIAKI_ERR_SUCCESS;
-}
-
-ChiakiErrorCode StreamSession::ConnectPsnConnection(QString duid, bool ps5)
-{
-	ChiakiLog *log = GetChiakiLog();
-	if(ps5)
-		CHIAKI_LOGI(log, "Duid: %s", duid.toUtf8().constData());
-	size_t duid_len = duid.size();
-	size_t duid_bytes_len = duid_len / 2;
-	size_t duid_bytes_lenr = duid_bytes_len;
-	uint8_t duid_bytes[duid_bytes_len];
-	memset(duid_bytes, 0, duid_bytes_len);
-	parse_hex(duid_bytes, &duid_bytes_lenr, duid.toUtf8().constData(), duid_len);
-	if(duid_bytes_len != duid_bytes_lenr)
-	{
-		CHIAKI_LOGE(log, "Couldn't convert duid string to bytes got size mismatch");
-		return CHIAKI_ERR_INVALID_DATA;
-	}
-	ChiakiHolepunchConsoleType console_type = ps5 ? CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5 : CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS4;
-	ChiakiErrorCode err = chiaki_holepunch_upnp_discover(holepunch_session);
-	if(err != CHIAKI_ERR_SUCCESS)
-	{
-		CHIAKI_LOGE(log, "!! Failed to run upnp discover");
-		return err;
-	}
-	err = chiaki_holepunch_session_create(holepunch_session);
-	if (err != CHIAKI_ERR_SUCCESS)
-	{
-		CHIAKI_LOGE(log, "!! Failed to create session");
-		return err;
-	}
-	CHIAKI_LOGI(log, ">> Created session");
-	err = holepunch_session_create_offer(holepunch_session);
-	if (err != CHIAKI_ERR_SUCCESS)
-	{
-		CHIAKI_LOGE(log, "!! Failed to create offer msg for ctrl connection");
-		return err;
-	}
-	CHIAKI_LOGI(log, ">> Created offer msg for ctrl connection");
-	err = chiaki_holepunch_session_start(holepunch_session, duid_bytes, console_type);
-	if (err != CHIAKI_ERR_SUCCESS)
-	{
-		CHIAKI_LOGE(log, "!! Failed to start session");
-		return err;
-	}
-	CHIAKI_LOGI(log, ">> Started session");
-
-	err = chiaki_holepunch_session_punch_hole(holepunch_session, CHIAKI_HOLEPUNCH_PORT_TYPE_CTRL);
-	if (err != CHIAKI_ERR_SUCCESS)
-	{
-		CHIAKI_LOGE(log, "!! Failed to punch hole for control connection.");
-		return err;
-	}
-	CHIAKI_LOGI(log, ">> Punched hole for control connection!");
-	return err;
-}
-
-void StreamSession::CancelPsnConnection(bool stop_thread)
-{
-	chiaki_holepunch_main_thread_cancel(holepunch_session, stop_thread);
 }
 
 void StreamSession::TriggerFfmpegFrameAvailable()

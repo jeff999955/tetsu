@@ -42,10 +42,7 @@ DialogView {
         if(webView.web)
         {
             dialog.closing = true;
-            if(Chiaki.settings.remotePlayAsk)
-                reloadTimer.start();
-            else
-                cacheClearTimer.start();
+            cacheClearTimer.start();
         }
         else
             root.closeDialog();

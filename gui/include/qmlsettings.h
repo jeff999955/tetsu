@@ -5,7 +5,6 @@
 class QmlSettings : public QObject
 {
     Q_OBJECT
-    Q_PROPERTY(bool remotePlayAsk READ remotePlayAsk WRITE setRemotePlayAsk NOTIFY remotePlayAskChanged)
     Q_PROPERTY(bool addSteamShortcutAsk READ addSteamShortcutAsk WRITE setAddSteamShortcutAsk NOTIFY addSteamShortcutAskChanged)
     Q_PROPERTY(bool hideCursor READ hideCursor WRITE setHideCursor NOTIFY hideCursorChanged)
     Q_PROPERTY(int audioVideoDisabled READ audioVideoDisabled WRITE setAudioVideoDisabled NOTIFY audioVideoDisabledChanged)
@@ -69,12 +68,6 @@ class QmlSettings : public QObject
     Q_PROPERTY(QString currentProfile READ currentProfile WRITE setCurrentProfile NOTIFY currentProfileChanged)
     Q_PROPERTY(QVariantList controllerMapping READ controllerMapping NOTIFY controllerMappingChanged)
     Q_PROPERTY(uint wifiDroppedNotif READ wifiDroppedNotif WRITE setWifiDroppedNotif NOTIFY wifiDroppedNotifChanged)
-    Q_PROPERTY(bool portGuessingEnabled READ portGuessingEnabled WRITE setPortGuessingEnabled NOTIFY portGuessingEnabledChanged)
-    Q_PROPERTY(int portGuessCount READ portGuessCount WRITE setPortGuessCount NOTIFY portGuessCountChanged)
-    Q_PROPERTY(int portGuessSocketCount READ portGuessSocketCount WRITE setPortGuessSocketCount NOTIFY portGuessSocketCountChanged)
-    Q_PROPERTY(QString psnRefreshToken READ psnRefreshToken WRITE setPsnRefreshToken NOTIFY psnRefreshTokenChanged)
-    Q_PROPERTY(QString psnAuthToken READ psnAuthToken WRITE setPsnAuthToken NOTIFY psnAuthTokenChanged)
-    Q_PROPERTY(QString psnAuthTokenExpiry READ psnAuthTokenExpiry WRITE setPsnAuthTokenExpiry NOTIFY psnAuthTokenExpiryChanged)
     Q_PROPERTY(QString psnAccountId READ psnAccountId WRITE setPsnAccountId NOTIFY psnAccountIdChanged)
     Q_PROPERTY(bool mouseTouchEnabled READ mouseTouchEnabled WRITE setMouseTouchEnabled NOTIFY mouseTouchEnabledChanged)
     Q_PROPERTY(bool keyboardEnabled READ keyboardEnabled WRITE setKeyboardEnabled NOTIFY keyboardEnabledChanged)
@@ -233,9 +226,6 @@ public:
     bool fullscreenDoubleClick() const;
     void setFullscreenDoubleClick(bool enabled);
 
-    bool remotePlayAsk() const;
-    void setRemotePlayAsk(bool asked);
-
     bool addSteamShortcutAsk() const;
     void setAddSteamShortcutAsk(bool asked);
 
@@ -314,12 +304,6 @@ public:
 
     uint wifiDroppedNotif() const;
     void setWifiDroppedNotif(uint percent);
-    bool portGuessingEnabled() const;
-    void setPortGuessingEnabled(bool enabled);
-    int portGuessCount() const;
-    void setPortGuessCount(int count);
-    int portGuessSocketCount() const;
-    void setPortGuessSocketCount(int count);
 
     int placeboUpscaler() const;
     void setPlaceboUpscaler(int upscaler);
@@ -521,15 +505,6 @@ public:
     float placeboToneMappingContrastSmoothness() const;
     void setPlaceboToneMappingContrastSmoothness(float smoothness);
 
-    QString psnAuthToken() const;
-    void setPsnAuthToken(const QString &auth_token);
-
-    QString psnRefreshToken() const;
-    void setPsnRefreshToken(const QString &refresh_token);
-
-    QString psnAuthTokenExpiry() const;
-    void setPsnAuthTokenExpiry(const QString &expiry);
-
     QString psnAccountId() const;
     void setPsnAccountId(const QString &account_id);
 
@@ -620,7 +595,6 @@ signals:
     void echoSuppressLevelChanged();
 #endif
     void fullscreenDoubleClickChanged();
-    void remotePlayAskChanged();
     void addSteamShortcutAskChanged();
     void hideCursorChanged();
     void hapticOverrideChanged();
@@ -647,9 +621,6 @@ signals:
     void audioOutDeviceChanged();
     void audioInDeviceChanged();
     void wifiDroppedNotifChanged();
-    void portGuessingEnabledChanged();
-    void portGuessCountChanged();
-    void portGuessSocketCountChanged();
     void decoderChanged();
     void useZeroCopyChanged();
     void windowTypeChanged();
@@ -661,9 +632,6 @@ signals:
     void autoConnectMacChanged();
     void audioDevicesChanged();
     void registeredHostsChanged();
-    void psnAuthTokenChanged();
-    void psnRefreshTokenChanged();
-    void psnAuthTokenExpiryChanged();
     void psnAccountIdChanged();
     void mouseTouchEnabledChanged();
     void keyboardEnabledChanged();

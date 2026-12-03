@@ -4,6 +4,20 @@
 #include <qjsonobject.h>
 #include <QObject>
 #include <QDebug>
+
+#include <chiaki/random.h>
+
+QString PSNAuth::GenerateDeviceUid()
+{
+    uint8_t random_bytes[DEVICE_UID_RANDOM_BYTES];
+    if(chiaki_random_bytes_crypt(random_bytes, sizeof(random_bytes)) != CHIAKI_ERR_SUCCESS)
+        return QString();
+    QString uid = QString::fromLatin1(DEVICE_UID_PREFIX)
+        + QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(random_bytes), sizeof(random_bytes)).toHex());
+    Q_ASSERT(static_cast<size_t>(uid.size()) + 1 == DEVICE_UID_STR_SIZE);
+    return uid;
+}
+
 PSNAccountID::PSNAccountID(Settings *settings, QObject *parent)
     : QObject(parent)
     , settings(settings)
@@ -22,14 +36,6 @@ void PSNAccountID::GetPsnAccountId(QString redirectCode) {
 void PSNAccountID::handleAccessTokenResponse(const QString& url, const QJsonDocument& jsonDocument) {
     QJsonObject object = jsonDocument.object();
     QString access_token = object.value("access_token").toString();
-    QString refresh_token = object.value("refresh_token").toString();
-    QDateTime currentTime = QDateTime::currentDateTime();
-    auto secondsLeft = object.value("expires_in").toInt();
-    QDateTime expiry = currentTime.addSecs(secondsLeft);
-    QString access_token_expiry = expiry.toString(settings->GetTimeFormat());
-    settings->SetPsnAuthToken(access_token);
-    settings->SetPsnRefreshToken(std::move(refresh_token));
-    settings->SetPsnAuthTokenExpiry(std::move(access_token_expiry));
 
     QString accountInfoUrl = QString("%1/%2").arg(PSNAuth::TOKEN_URL).arg(access_token);
     JsonRequester* requester = new JsonRequester(this);
