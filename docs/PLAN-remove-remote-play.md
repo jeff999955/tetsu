@@ -7,6 +7,50 @@ example Tailscale) and add the console as a manual host.
 Every reference below was found with `grep` on branch `apple-fork` at `3a1c5e3d`. Line
 numbers drift as commits land; the function and file names are the stable anchors.
 
+## 0. Summary
+
+### Why: the problem
+
+- **The feature does not work for the owner.** Remote play over the internet (PSN hole
+  punching) has never connected reliably for the owner, and the owner plays at home.
+- **It is the largest and most tangled part of the code.** About 9,100 lines in `lib/`
+  (`holepunch.c` alone is 6,348), plus RUDP branches woven through the session, control and
+  registration code, plus a token flow, a host list, a settings tab and reminders in `gui/`.
+- **It carries four libraries nothing else needs:** curl (with four more libraries it pulls
+  in: libidn2, nghttp2, libpsl, libssh2), json-c, libevent and miniupnpc, plus the AIA
+  certificate code that exists only for curl's connections to PSN.
+- **It blocks the Apple-native goal.** These libraries must each be built for iOS (Step 5),
+  and `holepunch.c` is the one part with no cheap native replacement (`ARCHITECTURE.md`
+  §4.2). Every other dependency has an Apple framework waiting.
+- **A VPN already solves the use case.** Tailscale or similar puts a remote client on the
+  home network, where the normal LAN path works with a manual host.
+
+### What to do
+
+Delete remote play end to end, keeping every home-network feature:
+
+1. `gui/`: remove PSN tokens, PSN remote hosts, the Remote settings tab, the PSN reminders
+   and all holepunch calls. Keep the PSN login that fetches the account ID (PS5 pairing
+   needs it).
+2. `lib/`: remove the hole punching, RUDP and STUN code, PSN auto-registration and the AIA
+   code; keep only the home-network side of every branch.
+3. Build: drop curl, json-c, libevent and miniupnpc and their options and modules.
+4. Docs: record the new state.
+
+The four run in parallel in separate worktrees (§6).
+
+### Expected result
+
+| | Before | After |
+|---|---|---|
+| Home-network play: discover or add the PS5, pair with the PIN, stream, controller, audio | works | **works, unchanged** |
+| PSN login for the account ID | works | **works** |
+| Remote play over the internet through PSN | in the code, does not work for the owner | **gone**; use a VPN and a manual host |
+| Lines in `lib/` | 31,800 approx. | about 9,100 fewer |
+| Libraries linked | includes curl, json-c, libevent, miniupnpc, libidn2, nghttp2, libpsl, libssh2 | **none of these** |
+| Unit tests | 61 functions, 125 runs, all pass | **49 functions, 113 runs, all pass** (the 12 AIA tests go with the AIA code) |
+| Libraries left to build for iOS in Step 5 | 4 more | 4 fewer |
+
 ## 1. Scope
 
 ### 1.1 Goes
@@ -219,6 +263,15 @@ it never removes something `lib/` still needs. With C alone, `lib/` still links 
 libevent through pkg-config (the fallback branches stay in B's file until B removes them),
 and the bundled curl still builds (that block belongs to B). B removes code and its build
 wiring together, inside files B owns.
+
+### 6.2a Each workstream: why, what, expected result
+
+| WS | Why | What | Expected result |
+|---|---|---|---|
+| **A: GUI** | The GUI is the main user of the remote code (tokens, PSN hosts, holepunch calls) and includes `lib/`'s remote headers. B cannot land until the GUI stops depending on them. | §3: remove the token flow, PSN hosts, Remote tab, reminders and holepunch calls; copy the DUID generator into `gui/`; stop `PSNAccountID` from storing tokens. | The app builds against the current `lib/`, uses none of the §6.1 symbols, has no Remote tab, and still streams and still fetches the account ID. Tests 125 of 125. |
+| **B: lib** | The protocol code is where the remote branches live, and where the four libraries are linked. | §2: remove RUDP branches from `session.c`, `ctrl.c`, `regist.c`, `http.c`; delete `remote/` and AIA; update `test/regist.c`; drop `test/aia*`; remove the bundled curl. | `lib/` and the tests build without curl, json-c, libevent or miniupnpc; `chiaki-unit` links none of them. Tests 113 of 113. |
+| **C: build** | Options, find modules and fetch rules for the removed libraries would linger as dead configuration and keep the build script asking for packages nobody uses. | §4 items in the root `CMakeLists.txt`, `cmake/` and `build-macos.sh`. | A full build configures without the removed options; the build script no longer lists json-c, libevent or miniupnpc. Tests 125 of 125. |
+| **D: docs** | `BASELINE.md`, `ARCHITECTURE.md` and HANDOVER would otherwise describe code that no longer exists. | §6.7. | The docs match the merged tree: 113 runs, the new dependency list, the shorter Step 3 list; `scripts/holepunch/` gone. |
 
 ### 6.3 Standalone checks (each workstream, before it is merged)
 
