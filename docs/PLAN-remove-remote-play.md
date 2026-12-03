@@ -1,0 +1,211 @@
+# Plan: remove remote play over the internet
+
+Written 2026-12-03. Decision: HANDOVER §4 "Network scope" and `ARCHITECTURE.md` §4.2. The
+fork targets the home network only. Players outside the home use their own VPN (for
+example Tailscale) and add the console as a manual host.
+
+Every reference below was found with `grep` on branch `apple-fork` at `3a1c5e3d`. Line
+numbers drift as commits land; the function and file names are the stable anchors.
+
+## 1. Scope
+
+### 1.1 Goes
+
+| Feature | Where |
+|---|---|
+| PSN hole punching, STUN, UPnP port mapping, port guessing | `lib/src/remote/holepunch.c` (6,348), `stun.h` |
+| RUDP (ctrl and HTTP over the punched UDP socket) | `lib/src/remote/rudp.c`, `rudpsendbuffer.c`, `lib/include/chiaki/remote/*.h` |
+| PSN auto-registration (registers through PSN instead of the PIN) | `session.c`, `regist.c`, `rpcrypt.c` (`chiaki_rpcrypt_init_regist_psn`) |
+| PSN tokens (access, refresh, expiry), the token dialog, token refresh, PSN remote hosts | `gui/` (§3) |
+| The Remote settings tab (PSN login/reset, port guessing) | `SettingsDialog.qml` |
+| The "Would you like to connect to PSN?" reminders | `MainView.qml`, `RemindDialog.qml`, `SteamShortcutDialog.qml` |
+| AIA certificate fetching (exists only for curl's TLS to PSN) | `lib/src/aia.c`, `aia.h`, `aia_openssl.c`, `test/aia.c`, `test/aia_fixtures.inl` |
+| curl (bundled submodule), json-c, libevent, miniupnpc | `third-party/curl`, CMake (§4) |
+| Go helper scripts for PSN tokens | `scripts/holepunch/` (5 tracked files) |
+
+### 1.2 Stays
+
+| Feature | Why it is unaffected |
+|---|---|
+| LAN discovery, wake, manual hosts | `discovery.c`, `discoveryservice.c`: plain UDP, no remote code. |
+| PIN registration | `regist.c` without the `holepunch_info` branches: plain TCP. |
+| Streaming | `session.c` without the `rudp` branches; `senkusha.c`, `streamconnection.c` and `takion.c` already handle a NULL socket by opening their own. |
+| **PSN login for the account ID** | PS5 registration needs the account ID. `PSNLoginDialog.qml` and `psnaccountid.cpp` stay, with two changes (§3.2). |
+| Tailscale and other VPNs | A manual host address, wake and streaming are unicast. Only broadcast discovery fails across most VPNs, and it is not needed with a manual host. |
+
+## 2. `lib/` inventory
+
+### 2.1 `session.h` and `session.c`
+
+| Item | Location | Action |
+|---|---|---|
+| `#include "remote/holepunch.h"`, `"remote/rudp.h"` | `session.h:17-18` | Remove. Check that nothing else relied on these headers' transitive includes. |
+| `ChiakiConnectInfo.holepunch_session`, `.rudp_sock`, `.auto_regist` | `session.h:86-88` | Remove. |
+| `ChiakiConnectInfo.psn_account_id` | `session.h:89` | **Check at implementation.** Used for PSN auto-registration; the LAN path may not read it. Remove if unused. |
+| `CHIAKI_EVENT_HOLEPUNCH` and `data_holepunch` in the event union | `session.h:159`, `:195` | Remove. |
+| `CHIAKI_EVENT_REGIST` | `session.h:160` | Fired only by `regist_cb` for auto-registration (`session.c:1112`). Remove, with its handler in `gui/`. |
+| `CHIAKI_EVENT_NICKNAME_RECEIVED` from `regist_cb` | `session.c:1121` | **Check at implementation** whether anything else fires it. If `regist_cb` is its only source, remove it too. |
+| `ChiakiSession.holepunch_session`, `.rudp`, `.auto_regist` | `session.h:260`, `:273-274` | Remove. |
+| Init, fini and error-path cleanup of both | `session.c:182-184`, `:224`, `:279-280`, `:295-298` | Remove. |
+| RUDP init at session start | `session.c:450-459` | Remove. |
+| PSN registration block (`if(session->rudp)`) and the `auto_regist` quit | `session.c:461-486` | Remove, with `regist_cb` and `session_check_state_pred_regist` if nothing else uses them. |
+| Data-connection hole punch, `data_sock` | `session.c:568-595` | Remove the block; pass `NULL` to `chiaki_senkusha_run` and `chiaki_stream_connection_run`. |
+| Switch-to-stream-connection message | `session.c:648-655` | Remove. |
+| RUDP handshake in the session request thread | `session.c:764-786` | Remove. |
+| Host address and ctrl port from the holepunch session | `session.c:936-940` | Remove; always use the configured host and `SESSION_PORT`. |
+| `if(!session->rudp)` guards and the RUDP HTTP path | `session.c:956`, `:983-984`, `:1007-1015`, `:1094` | Keep the non-RUDP side of each branch only. |
+| `chiaki_session_set_stream_connection_switch_received` | `session.h:294` | Remote-only (RUDP switch message). Remove, with its callers. |
+| `chiaki_socket_t *` parameter of `chiaki_senkusha_run`, `chiaki_stream_connection_run`, `chiaki_takion_connect` | `senkusha.h:44`, `streamconnection.h:89`, `takion.h:193` | Optional cleanup: after the removal it is always `NULL` (both functions open their own socket then; verified at `senkusha.c:136`, `streamconnection.c:154`). Drop the parameter and the `else` branches, in a separate commit after commit 2, if wanted. |
+
+### 2.2 `ctrl.c` and `ctrl.h`
+
+| Item | Location | Action |
+|---|---|---|
+| `CTRL_RUDP_*` constants | `ctrl.c:39-45` | Remove. |
+| `rudp_packet_type_data_offset` | `ctrl.c:114` | Remove. |
+| RUDP heartbeat timing in the ctrl loop | `ctrl.c:437`, `:478-495` | Remove; keep the TCP wait (`chiaki_stop_pipe_select_single`). |
+| RUDP receive path | `ctrl.c:546-650` | Remove the `if(ctrl->session->rudp)` branch; keep the TCP `recv` branch. |
+| RUDP-only branches in message handling and send | `ctrl.c:671`, `:701`, `:724-735` | Keep the TCP side. |
+| RUDP handshake in ctrl connect | `ctrl.c:1216-1238` | Remove. |
+| Ctrl port from the holepunch session | `ctrl.c:1351` | Always `SESSION_CTRL_PORT`. |
+| RUDP HTTP request and ack | `ctrl.c:1371-1450` | Keep the TCP side. |
+| `if(!ctrl->session->rudp)` | `ctrl.c:1532` | Keep the body unconditionally. |
+| `rudp_recv_buf[520]` | `ctrl.h:55` | Remove. |
+
+### 2.3 `regist.c` and `regist.h`
+
+| Item | Location | Action |
+|---|---|---|
+| `#include "remote/holepunch.h"`, `"remote/rudp.h"` | `regist.h:11-12` | Remove. |
+| `ChiakiRegistInfo.holepunch_info`, `.rudp` | `regist.h:42`, `:46` | Remove. |
+| `holepunch_info` parameter of `chiaki_regist_request_payload_format` | `regist.h:96`, `regist.c:168-190` | Remove the parameter and the PSN branch. **Public API change:** callers are `regist.c:254` and `test/regist.c:56` (passes `NULL`). |
+| PSN-registration branches | `regist.c:43`, `:239-301`, `:688-711`, `:765` | Keep the PIN/TCP side only. |
+| `chiaki_rpcrypt_init_regist_psn` | `rpcrypt.h:33`, `rpcrypt.c:2101` | Remove; its only caller is the PSN branch. No test covers it. |
+
+### 2.4 `http.c`, `http.h`, `thread.h`
+
+| Item | Location | Action |
+|---|---|---|
+| `chiaki_send_recv_http_header_psn` and `#include <chiaki/remote/rudp.h>` | `http.h:8`, `:41`; `http.c:7`, `:221-254` | Remove. The plain HTTP functions stay; `test/http.c` covers them. |
+| `CHIAKI_THREAD_NAME_RUDP_SEND` | `thread.h:30` | Remove, with its entry in `thread.c` if the names are listed there. |
+
+### 2.5 AIA and library init
+
+| Item | Location | Action |
+|---|---|---|
+| `aia.c`, `aia.h`, `aia_openssl.c` | `lib/src/` | Delete. Callers: `holepunch.c` and `common.c` only. |
+| `chiaki_aia_init()` in `chiaki_lib_init` | `common.c:5`, `:108-110` | Remove. |
+| `CHIAKI_CURL_SCHANNEL_AIA` | `lib/CMakeLists.txt:121-122` | Remove (Windows leftover). |
+
+### 2.6 Files deleted outright
+
+`lib/src/remote/` (holepunch.c, holepunch-test.c, rudp.c, rudpsendbuffer.c, stun.h),
+`lib/include/chiaki/remote/` (holepunch.h, rudp.h, rudpsendbuffer.h), `lib/src/aia*.{c,h}`.
+About 9,100 lines.
+
+## 3. `gui/` inventory
+
+### 3.1 C++
+
+| Item | Location | Action |
+|---|---|---|
+| `#include "chiaki/remote/holepunch.h"` | `qmlbackend.cpp:8`, `streamsession.cpp:9` | Remove. |
+| `PsnConnectionWorker` and the `psnConnect` signal | `qmlbackend.h:47-52`, `:216`; `qmlbackend.cpp:298-302`, `:1126` | Remove. |
+| PSN host list: `psn_hosts`, `psn_nickname_hosts`, `updatePsnHosts*`, the watcher and future | `qmlbackend.h:270-303`, `:328-329`; `qmlbackend.cpp:303`, `:357`, `:636`, `:827-847`, `:1363`, `:1583`, `:1660-1664` | Remove. |
+| `PsnHost` class | `host.h:113` | Remove if nothing else uses it. |
+| `duid` on servers and session info (selects the PSN path) | `qmlbackend.h:254-255`; `qmlbackend.cpp:562-582`, `:784-811`, `:1103`, `:1319`, `:1408`, `:1459-1487`, `:1623-1652`; `registDialogRequested(…, duid)` | Remove the field and the PSN branch at each site. |
+| `refreshPsnToken` and the four `PSNToken` call sites | `qmlbackend.h:196`; `qmlbackend.cpp:382-435`, `:661-695`, `:1334-1345`, `:1502-1513` | Remove; keep the non-PSN path at each site. |
+| `psnCredsExpired` | `qmlbackend.cpp`, `Main.qml:530-539` | Remove. |
+| `DataHolepunchProgress` signal and handler | `streamsession.h:334`; `streamsession.cpp:1991`; `qmlbackend.cpp:1079` | Remove. |
+| `QmlRegist` setting `holepunch_info`, `rudp` to NULL | `qmlbackend.cpp:1261-1262` | Remove the two lines (the fields no longer exist). |
+| `StreamSession` PSN members: `duid`, `psn_token`, `psn_account_id`, `auto_regist`, `holepunch_session` | `streamsession.h:79`, `:94-96`, `:112-113`, `:225`; `streamsession.cpp:73-74`, `:91`, `:126-129`, `:172`, `:268`, `:283`, `:327-339` | Remove; drop the constructor parameters. |
+| `InitiatePsnConnection`, `ConnectPsnConnection` | `streamsession.h:262`, `:304`; `streamsession.cpp:2134-2212` | Remove. |
+| Quit-retry check on `holepunch_session` | `streamsession.cpp:1975` | Drop the `!holepunch_session` term. |
+| `psntoken.cpp`, `psntoken.h` | `gui/` | Delete; remove from `gui/CMakeLists.txt`. |
+| Settings: PSN auth token, refresh token, expiry; port guessing enabled, count, socket count | `settings.h:421-428` and around; `settings.cpp:869-898`, `:936-961` | Remove getters, setters and the `QmlSettings` properties. Old keys in existing settings files are ignored (QSettings keeps unknown keys harmlessly). |
+| `remotePlayAsk` setting | `qmlsettings`, `settings` | Remove. |
+
+### 3.2 Kept, but changed
+
+| Item | Change |
+|---|---|
+| `QmlBackend::psnLoginUrl()` (`qmlbackend.cpp:1557-1563`) | It calls `chiaki_holepunch_generate_client_device_uid` from `holepunch.c`. Move that generator first: 16 random bytes from `chiaki_random_bytes_crypt`, hex, behind the `DUID_PREFIX` `"0000000700410080"`, 49 chars. Recommended home: `gui/` (its only caller). |
+| `PSNAccountID` (`psnaccountid.cpp:30-32`) | It stores the access token, refresh token and expiry as a side effect. Drop those three lines; keep `SetPsnAccountId`. |
+
+### 3.3 QML
+
+| File | Action |
+|---|---|
+| `PSNTokenDialog.qml` (428 lines), `PsnView.qml` (246 lines) | Delete; remove from `qml.qrc`. |
+| `SettingsDialog.qml` Remote tab | Remove the tab button (`:374-403`) and its page (`:2795` onward: PSN login/reset, port guessing). Fix the tab indices and the focus-chain function that refers to `openPsnLogin` and `resetPsnTokens` (`:122-125`). |
+| `Main.qml` | Remove `showPsnView`, `showPSNTokenDialog`, the `onShowPsnView` and creds-expired handlers, and the `PsnView` component. |
+| `MainView.qml` | Remove the PSN reminder (`:18-23`), the token refresh on load (`:57`) and the Refresh PSN Hosts button (`:126-140`); PSN remote host entries in the host list (`:274`). |
+| `RemindDialog.qml`, `SteamShortcutDialog.qml` | Remove the chained PSN reminder. |
+| `PSNLoginDialog.qml` | Remove the `remotePlayAsk` branch in `close()` (`:45`). The account-ID flow stays. |
+
+## 4. Build system
+
+| Item | Location | Action |
+|---|---|---|
+| `CHIAKI_ENABLE_RUDP` | `CMakeLists.txt:22` | Remove. It is declared and never read. |
+| `CHIAKI_USE_SYSTEM_CURL` and the `find_package(CURL …)` block | `CMakeLists.txt:37`, `:73-79` | Remove. |
+| `CHIAKI_LIB_JSONC_EXTERNAL_PROJECT`, `CHIAKI_LIB_MINIUPNPC_EXTERNAL_PROJECT` and their includes | `CMakeLists.txt:38-39`, `:158-163` | Remove. |
+| json-c, miniupnpc, libevent, `CURL::libcurl` linking | `lib/CMakeLists.txt` (around `:150-190`) | Remove. |
+| Remote and AIA sources, `holepunch-test` target | `lib/CMakeLists.txt:43`, `:88-95`, `:233-234` | Remove. |
+| libevent in `cmake/Dependencies.cmake` | the `CPMAddPackage(NAME libevent …)` block and the `CMAKE_POLICY_VERSION_MINIMUM` line | Remove. opus stays. |
+| `cmake/FindCURL.cmake`, `JsoncExternalProject.cmake`, `MiniupnpcExternalProject.cmake` | `cmake/` | Delete. |
+| Bundled curl | `third-party/CMakeLists.txt:58-87`; `.gitmodules` entry; `third-party/curl` | Remove the block, then `git submodule deinit -f third-party/curl && git rm third-party/curl`. |
+| `test/aia.c` | `test/CMakeLists.txt:21-23` | Remove. |
+| `scripts/build-macos.sh` | the `-l` path that adds `CHIAKI_LIB_MINIUPNPC_EXTERNAL_PROJECT` | Remove. |
+
+After this, Homebrew needs fewer packages: `json-c`, `libevent` and `miniupnpc` drop out of
+the prerequisites; `libidn2`, `nghttp2`, `libpsl` and `libssh2` stop being linked (they came
+in through curl).
+
+## 5. Tests: expected result
+
+| | Before | After |
+|---|---|---|
+| Test functions | 61 | **49** |
+| Runs | 125 | **113** |
+
+The 12 `aia` tests go with the AIA code. No other test touches remote code. `test/regist.c`
+changes one call (the dropped `holepunch_info` argument) and must still pass with the same
+expected bytes. Every other test must pass unchanged. A different count, or any failure,
+means the removal took something the LAN path needs.
+
+## 6. Order of work
+
+Each commit must build and pass its tests on its own.
+
+1. **`gui/` first.** Strip PSN tokens, PSN hosts, holepunch and auto-registration from the GUI
+   (§3), and move the DUID generator into `gui/`. `lib/` still has the remote code, so the
+   build stays green. Tests: 125 of 125 (lib unchanged).
+2. **`lib/` second.** Remove the remote branches (§2.1-2.4), delete `remote/` and AIA, update
+   `test/regist.c`, drop `test/aia.c`. Tests: 113 of 113.
+3. **Build system and dependencies.** §4: CMake options, curl submodule, json-c, libevent,
+   miniupnpc, find modules, the build script. Tests: 113 of 113.
+4. **Docs.** `BASELINE.md`: a short "after removal" note with the new count and why (the
+   baseline table itself stays as the historical record). `ARCHITECTURE.md`: dependency
+   map and §4.2. HANDOVER: Step 3 deferred list (curl's extra libraries, json-c, miniupnpc
+   no longer apply). Delete `scripts/holepunch/`.
+
+## 7. Acceptance
+
+1. Tests: 113 of 113 after commits 2 and 3.
+2. `grep -rniE "holepunch|rudp|psn_token|refresh_token|curl|json_object|event2|miniupnpc" lib gui cli test cmake CMakeLists.txt`
+   finds nothing outside comments that say why something was removed.
+3. The owner, on the terminal-run app: adds the PS5 (discovered, or as a manual host),
+   registers with the PIN (PSN login for the account ID still works), and streams with the
+   controller and audio working. This is the Step 4 check again.
+
+## 8. Risks and checks during implementation
+
+| Risk | Check |
+|---|---|
+| A LAN path hidden inside an `if(session->rudp)` else-branch gets deleted with the branch. | Remove branches one function at a time, keeping the non-RUDP side; build after each file. Commit 2's 113-run test and the owner's stream test catch mistakes. |
+| `session.h` stops including `remote/*.h`, and code that relied on their transitive includes (sockets, `stdbool`) fails to build. | Add the direct includes where the build complains. |
+| `CHIAKI_EVENT_NICKNAME_RECEIVED` has another source. | Grep for it before removing (§2.1). |
+| `psn_account_id` in the connect info is used by the LAN session. | Grep for reads in `session.c`, `ctrl.c` and `streamconnection.c` before removing (§2.1). |
+| Existing settings files contain the removed keys. | No action: QSettings ignores keys nothing reads. The owner can clear them with a fresh profile. |
+| The curl submodule removal leaves a stale checkout in `.git/modules/third-party/curl`. | Harmless. Remove it with `rm -rf .git/modules/third-party/curl` only if the owner wants the space back. |
