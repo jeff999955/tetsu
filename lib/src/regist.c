@@ -33,19 +33,16 @@ static void *regist_thread_func(void *user);
 static ChiakiErrorCode regist_search(ChiakiRegist *regist, struct addrinfo *addrinfos, struct sockaddr *recv_addr, socklen_t *recv_addr_size);
 static chiaki_socket_t regist_search_connect(ChiakiRegist *regist, struct addrinfo *addrinfos, struct sockaddr *send_addr, socklen_t *send_addr_len);
 static ChiakiErrorCode regist_request_connect(ChiakiRegist *regist, const struct sockaddr *addr, size_t addr_len, chiaki_socket_t *sock_out);
-static ChiakiErrorCode regist_recv_response(ChiakiRegist *regist, ChiakiRegisteredHost *host, chiaki_socket_t sock, ChiakiRPCrypt *rpcrypt, uint16_t remote_counter, char *send_buf, size_t send_buf_size);
+static ChiakiErrorCode regist_recv_response(ChiakiRegist *regist, ChiakiRegisteredHost *host, chiaki_socket_t sock, ChiakiRPCrypt *rpcrypt);
 static ChiakiErrorCode regist_parse_response_payload(ChiakiRegist *regist, ChiakiRegisteredHost *host, char *buf, size_t buf_size);
 
 CHIAKI_EXPORT ChiakiErrorCode chiaki_regist_start(ChiakiRegist *regist, ChiakiLog *log, const ChiakiRegistInfo *info, ChiakiRegistCb cb, void *cb_user)
 {
 	regist->log = log;
 	regist->info = *info;
-	if(!regist->info.holepunch_info)
-	{
-		regist->info.host = strdup(regist->info.host);
-		if(!regist->info.host)
-			return CHIAKI_ERR_MEMORY;
-	}
+	regist->info.host = strdup(regist->info.host);
+	if(!regist->info.host)
+		return CHIAKI_ERR_MEMORY;
 
 	ChiakiErrorCode err = CHIAKI_ERR_UNKNOWN;
 	if(regist->info.psn_online_id)
@@ -165,7 +162,7 @@ static int request_header_format(char *buf, size_t buf_size, size_t payload_size
 	return cur;
 }
 
-CHIAKI_EXPORT ChiakiErrorCode chiaki_regist_request_payload_format(ChiakiTarget target, const uint8_t *ambassador, uint8_t *buf, size_t *buf_size, ChiakiRPCrypt *crypt, const char *psn_online_id, const uint8_t *psn_account_id, uint32_t pin, ChiakiHolepunchRegistInfo *holepunch_info)
+CHIAKI_EXPORT ChiakiErrorCode chiaki_regist_request_payload_format(ChiakiTarget target, const uint8_t *ambassador, uint8_t *buf, size_t *buf_size, ChiakiRPCrypt *crypt, const char *psn_online_id, const uint8_t *psn_account_id, uint32_t pin)
 {
 	size_t buf_size_val = *buf_size;
 	static const size_t inner_header_off = 0x1e0;
@@ -183,21 +180,10 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_regist_request_payload_format(ChiakiTarget 
 		size_t key_0_off = buf[0x18D] & 0x1F;
 		size_t key_1_off = buf[0] >> 3;
 		uint8_t aeropause[0x10];
-		ChiakiErrorCode err;
-		if(holepunch_info)
-		{
-			err = chiaki_rpcrypt_init_regist_psn(crypt, target, ambassador, key_0_off, holepunch_info->custom_data1, holepunch_info->data1, holepunch_info->data2);
-			if(err != CHIAKI_ERR_SUCCESS)
-				return err;
-			err = chiaki_rpcrypt_aeropause_psn(target, key_1_off, aeropause, crypt->ambassador);
-		}
-		else
-		{
-			err = chiaki_rpcrypt_init_regist(crypt, target, ambassador, key_0_off, pin);
-			if(err != CHIAKI_ERR_SUCCESS)
-				return err;
-			err = chiaki_rpcrypt_aeropause(target, key_1_off, aeropause, crypt->ambassador);
-		}
+		ChiakiErrorCode err = chiaki_rpcrypt_init_regist(crypt, target, ambassador, key_0_off, pin);
+		if(err != CHIAKI_ERR_SUCCESS)
+			return err;
+		err = chiaki_rpcrypt_aeropause(target, key_1_off, aeropause, crypt->ambassador);
 		if(err != CHIAKI_ERR_SUCCESS)
 			return err;
 		memcpy(buf + 0xc7, aeropause + 8, 8);
@@ -235,10 +221,6 @@ static void *regist_thread_func(void *user)
 
 	bool canceled = false;
 	bool success = false;
-	bool psn = false;
-	// if holepunch info is filled out, this is a psn regist
-	if(regist->info.holepunch_info)
-		psn = true;
 
 	ChiakiRPCrypt crypt;
 	uint8_t ambassador[CHIAKI_RPCRYPT_KEY_SIZE];
@@ -251,7 +233,7 @@ static void *regist_thread_func(void *user)
 
 	uint8_t payload[0x400];
 	size_t payload_size = sizeof(payload);
-	err = chiaki_regist_request_payload_format(regist->info.target, ambassador, payload, &payload_size, &crypt, regist->info.psn_online_id, regist->info.psn_account_id, regist->info.pin, regist->info.holepunch_info);
+	err = chiaki_regist_request_payload_format(regist->info.target, ambassador, payload, &payload_size, &crypt, regist->info.psn_online_id, regist->info.psn_account_id, regist->info.pin);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
 		CHIAKI_LOGE(regist->log, "Regist failed to format payload");
@@ -261,8 +243,6 @@ static void *regist_thread_func(void *user)
 	char request_header[0x100];
 	// random local addr if our local addr is not provided
 	char regist_local_addr[INET6_ADDRSTRLEN] = "10.0.2.15";
-	if(regist->info.holepunch_info)
-		memcpy(regist_local_addr, regist->info.holepunch_info->regist_local_ip, sizeof(regist_local_addr));
 	int request_header_size = request_header_format(request_header, sizeof(request_header), payload_size, regist->info.target, regist_local_addr);
 
 	if(request_header_size < 0 || request_header_size >= sizeof(request_header))
@@ -275,135 +255,93 @@ static void *regist_thread_func(void *user)
 	chiaki_log_hexdump(regist->log, CHIAKI_LOG_VERBOSE, (uint8_t *)request_header, request_header_size);
 
 	chiaki_socket_t sock = CHIAKI_INVALID_SOCKET;
-	uint16_t remote_counter = 0;
 	struct addrinfo *addrinfos;
-	if(psn)
-	{
-		CHIAKI_LOGI(regist->log, "REGIST - Starting RUDP session");
-		RudpMessage message;
-		err = chiaki_rudp_send_recv(regist->info.rudp, &message, NULL, 0, 0, INIT_REQUEST, INIT_RESPONSE, 8, 3);
-		if(err != CHIAKI_ERR_SUCCESS)
-		{
-			CHIAKI_LOGE(regist->log, "REGIST - Failed to init rudp");
-			goto fail;
-		}
-		size_t init_response_size = message.data_size - 8;
-		uint8_t init_response[init_response_size];
-		memcpy(init_response, message.data + 8, init_response_size);
-		chiaki_rudp_message_pointers_free(&message);
-		err = chiaki_rudp_send_recv(regist->info.rudp, &message, init_response, init_response_size, 0, COOKIE_REQUEST, COOKIE_RESPONSE, 2, 3);
-		if(err != CHIAKI_ERR_SUCCESS)
-		{
-			CHIAKI_LOGE(regist->log, "REGIST - Failed to pass rudp cookie");
-			goto fail;
-		}
-		remote_counter = message.remote_counter;
-		chiaki_rudp_message_pointers_free(&message);
-	}
+	struct addrinfo hints;
+	memset(&hints, 0, sizeof(hints));
+	hints.ai_socktype = SOCK_DGRAM;
+	char *ipv6 = strchr(regist->info.host, ':');
+	if(ipv6)
+		hints.ai_family = AF_INET6;
 	else
+		hints.ai_family = AF_INET;
+	int r = getaddrinfo(regist->info.host, NULL, &hints, &addrinfos);
+	if(r != 0)
 	{
-		struct addrinfo hints;
-		memset(&hints, 0, sizeof(hints));
-		hints.ai_socktype = SOCK_DGRAM;
-		char *ipv6 = strchr(regist->info.host, ':');
-		if(ipv6)
-			hints.ai_family = AF_INET6;
+		CHIAKI_LOGE(regist->log, "Regist failed to getaddrinfo on %s", regist->info.host);
+		goto fail;
+	}
+
+	struct sockaddr_storage recv_addr = { 0 };
+	socklen_t recv_addr_size;
+	recv_addr_size = sizeof(recv_addr);
+	err = regist_search(regist, addrinfos, (struct sockaddr *)&recv_addr, &recv_addr_size);
+	if(err != CHIAKI_ERR_SUCCESS)
+	{
+		if(err == CHIAKI_ERR_CANCELED)
+			canceled = true;
 		else
-			hints.ai_family = AF_INET;
-		int r = getaddrinfo(regist->info.host, NULL, &hints, &addrinfos);
-		if(r != 0)
-		{
-			CHIAKI_LOGE(regist->log, "Regist failed to getaddrinfo on %s", regist->info.host);
-			goto fail;
-		}
+			CHIAKI_LOGE(regist->log, "Regist search failed");
+		goto fail_addrinfos;
+	}
 
-		struct sockaddr_storage recv_addr = { 0 };
-		socklen_t recv_addr_size;
-		recv_addr_size = sizeof(recv_addr);
-		err = regist_search(regist, addrinfos, (struct sockaddr *)&recv_addr, &recv_addr_size);
-		if(err != CHIAKI_ERR_SUCCESS)
-		{
-			if(err == CHIAKI_ERR_CANCELED)
-				canceled = true;
-			else
-				CHIAKI_LOGE(regist->log, "Regist search failed");
-			goto fail_addrinfos;
-		}
+	err = chiaki_stop_pipe_sleep(&regist->stop_pipe, SEARCH_REQUEST_SLEEP_MS); // PS4 doesn't accept requests immediately
+	if(err != CHIAKI_ERR_TIMEOUT)
+	{
+		canceled = true;
+		goto fail_addrinfos;
+	}
 
-		err = chiaki_stop_pipe_sleep(&regist->stop_pipe, SEARCH_REQUEST_SLEEP_MS); // PS4 doesn't accept requests immediately
-		if(err != CHIAKI_ERR_TIMEOUT)
+	err = regist_request_connect(regist, (struct sockaddr *)&recv_addr, recv_addr_size, &sock);
+	if(err != CHIAKI_ERR_SUCCESS)
+	{
+		if(err == CHIAKI_ERR_CANCELED)
+			canceled = true;
+		else
+			CHIAKI_LOGE(regist->log, "Regist eventually failed to connect for request");
+		goto fail_addrinfos;
+	}
+	CHIAKI_LOGI(regist->log, "Regist connected to %s, sending request", regist->info.host);
+	ChiakiErrorCode send_err = chiaki_send_fully(&regist->stop_pipe, sock, (const uint8_t *)request_header, request_header_size, REGIST_REPONSE_TIMEOUT_MS);
+	if(send_err != CHIAKI_ERR_SUCCESS)
+	{
+		if(send_err == CHIAKI_ERR_CANCELED)
 		{
 			canceled = true;
-			goto fail_addrinfos;
+			CHIAKI_LOGI(regist->log, "Regist canceled while sending request header");
 		}
-
-		err = regist_request_connect(regist, (struct sockaddr *)&recv_addr, recv_addr_size, &sock);
-		if(err != CHIAKI_ERR_SUCCESS)
+		else
 		{
-			if(err == CHIAKI_ERR_CANCELED)
-				canceled = true;
-			else
-				CHIAKI_LOGE(regist->log, "Regist eventually failed to connect for request");
-			goto fail_addrinfos;
-		}
-		CHIAKI_LOGI(regist->log, "Regist connected to %s, sending request", regist->info.host);
-	}
-	if(!psn)
-	{
-		ChiakiErrorCode send_err = chiaki_send_fully(&regist->stop_pipe, sock, (const uint8_t *)request_header, request_header_size, REGIST_REPONSE_TIMEOUT_MS);
-		if(send_err != CHIAKI_ERR_SUCCESS)
-		{
-			if(send_err == CHIAKI_ERR_CANCELED)
-			{
-				canceled = true;
-				CHIAKI_LOGI(regist->log, "Regist canceled while sending request header");
-			}
-			else
-			{
 #ifdef _WIN32
-				CHIAKI_LOGE(regist->log, "Regist failed to send request header: %u", WSAGetLastError());
+			CHIAKI_LOGE(regist->log, "Regist failed to send request header: %u", WSAGetLastError());
 #else
-				CHIAKI_LOGE(regist->log, "Regist failed to send request header: " CHIAKI_SOCKET_ERROR_FMT, CHIAKI_SOCKET_ERROR_VALUE);
+			CHIAKI_LOGE(regist->log, "Regist failed to send request header: " CHIAKI_SOCKET_ERROR_FMT, CHIAKI_SOCKET_ERROR_VALUE);
 #endif
-			}
-			goto fail_socket;
 		}
+		goto fail_socket;
 	}
-	char *send_buf = NULL;
-	size_t send_buf_size = 0;
-	if(psn)
+	send_err = chiaki_send_fully(&regist->stop_pipe, sock, payload, payload_size, REGIST_REPONSE_TIMEOUT_MS);
+	if(send_err != CHIAKI_ERR_SUCCESS)
 	{
-		send_buf_size = request_header_size + payload_size;
-		send_buf = calloc(send_buf_size, sizeof(char));
-		memcpy(send_buf, request_header, request_header_size);
-		memcpy(send_buf + request_header_size, payload, payload_size);
-	}
-	else
-	{
-		ChiakiErrorCode send_err = chiaki_send_fully(&regist->stop_pipe, sock, payload, payload_size, REGIST_REPONSE_TIMEOUT_MS);
-		if(send_err != CHIAKI_ERR_SUCCESS)
+		if(send_err == CHIAKI_ERR_CANCELED)
 		{
-			if(send_err == CHIAKI_ERR_CANCELED)
-			{
-				canceled = true;
-				CHIAKI_LOGI(regist->log, "Regist canceled while sending payload");
-			}
-			else
-			{
-#ifdef _WIN32
-				CHIAKI_LOGE(regist->log, "Regist failed to send payload: %u", WSAGetLastError());
-#else
-				CHIAKI_LOGE(regist->log, "Regist failed to send payload: " CHIAKI_SOCKET_ERROR_FMT, CHIAKI_SOCKET_ERROR_VALUE);
-#endif
-			}
-			goto fail_socket;
+			canceled = true;
+			CHIAKI_LOGI(regist->log, "Regist canceled while sending payload");
 		}
-		CHIAKI_LOGI(regist->log, "Regist waiting for response");
+		else
+		{
+#ifdef _WIN32
+			CHIAKI_LOGE(regist->log, "Regist failed to send payload: %u", WSAGetLastError());
+#else
+			CHIAKI_LOGE(regist->log, "Regist failed to send payload: " CHIAKI_SOCKET_ERROR_FMT, CHIAKI_SOCKET_ERROR_VALUE);
+#endif
+		}
+		goto fail_socket;
 	}
+	CHIAKI_LOGI(regist->log, "Regist waiting for response");
 
 
 	ChiakiRegisteredHost host;
-	err = regist_recv_response(regist, &host, sock, &crypt, remote_counter, send_buf, send_buf_size);
+	err = regist_recv_response(regist, &host, sock, &crypt);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
 		if(err == CHIAKI_ERR_CANCELED)
@@ -418,17 +356,13 @@ static void *regist_thread_func(void *user)
 	success = true;
 
 fail_socket:
-	if(!psn)
+	if(!CHIAKI_SOCKET_IS_INVALID(sock))
 	{
-		if(!CHIAKI_SOCKET_IS_INVALID(sock))
-		{
-			CHIAKI_SOCKET_CLOSE(sock);
-			sock = CHIAKI_INVALID_SOCKET;
-		}
+		CHIAKI_SOCKET_CLOSE(sock);
+		sock = CHIAKI_INVALID_SOCKET;
 	}
 fail_addrinfos:
-	if(!psn)
-		freeaddrinfo(addrinfos);
+	freeaddrinfo(addrinfos);
 fail:
 	if(canceled)
 	{
@@ -679,35 +613,19 @@ static ChiakiErrorCode regist_request_connect(ChiakiRegist *regist, const struct
 	return CHIAKI_ERR_SUCCESS;
 }
 
-static ChiakiErrorCode regist_recv_response(ChiakiRegist *regist, ChiakiRegisteredHost *host, chiaki_socket_t sock, ChiakiRPCrypt *rpcrypt, uint16_t remote_counter, char *send_buf, size_t send_buf_size)
+static ChiakiErrorCode regist_recv_response(ChiakiRegist *regist, ChiakiRegisteredHost *host, chiaki_socket_t sock, ChiakiRPCrypt *rpcrypt)
 {
 	uint8_t buf[1500];
 	size_t buf_filled_size;
 	size_t header_size;
 	ChiakiErrorCode err;
-	if(regist->info.holepunch_info)
-	{
-		err = chiaki_send_recv_http_header_psn(regist->info.rudp, regist->log, &remote_counter, send_buf, send_buf_size, (char *)buf, sizeof(buf), &header_size, &buf_filled_size);
-		free(send_buf);
-	}
-	else
-		err = chiaki_recv_http_header(sock, (char *)buf, sizeof(buf), &header_size, &buf_filled_size, &regist->stop_pipe, REGIST_REPONSE_TIMEOUT_MS);
+	err = chiaki_recv_http_header(sock, (char *)buf, sizeof(buf), &header_size, &buf_filled_size, &regist->stop_pipe, REGIST_REPONSE_TIMEOUT_MS);
 	if(err == CHIAKI_ERR_CANCELED)
 		return err;
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
 		CHIAKI_LOGE(regist->log, "Regist failed to receive response HTTP header");
 		return err;
-	}
-
-	if(regist->info.holepunch_info)
-	{
-		RudpMessage message;
-		err = chiaki_rudp_send_recv(regist->info.rudp, &message, NULL, 0, remote_counter, ACK, FINISH, 0, 3);
-		if(err != CHIAKI_ERR_SUCCESS)
-			CHIAKI_LOGW(regist->log, "REGIST - Failed to finish rudp, continuing...");
-		else
-			chiaki_rudp_message_pointers_free(&message);
 	}
 
 	CHIAKI_LOGV(regist->log, "Regist response HTTP header:");
@@ -762,52 +680,41 @@ static ChiakiErrorCode regist_recv_response(ChiakiRegist *regist, ChiakiRegister
 		return CHIAKI_ERR_BUF_TOO_SMALL;
 	}
 
-	if(regist->info.holepunch_info)
+	uint64_t deadline_ms = chiaki_time_now_monotonic_ms() + REGIST_REPONSE_TIMEOUT_MS;
+	while(buf_filled_size < content_size + header_size)
 	{
-		if(buf_filled_size < content_size + header_size)
+		uint64_t now_ms = chiaki_time_now_monotonic_ms();
+		if(now_ms >= deadline_ms)
 		{
-			CHIAKI_LOGE(regist->log, "Received %zu which is less than content + header of size %zu", buf_filled_size, content_size + header_size);
+			CHIAKI_LOGE(regist->log, "Regist timed out receiving response content");
+			return CHIAKI_ERR_TIMEOUT;
+		}
+		err = chiaki_stop_pipe_select_single(&regist->stop_pipe, sock, false, deadline_ms - now_ms);
+		if(err != CHIAKI_ERR_SUCCESS)
+		{
+			if(err == CHIAKI_ERR_TIMEOUT)
+				CHIAKI_LOGE(regist->log, "Regist timed out receiving response content");
+			return err;
+		}
+
+		CHIAKI_SSIZET_TYPE received = recv(sock,  (CHIAKI_SOCKET_BUF_TYPE)buf + buf_filled_size, (content_size + header_size) - buf_filled_size, 0);
+		if(received < 0)
+		{
+#ifdef _WIN32
+			int recv_err = WSAGetLastError();
+			if(recv_err == WSAEWOULDBLOCK)
+				continue;
+#else
+			if(errno == EAGAIN || errno == EWOULDBLOCK)
+				continue;
+#endif
+		}
+		if(received <= 0)
+		{
+			CHIAKI_LOGE(regist->log, "Regist failed to receive response content");
 			return CHIAKI_ERR_NETWORK;
 		}
-	}
-	else
-	{
-		uint64_t deadline_ms = chiaki_time_now_monotonic_ms() + REGIST_REPONSE_TIMEOUT_MS;
-		while(buf_filled_size < content_size + header_size)
-		{
-			uint64_t now_ms = chiaki_time_now_monotonic_ms();
-			if(now_ms >= deadline_ms)
-			{
-				CHIAKI_LOGE(regist->log, "Regist timed out receiving response content");
-				return CHIAKI_ERR_TIMEOUT;
-			}
-			err = chiaki_stop_pipe_select_single(&regist->stop_pipe, sock, false, deadline_ms - now_ms);
-			if(err != CHIAKI_ERR_SUCCESS)
-			{
-				if(err == CHIAKI_ERR_TIMEOUT)
-					CHIAKI_LOGE(regist->log, "Regist timed out receiving response content");
-				return err;
-			}
-
-			CHIAKI_SSIZET_TYPE received = recv(sock,  (CHIAKI_SOCKET_BUF_TYPE)buf + buf_filled_size, (content_size + header_size) - buf_filled_size, 0);
-			if(received < 0)
-			{
-#ifdef _WIN32
-				int recv_err = WSAGetLastError();
-				if(recv_err == WSAEWOULDBLOCK)
-					continue;
-#else
-				if(errno == EAGAIN || errno == EWOULDBLOCK)
-					continue;
-#endif
-			}
-			if(received <= 0)
-			{
-				CHIAKI_LOGE(regist->log, "Regist failed to receive response content");
-				return CHIAKI_ERR_NETWORK;
-			}
-			buf_filled_size += received;
-		}
+		buf_filled_size += received;
 	}
 
 	uint8_t *payload = buf + header_size;

@@ -39,10 +39,7 @@ set(HEADER_FILES
 		include/chiaki/opusdecoder.h
 		include/chiaki/opusencoder.h
 		include/chiaki/orientation.h
-		include/chiaki/bitstream.h
-		include/chiaki/remote/holepunch.h
-		include/chiaki/remote/rudp.h
-		include/chiaki/remote/rudpsendbuffer.h)
+		include/chiaki/bitstream.h)
 
 set(SOURCE_FILES
 		src/common.c
@@ -84,16 +81,7 @@ set(SOURCE_FILES
 		src/opusdecoder.c
 		src/opusencoder.c
 		src/orientation.c
-		src/bitstream.c
-		src/aia.c
-		src/aia.h
-		src/remote/holepunch.c
-		src/remote/rudp.c
-		src/remote/rudpsendbuffer.c)
-
-if(NOT CHIAKI_LIB_ENABLE_MBEDTLS)
-	list(APPEND SOURCE_FILES src/aia_openssl.c)
-endif()
+		src/bitstream.c)
 
 if(CHIAKI_ENABLE_FFMPEG_DECODER)
 	list(APPEND HEADER_FILES include/chiaki/ffmpegdecoder.h)
@@ -118,9 +106,6 @@ if(CHIAKI_LIB_ENABLE_OPUS AND NOT TARGET Opus::opus)
 endif()
 
 add_library(chiaki-lib ${HEADER_FILES} ${SOURCE_FILES} ${CHIAKI_LIB_PROTO_SOURCE_FILES} ${CHIAKI_LIB_PROTO_HEADER_FILES})
-if(WIN32 AND NOT CHIAKI_USE_SYSTEM_CURL AND NOT CHIAKI_LIB_ENABLE_MBEDTLS)
-	target_compile_definitions(chiaki-lib PRIVATE CHIAKI_CURL_SCHANNEL_AIA=1)
-endif()
 configure_file(config.h.in include/chiaki/config.h)
 target_include_directories(chiaki-lib PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/include")
 
@@ -146,49 +131,6 @@ target_include_directories(chiaki-lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/includ
 
 find_package(Threads REQUIRED)
 target_link_libraries(chiaki-lib Threads::Threads)
-
-if(CHIAKI_LIB_JSONC_EXTERNAL_PROJECT)
-	target_link_libraries(chiaki-lib json-c)
-	target_include_directories(chiaki-lib PRIVATE "${JSONC_PREFIX_INCLUDE_DIR}")
-	target_include_directories(chiaki-lib PRIVATE "${json-c_BINARY_DIR}")
-elseif(CHIAKI_IS_SWITCH)
-	find_library(JSONC_LIB json-c ${PORTLIBS}/lib)
-	target_link_libraries(chiaki-lib ${JSONC_LIB})
-	target_include_directories(chiaki-lib PUBLIC "${PORTLIBS}/include/json-c")
-else()
-	find_package(PkgConfig REQUIRED)
-	pkg_search_module(json-c REQUIRED json-c IMPORTED_TARGET)
-	target_include_directories(chiaki-lib PRIVATE ${json-c_INCLUDE_DIRS})
-	target_link_libraries(chiaki-lib PkgConfig::json-c)
-endif()
-
-if(CHIAKI_LIB_MINIUPNPC_EXTERNAL_PROJECT)
-	target_link_libraries(chiaki-lib libminiupnpc-static)
-	target_include_directories(chiaki-lib PRIVATE "${MINIUPNPC_PREFIX_INCLUDE_DIR}")
-else()
-	find_package(PkgConfig REQUIRED)
-	pkg_search_module(MINIUPNPC REQUIRED miniupnpc IMPORTED_TARGET)
-	target_link_libraries(chiaki-lib PkgConfig::MINIUPNPC)
-endif()
-
-if(TARGET event_core_static)
-	# Built by cmake/Dependencies.cmake
-	target_link_libraries(chiaki-lib event_core_static)
-elseif(NOT CHIAKI_IS_SWITCH AND NOT CHIAKI_ENABLE_ANDROID)
-	find_program(PKG_CONFIG_EXECUTABLE pkg-config)
-	if(PKG_CONFIG_EXECUTABLE)
-		pkg_search_module(LIBEVENT libevent QUIET IMPORTED_TARGET)
-	endif()
-	if(TARGET PkgConfig::LIBEVENT)
-		target_link_libraries(chiaki-lib PkgConfig::LIBEVENT)
-	else()
-		find_package(libevent REQUIRED)
-		target_include_directories(chiaki-lib PRIVATE ${LIBEVENT_INCLUDE_DIRS})
-		target_link_libraries(chiaki-lib ${LIBEVENT_LIBRARIES})
-	endif()
-endif()
-
-target_link_libraries(chiaki-lib CURL::libcurl)
 
 if(CHIAKI_LIB_ENABLE_MBEDTLS)
 	if(CHIAKI_LIB_MBEDTLS_EXTERNAL_PROJECT)
@@ -229,7 +171,3 @@ if(CHIAKI_LIB_ENABLE_OPUS)
 endif()
 
 #set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fanalyzer")
-if(CHIAKI_ENABLE_TESTS)
-	add_executable(holepunch-test include/chiaki/remote/holepunch.h src/remote/holepunch-test.c)
-	target_link_libraries(holepunch-test chiaki-lib)
-endif()

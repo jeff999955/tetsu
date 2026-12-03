@@ -18,10 +18,6 @@ set(CHIAKI_UNIT_SOURCES
 				bitstream.c
 				regist.c)
 
-if(NOT CHIAKI_LIB_ENABLE_MBEDTLS)
-	list(APPEND CHIAKI_UNIT_SOURCES aia.c)
-endif()
-
 if(CHIAKI_ENABLE_FFMPEG_DECODER)
 	list(APPEND CHIAKI_UNIT_SOURCES ffmpegdecoder.c)
 endif()

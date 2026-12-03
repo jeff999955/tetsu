@@ -14,8 +14,6 @@
 #include "audio.h"
 #include "controller.h"
 #include "stoppipe.h"
-#include "remote/holepunch.h"
-#include "remote/rudp.h"
 #include "regist.h"
 
 #include <stdint.h>
@@ -83,10 +81,6 @@ typedef struct chiaki_connect_info_t
 	bool enable_keyboard;
 	bool enable_dualsense;
 	ChiakiDisableAudioVideo audio_video_disabled;
-	bool auto_regist;
-	ChiakiHolepunchSession holepunch_session;
-	chiaki_socket_t *rudp_sock;
-	uint8_t psn_account_id[CHIAKI_PSN_ACCOUNT_ID_SIZE];
 	double packet_loss_max;
 	bool enable_idr_on_fec_failure;
 } ChiakiConnectInfo;
@@ -156,9 +150,6 @@ typedef struct chiaki_video_fec_failure_event_t
 typedef enum {
 	CHIAKI_EVENT_CONNECTED,
 	CHIAKI_EVENT_LOGIN_PIN_REQUEST,
-	CHIAKI_EVENT_HOLEPUNCH,
-	CHIAKI_EVENT_REGIST,
-	CHIAKI_EVENT_NICKNAME_RECEIVED,
 	CHIAKI_EVENT_KEYBOARD_OPEN,
 	CHIAKI_EVENT_KEYBOARD_TEXT_CHANGE,
 	CHIAKI_EVENT_KEYBOARD_REMOTE_CLOSE,
@@ -189,10 +180,6 @@ typedef struct chiaki_event_t
 		{
 			bool pin_incorrect; // false on first request, true if the pin entered before was incorrect
 		} login_pin_request;
-		struct
-		{
-			bool finished; // false when punching hole, true when finished
-		} data_holepunch;
 		ChiakiDualSenseEffectIntensity intensity;
 		char server_nickname[0x20];
 		ChiakiVideoFecFailureEvent video_fec_failure;
@@ -225,7 +212,6 @@ typedef struct chiaki_session_t
 		ChiakiDisableAudioVideo disable_audio_video;
 		bool enable_keyboard;
 		bool enable_dualsense;
-		uint8_t psn_account_id[CHIAKI_PSN_ACCOUNT_ID_SIZE];
 		bool enable_idr_on_fec_failure;
 	} connect_info;
 
@@ -257,21 +243,16 @@ typedef struct chiaki_session_t
 	ChiakiCond state_cond;
 	ChiakiMutex state_mutex;
 	ChiakiStopPipe stop_pipe;
-	bool auto_regist;
 	bool should_stop;
 	bool ctrl_failed;
 	bool ctrl_session_id_received;
 	bool ctrl_login_pin_requested;
 	bool ctrl_first_heartbeat_received;
 	bool login_pin_entered;
-	bool psn_regist_succeeded;
-	bool stream_connection_switch_received;
 	uint8_t *login_pin;
 	size_t login_pin_size;
 
 	ChiakiCtrl ctrl;
-	ChiakiHolepunchSession holepunch_session;
-	ChiakiRudp rudp;
 
 	ChiakiLog *log;
 
@@ -291,7 +272,6 @@ CHIAKI_EXPORT void chiaki_session_send_event(ChiakiSession *session, ChiakiEvent
 CHIAKI_EXPORT ChiakiErrorCode chiaki_session_request_idr(ChiakiSession *session);
 CHIAKI_EXPORT ChiakiErrorCode chiaki_session_set_controller_state(ChiakiSession *session, ChiakiControllerState *state);
 CHIAKI_EXPORT ChiakiErrorCode chiaki_session_set_login_pin(ChiakiSession *session, const uint8_t *pin, size_t pin_size);
-CHIAKI_EXPORT ChiakiErrorCode chiaki_session_set_stream_connection_switch_received(ChiakiSession *session);
 CHIAKI_EXPORT ChiakiErrorCode chiaki_session_goto_bed(ChiakiSession *session);
 CHIAKI_EXPORT ChiakiErrorCode chiaki_session_toggle_microphone(ChiakiSession *session, bool muted);
 CHIAKI_EXPORT ChiakiErrorCode chiaki_session_connect_microphone(ChiakiSession *session);

@@ -33,17 +33,6 @@
 
 #define CTRL_EXPECT_TIMEOUT 5000
 
-// How long receiving over PSN may keep failing, with no packet read cleanly in between,
-// before the ctrl channel is given up. A single bad packet must not end it: without ctrl
-// the console stops hearing heartbeat replies and ends the session.
-#define CTRL_RUDP_ERROR_LIMIT_MS 10000
-#define CTRL_RUDP_ERROR_RETRY_MS 50
-
-// The console ends the session when no heartbeat reply reaches it for 30 seconds. Over PSN a
-// reply can be lost after its retries run out, so once the console has asked for one, a reply
-// is also sent on this interval without being asked.
-#define CTRL_RUDP_HEARTBEAT_REP_INTERVAL_MS 4950
-
 typedef enum ctrl_message_type_t {
 	CTRL_MESSAGE_TYPE_SESSION_ID = 0x33,
 	CTRL_MESSAGE_TYPE_HEARTBEAT_REQ = 0xfe,
@@ -65,8 +54,7 @@ typedef enum ctrl_message_type_t {
 	CTRL_MESSAGE_TYPE_DISPLAYB = 0x16,
 	CTRL_MESSAGE_TYPE_MIC_CONNECT = 0x30,
 	CTRL_MESSAGE_TYPE_MIC_TOGGLE = 0x36,
-	CTRL_MESSAGE_TYPE_DISPLAY_DEVICES = 0x910,
-	CTRL_MESSAGE_TYPE_SWITCH_TO_STREAM_CONNECTION = 0x34
+	CTRL_MESSAGE_TYPE_DISPLAY_DEVICES = 0x910
 } CtrlMessageType;
 
 typedef enum ctrl_login_state_t {
@@ -108,22 +96,6 @@ typedef struct ctrl_keyboard_text_response_t
 	uint32_t text_length2;
 } CtrlKeyboardTextResponseMessage;
 
-/**
- * @return The offset of the mac of size CHIAKI_GKCRYPT_GMAC_SIZE inside a packet of type or -1 if unknown.
- */
-int rudp_packet_type_data_offset(uint8_t subtype)
-{
-	switch(subtype)
-	{
-		case 0x12:
-			return 8;
-		case 0x26:
-			return 6;
-		default:
-			return 2;
-	}
-}
-
 void chiaki_session_send_event(ChiakiSession *session, ChiakiEvent *event);
 
 static void *ctrl_thread_func(void *user);
@@ -137,7 +109,6 @@ static void ctrl_message_received_displayb(ChiakiCtrl *ctrl, uint8_t *payload, s
 static void ctrl_message_received_keyboard_open(ChiakiCtrl *ctrl, uint8_t *payload, size_t payload_size);
 static void ctrl_message_received_keyboard_close(ChiakiCtrl *ctrl, uint8_t *payload, size_t payload_size);
 static void ctrl_message_received_keyboard_text_change(ChiakiCtrl *ctrl, uint8_t *payload, size_t payload_size);
-static void ctrl_message_received_switch_to_stream_connection(ChiakiCtrl *ctrl, uint8_t *payload, size_t payload_size);
 static ChiakiErrorCode ctrl_connect_tcp(ChiakiCtrl *ctrl);
 static void ctrl_disconnect_tcp(ChiakiCtrl *ctrl);
 
@@ -158,7 +129,6 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_ctrl_init(ChiakiCtrl *ctrl, ChiakiSession *
 	ctrl->cant_displayb = false;
 	ctrl->msg_queue = NULL;
 	ctrl->keyboard_text_counter = 0;
-	ctrl->heartbeat_rep_last_ms = 0;
 	ctrl->sock = CHIAKI_INVALID_SOCKET;
 
 	err = chiaki_stop_pipe_init(&ctrl->stop_pipe);
@@ -434,7 +404,6 @@ static void *ctrl_thread_func(void *user)
 
 	CHIAKI_LOGI(ctrl->session->log, "Ctrl connected");
 
-	uint64_t rudp_error_since_ms = 0; // 0 while receiving cleanly
 	while(true)
 	{
 		bool overflow = false;
@@ -474,28 +443,10 @@ static void *ctrl_thread_func(void *user)
 		}
 		else
 		{
-			uint64_t timeout_ms = UINT64_MAX;
-			if(ctrl->session->rudp && ctrl->heartbeat_rep_last_ms)
-			{
-				uint64_t since_ms = chiaki_time_now_monotonic_ms() - ctrl->heartbeat_rep_last_ms;
-				timeout_ms = since_ms < CTRL_RUDP_HEARTBEAT_REP_INTERVAL_MS ? CTRL_RUDP_HEARTBEAT_REP_INTERVAL_MS - since_ms : 0;
-			}
 			chiaki_stop_pipe_reset(&ctrl->notif_pipe);
 			chiaki_mutex_unlock(&ctrl->notif_mutex);
-			if(ctrl->session->rudp)
-				err = chiaki_rudp_stop_pipe_select_single(ctrl->session->rudp, &ctrl->notif_pipe, timeout_ms);
-			else
-				err = chiaki_stop_pipe_select_single(&ctrl->notif_pipe, ctrl->sock, false, timeout_ms);
+			err = chiaki_stop_pipe_select_single(&ctrl->notif_pipe, ctrl->sock, false, UINT64_MAX);
 			chiaki_mutex_lock(&ctrl->notif_mutex);
-		}
-
-		if(ctrl->session->rudp && ctrl->heartbeat_rep_last_ms && !ctrl->should_stop
-			&& chiaki_time_now_monotonic_ms() - ctrl->heartbeat_rep_last_ms >= CTRL_RUDP_HEARTBEAT_REP_INTERVAL_MS)
-		{
-			chiaki_mutex_unlock(&ctrl->notif_mutex);
-			ctrl_message_send(ctrl, CTRL_MESSAGE_TYPE_HEARTBEAT_REP, NULL, 0);
-			chiaki_mutex_lock(&ctrl->notif_mutex);
-			ctrl->heartbeat_rep_last_ms = chiaki_time_now_monotonic_ms();
 		}
 
 		if(err == CHIAKI_ERR_TIMEOUT)
@@ -543,138 +494,28 @@ static void *ctrl_thread_func(void *user)
 		}
 
 		CHIAKI_SSIZET_TYPE received = 0;
-		if(ctrl->session->rudp)
+		received = recv(ctrl->sock, (CHIAKI_SOCKET_BUF_TYPE)ctrl->recv_buf + ctrl->recv_buf_size, sizeof(ctrl->recv_buf) - ctrl->recv_buf_size, 0);
+		if(received <= 0)
 		{
-			RudpMessage message = { 0 };
-			uint16_t remote_counter = 0;
-			uint16_t ack_counter = 0;
-			err = chiaki_rudp_recv_only(ctrl->session->rudp, sizeof(ctrl->rudp_recv_buf) - ctrl->recv_buf_size, &message);
-			if(err != CHIAKI_ERR_SUCCESS)
+			if(received < 0)
 			{
-				chiaki_rudp_message_pointers_free(&message);
-				uint64_t now_ms = chiaki_time_now_monotonic_ms();
-				if(!rudp_error_since_ms)
-				{
-					CHIAKI_LOGW(ctrl->session->log, "Failed to receive Rudp ctrl packet, skipping it");
-					rudp_error_since_ms = now_ms;
-					continue;
-				}
-				if(now_ms - rudp_error_since_ms >= CTRL_RUDP_ERROR_LIMIT_MS)
-				{
-					CHIAKI_LOGE(ctrl->session->log, "Failed to receive Rudp ctrl packets for %d ms, giving up", CTRL_RUDP_ERROR_LIMIT_MS);
-					ctrl_failed(ctrl, CHIAKI_QUIT_REASON_CTRL_UNKNOWN);
-					break;
-				}
-				// a socket stuck in an error state stays readable and logs every failed receive, so
-				// pause between repeated errors instead of spinning; a message to send or a stop
-				// request still wakes the loop at once
-				chiaki_mutex_unlock(&ctrl->notif_mutex);
-				chiaki_stop_pipe_sleep(&ctrl->notif_pipe, CTRL_RUDP_ERROR_RETRY_MS);
-				chiaki_mutex_lock(&ctrl->notif_mutex);
-				continue;
+				CHIAKI_LOGE(ctrl->session->log, "Ctrl failed to recv: " CHIAKI_SOCKET_ERROR_FMT, CHIAKI_SOCKET_ERROR_VALUE);
+				ctrl_failed(ctrl, CHIAKI_QUIT_REASON_CTRL_UNKNOWN);
 			}
-			rudp_error_since_ms = 0;
-			remote_counter = message.remote_counter;
-			while(true)
-			{
-				// Every frame of a packet is checked on its own: one carrying less than the
-				// 2 byte counter and 2 byte ack counter is skipped.
-				if(message.data_size < 4 && message.subtype != 0xC0)
-				{
-					CHIAKI_LOGW(ctrl->session->log, "Rudp ctrl frame too small, skipping it");
-					chiaki_rudp_print_message(ctrl->session->rudp, &message);
-				}
-				else switch(message.subtype) // wrong but works ...
-				{
-					case 0x12:
-					case 0x26:
-					case 0x36:
-						ack_counter = ntohs(*((chiaki_unaligned_uint16_t *)(message.data + 2)));
-						chiaki_rudp_ack_packet(ctrl->session->rudp, ack_counter);
-					case 0x02:
-						chiaki_rudp_send_ack_message(ctrl->session->rudp, remote_counter);
-						int offset = rudp_packet_type_data_offset(message.subtype);
-						// ctrl message header is 8 bytes
-						if(message.data_size < (size_t)offset + 8)
-							break;
-						// check if message is ctrl message by making sure the payload size (size of message - 8 byte header is correct)
-						uint32_t ctrl_payload_size = ntohl(*(uint32_t*)(message.data + offset));
-						if((message.data_size - offset - 8) == ctrl_payload_size)
-						{
-							memcpy(ctrl->recv_buf + ctrl->recv_buf_size, message.data + offset, message.data_size - offset);
-							ctrl->recv_buf_size += message.data_size - offset;
-						}
-						break;
-					case 0x24:
-						ack_counter = ntohs(*((chiaki_unaligned_uint16_t *)(message.data + 2)));
-						chiaki_rudp_ack_packet(ctrl->session->rudp, ack_counter);
-						break;
-					case 0xC0:
-						CHIAKI_LOGI(ctrl->session->log, "Received rudp finish message, stopping ctrl.");
-						ctrl_failed(ctrl, CHIAKI_QUIT_REASON_CTRL_UNKNOWN);
-						break;
-					default:
-						CHIAKI_LOGI(ctrl->session->log, "Received message of unknown type: 0x%04x", message.type);
-						// no ack counter is read from an unknown frame, so it retires none of our packets
-						chiaki_rudp_send_ack_message(ctrl->session->rudp, remote_counter);
-						int offset2 = 4;
-						// ctrl message header is 8 bytes
-						if(message.data_size < (size_t)offset2 + 8)
-							break;
-						uint32_t ctrl_payload_size2 = ntohl(*(uint32_t*)(message.data + offset2));
-						if((message.data_size - offset2 - 8) == ctrl_payload_size2)
-						{
-							memcpy(ctrl->recv_buf + ctrl->recv_buf_size, message.data + offset2, message.data_size - offset2);
-							ctrl->recv_buf_size += message.data_size - offset2;
-						}
-						break;
-				}
-				if(message.subMessage)
-				{
-					if(message.data)
-					{
-						free(message.data);
-						message.data = NULL;
-					}
-					RudpMessage *tmp = message.subMessage;
-					memcpy(&message, message.subMessage, sizeof(RudpMessage));
-					free(tmp);
-				}
-				else
-				{
-					chiaki_rudp_message_pointers_free(&message);
-					break;
-				}
-			}
+			break;
 		}
-		else
-		{
-			received = recv(ctrl->sock, (CHIAKI_SOCKET_BUF_TYPE)ctrl->recv_buf + ctrl->recv_buf_size, sizeof(ctrl->recv_buf) - ctrl->recv_buf_size, 0);
-			if(received <= 0)
-			{
-				if(received < 0)
-				{
-					CHIAKI_LOGE(ctrl->session->log, "Ctrl failed to recv: " CHIAKI_SOCKET_ERROR_FMT, CHIAKI_SOCKET_ERROR_VALUE);
-					ctrl_failed(ctrl, CHIAKI_QUIT_REASON_CTRL_UNKNOWN);
-				}
-				break;
-			}
-			CHIAKI_LOGI(ctrl->session->log, "CTRL RECEIVED");
-			chiaki_log_hexdump(ctrl->session->log, CHIAKI_LOG_INFO, ctrl->recv_buf + ctrl->recv_buf_size, received);
-		}
+		CHIAKI_LOGI(ctrl->session->log, "CTRL RECEIVED");
+		chiaki_log_hexdump(ctrl->session->log, CHIAKI_LOG_INFO, ctrl->recv_buf + ctrl->recv_buf_size, received);
 
 
 		ctrl->recv_buf_size += received;
 	}
 
 	chiaki_mutex_unlock(&ctrl->notif_mutex);
-	if(!ctrl->session->rudp)
+	if(!CHIAKI_SOCKET_IS_INVALID(ctrl->sock))
 	{
-		if(!CHIAKI_SOCKET_IS_INVALID(ctrl->sock))
-		{
-			CHIAKI_SOCKET_CLOSE(ctrl->sock);
-			ctrl->sock = CHIAKI_INVALID_SOCKET;
-		}
+		CHIAKI_SOCKET_CLOSE(ctrl->sock);
+		ctrl->sock = CHIAKI_INVALID_SOCKET;
 	}
 
 	return NULL;
@@ -698,13 +539,7 @@ static ChiakiErrorCode ctrl_message_send(ChiakiCtrl *ctrl, uint16_t type, const 
 		enc = malloc(payload_size);
 		if(!enc)
 			return CHIAKI_ERR_MEMORY;
-		if(ctrl->session->rudp && type == CTRL_MESSAGE_TYPE_LOGIN_PIN_REP)
-		{
-			uint16_t local_counter = ctrl->crypt_counter_local++;
-			err = chiaki_rpcrypt_encrypt(&ctrl->session->rpcrypt, local_counter - 1, payload, enc, payload_size);
-		}
-		else
-			err = chiaki_rpcrypt_encrypt(&ctrl->session->rpcrypt, ctrl->crypt_counter_local++, payload, enc, payload_size);
+		err = chiaki_rpcrypt_encrypt(&ctrl->session->rpcrypt, ctrl->crypt_counter_local++, payload, enc, payload_size);
 		if(err != CHIAKI_ERR_SUCCESS)
 		{
 			CHIAKI_LOGE(ctrl->session->log, "Ctrl failed to encrypt payload");
@@ -721,41 +556,22 @@ static ChiakiErrorCode ctrl_message_send(ChiakiCtrl *ctrl, uint16_t type, const 
 	*((uint16_t *)(header + 4)) = htons(type);
 	*((uint16_t *)(header + 6)) = 0;
 
-	if(ctrl->session->rudp)
+	ChiakiErrorCode err = chiaki_send_fully(&ctrl->stop_pipe, ctrl->sock, header, sizeof(header), CTRL_EXPECT_TIMEOUT);
+	if(err != CHIAKI_ERR_SUCCESS)
 	{
-		uint8_t buf_size = 8 + payload_size;
-		uint8_t buf[buf_size];
-		memcpy(buf, header, 8);
-		if(enc)
-			memcpy(buf + 8, enc, payload_size);
+		CHIAKI_LOGE(ctrl->session->log, "Failed to send Ctrl Message Header");
 		free(enc);
-		ChiakiErrorCode err;
-		err = chiaki_rudp_send_ctrl_message(ctrl->session->rudp, buf, buf_size);
-		if(err != CHIAKI_ERR_SUCCESS)
-		{
-			CHIAKI_LOGE(ctrl->session->log, "Failed to send Ctrl Message");
-			return err;
-		}
+		return err;
 	}
-	else
+
+	if(enc)
 	{
-			ChiakiErrorCode err = chiaki_send_fully(&ctrl->stop_pipe, ctrl->sock, header, sizeof(header), CTRL_EXPECT_TIMEOUT);
+		err = chiaki_send_fully(&ctrl->stop_pipe, ctrl->sock, enc, payload_size, CTRL_EXPECT_TIMEOUT);
+		free(enc);
 		if(err != CHIAKI_ERR_SUCCESS)
 		{
-			CHIAKI_LOGE(ctrl->session->log, "Failed to send Ctrl Message Header");
-			free(enc);
+			CHIAKI_LOGE(ctrl->session->log, "Failed to send Ctrl Message Payload");
 			return err;
-		}
-
-		if(enc)
-		{
-				err = chiaki_send_fully(&ctrl->stop_pipe, ctrl->sock, enc, payload_size, CTRL_EXPECT_TIMEOUT);
-			free(enc);
-			if(err != CHIAKI_ERR_SUCCESS)
-			{
-				CHIAKI_LOGE(ctrl->session->log, "Failed to send Ctrl Message Payload");
-				return err;
-			}
 		}
 	}
 	return CHIAKI_ERR_SUCCESS;
@@ -888,9 +704,6 @@ static void ctrl_message_received(ChiakiCtrl *ctrl, uint16_t msg_type, uint8_t *
 		case CTRL_MESSAGE_TYPE_DISPLAYB:
 			ctrl_message_received_displayb(ctrl, payload, payload_size);
 			break;
-		case CTRL_MESSAGE_TYPE_SWITCH_TO_STREAM_CONNECTION:
-			ctrl_message_received_switch_to_stream_connection(ctrl, payload, payload_size);
-			break;
 		default:
 			// CHIAKI_LOGW(ctrl->session->log, "Received Ctrl Message with unknown type %#x", msg_type);
 			chiaki_log_hexdump(ctrl->session->log, CHIAKI_LOG_WARNING, payload, payload_size);
@@ -995,19 +808,6 @@ static void ctrl_message_received_heartbeat_req(ChiakiCtrl *ctrl, uint8_t *paylo
 
 	CHIAKI_LOGI(ctrl->session->log, "Ctrl received Heartbeat, sending reply");
 	ctrl_message_send(ctrl, CTRL_MESSAGE_TYPE_HEARTBEAT_REP, NULL, 0);
-	ctrl->heartbeat_rep_last_ms = chiaki_time_now_monotonic_ms();
-}
-
-static void ctrl_message_received_switch_to_stream_connection(ChiakiCtrl *ctrl, uint8_t *payload, size_t payload_size)
-{
-	if(payload_size != 0)
-		CHIAKI_LOGW(ctrl->session->log, "Ctrl received Switch to Stream Connection Ack with non-empty payload");
-	if(!ctrl->session->stream_connection_switch_received)
-	{
-		chiaki_session_set_stream_connection_switch_received(ctrl->session);
-	}
-	else
-		CHIAKI_LOGI(ctrl->session->log, "Received an extra stream connection switch ACK, ignoring...");
 }
 
 static void ctrl_message_received_login_pin_req(ChiakiCtrl *ctrl, uint8_t *payload, size_t payload_size)
@@ -1210,38 +1010,9 @@ static ChiakiErrorCode ctrl_connect(ChiakiCtrl *ctrl)
 	ctrl->crypt_counter_remote = 0;
 
 	ChiakiSession *session = ctrl->session;
-	uint16_t remote_counter = 0;
-	ChiakiErrorCode err = CHIAKI_ERR_SUCCESS;
-
-	if(session->rudp)
-	{
-		CHIAKI_LOGI(session->log, "CTRL - Starting RUDP session");
-		RudpMessage message;
-		ChiakiErrorCode err = chiaki_rudp_send_recv(session->rudp, &message, NULL, 0, 0, INIT_REQUEST, INIT_RESPONSE, 8, 3);
-		if(err != CHIAKI_ERR_SUCCESS)
-		{
-			CHIAKI_LOGE(session->log, "CTRL - Failed to init rudp");
-			goto error;
-		}
-		size_t init_response_size = message.data_size - 8;
-		uint8_t init_response[init_response_size];
-		memcpy(init_response, message.data + 8, init_response_size);
-		chiaki_rudp_message_pointers_free(&message);
-		err = chiaki_rudp_send_recv(session->rudp, &message, init_response, init_response_size, 0, COOKIE_REQUEST, COOKIE_RESPONSE, 2, 3);
-		if(err != CHIAKI_ERR_SUCCESS)
-		{
-			CHIAKI_LOGE(session->log, "CTRL - Failed to pass rudp cookie");
-			goto error;
-		}
-		remote_counter = message.remote_counter;
-		chiaki_rudp_message_pointers_free(&message);
-	}
-	else
-	{
-		err = ctrl_connect_tcp(ctrl);
-		if(err != CHIAKI_ERR_SUCCESS)
-			goto error;
-	}
+	ChiakiErrorCode err = ctrl_connect_tcp(ctrl);
+	if(err != CHIAKI_ERR_SUCCESS)
+		goto error;
 
 	uint8_t auth_enc[CHIAKI_RPCRYPT_KEY_SIZE];
 	err = chiaki_rpcrypt_encrypt(&session->rpcrypt, ctrl->crypt_counter_local++, (const uint8_t *)session->connect_info.regist_key, auth_enc, CHIAKI_RPCRYPT_KEY_SIZE);
@@ -1348,7 +1119,7 @@ static ChiakiErrorCode ctrl_connect(ChiakiCtrl *ctrl)
 	else
 		path = "/sie/ps4/rp/sess/ctrl";
 	const char *rp_version = chiaki_rp_version_string(session->target);
-	int port = session->holepunch_session ? chiaki_get_ps_ctrl_port(session->holepunch_session) : SESSION_CTRL_PORT;
+	int port = SESSION_CTRL_PORT;
 	char send_buf[512];
 	int request_len = snprintf(send_buf, sizeof(send_buf), request_fmt,
 			path, session->connect_info.hostname, port, auth_b64,
@@ -1368,12 +1139,6 @@ static ChiakiErrorCode ctrl_connect(ChiakiCtrl *ctrl)
 	CHIAKI_LOGI(session->log, "Sending ctrl request");
 	chiaki_log_hexdump(session->log, CHIAKI_LOG_VERBOSE, (const uint8_t *)send_buf, (size_t)request_len);
 
-	if(session->rudp)
-	{
-		if(chiaki_target_is_ps5(session->target))
-			ctrl->crypt_counter_local++;
-	}
-
 	bool ctrl_request_retry = false;
 	char buf[512];
 	size_t header_size;
@@ -1381,34 +1146,24 @@ static ChiakiErrorCode ctrl_connect(ChiakiCtrl *ctrl)
 
 	while(true)
 	{
-		if(session->rudp)
+		int sent = send(ctrl->sock, (CHIAKI_SOCKET_BUF_TYPE)send_buf, (size_t)request_len, 0);
+		if(sent < 0)
 		{
-			err = chiaki_send_recv_http_header_psn(session->rudp, session->log, &remote_counter, send_buf, request_len, buf, sizeof(buf), &header_size, &received_size);
+			CHIAKI_LOGE(session->log, "Failed to send ctrl request");
+			goto error;
 		}
-		else
-		{
-			int sent = send(ctrl->sock, (CHIAKI_SOCKET_BUF_TYPE)send_buf, (size_t)request_len, 0);
-			if(sent < 0)
-			{
-				CHIAKI_LOGE(session->log, "Failed to send ctrl request");
-				goto error;
-			}
 
-			err = chiaki_recv_http_header(ctrl->sock, buf, sizeof(buf), &header_size, &received_size, &ctrl->stop_pipe, CTRL_EXPECT_TIMEOUT);
-		}
+		err = chiaki_recv_http_header(ctrl->sock, buf, sizeof(buf), &header_size, &received_size, &ctrl->stop_pipe, CTRL_EXPECT_TIMEOUT);
 
 		if(err == CHIAKI_ERR_TIMEOUT && !ctrl_request_retry)
 		{
 			CHIAKI_LOGI(session->log, "Initial ctrl startup request timed out, resending ...");
 			memset(buf, 0, sizeof(buf));
 			ctrl_request_retry = true;
-			if(!session->rudp)
-			{
-				ctrl_disconnect_tcp(ctrl);
-				err = ctrl_connect_tcp(ctrl);
-				if(err != CHIAKI_ERR_SUCCESS)
-					goto error;
-			}
+			ctrl_disconnect_tcp(ctrl);
+			err = ctrl_connect_tcp(ctrl);
+			if(err != CHIAKI_ERR_SUCCESS)
+				goto error;
 			continue;
 		}
 
@@ -1439,17 +1194,6 @@ static ChiakiErrorCode ctrl_connect(ChiakiCtrl *ctrl)
 			CHIAKI_LOGI(session->log, "Ctrl canceled while receiving ctrl request response");
 		}
 		goto error;
-	}
-
-	if(session->rudp)
-	{
-		err = chiaki_rudp_send_ack_message(session->rudp, remote_counter);
-		if(err != CHIAKI_ERR_SUCCESS)
-		{
-			CHIAKI_LOGE(session->log, "CTRL - Failed to send rudp ctrl request response ack message");
-			session->quit_reason = CHIAKI_QUIT_REASON_SESSION_REQUEST_UNKNOWN;
-			goto error;
-		}
 	}
 
 	CHIAKI_LOGI(session->log, "Ctrl received http header as response");
@@ -1529,13 +1273,10 @@ static ChiakiErrorCode ctrl_connect(ChiakiCtrl *ctrl)
 	return CHIAKI_ERR_SUCCESS;
 
 error:
-	if(!ctrl->session->rudp)
+	if(!CHIAKI_SOCKET_IS_INVALID(ctrl->sock))
 	{
-		if(!CHIAKI_SOCKET_IS_INVALID(ctrl->sock))
-		{
-			CHIAKI_SOCKET_CLOSE(ctrl->sock);
-			ctrl->sock = CHIAKI_INVALID_SOCKET;
-		}
+		CHIAKI_SOCKET_CLOSE(ctrl->sock);
+		ctrl->sock = CHIAKI_INVALID_SOCKET;
 	}
 	return err;
 }
