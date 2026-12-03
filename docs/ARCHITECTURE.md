@@ -23,7 +23,6 @@ Line counts are from `wc -l` on this branch.
                 │ session ─ ctrl (TCP) ─ senkusha ─ streamconnection over takion (UDP)                 │
                 │ frame processor + FEC (jerasure) ─ video/audio receivers ─ feedback sender            │
                 │ rpcrypt / gkcrypt / ecdh (OpenSSL) ─ regist ─ discovery                              │
-                │ remote/: holepunch + rudp + stun (curl, json-c, libevent, miniupnpc)                 │
                 │ optional helpers: ffmpegdecoder (FFmpeg), opus decoder/encoder (libopus)              │
                 │ platform shims: thread (pthreads), sock, stoppipe (pipe + select), time               │
                 └────────────────────────────────────────────────────────────────────────────────────────┘
@@ -32,8 +31,7 @@ Line counts are from `wc -l` on this branch.
 | Part | Lines | Role |
 |---|---|---|
 | `lib/` core protocol | 18,081 (+3,850 headers) | Everything needed to talk to a PS4/PS5. Plain C, no UI. |
-| `lib/src/remote/` | 8,155 | Remote play over the internet through PSN: hole punching, RUDP, STUN. `holepunch.c` alone is 6,348. |
-| `lib/` helpers | 354 FFmpeg, 218 opus, 932 AIA | Optional decoders, and a TLS certificate-chain helper for curl. |
+| `lib/` helpers | 354 FFmpeg, 218 opus | Optional decoders. |
 | `gui/` C++ and Obj-C | 23,331 | The Qt app. `qmlmainwindow.cpp` alone is 7,764 (window plus renderer). |
 | `gui/` QML | 11,270 | Screens. `SettingsDialog.qml` is 3,248. |
 | `test/` | 2,879 | Unit tests over `lib/`: 125 runs, the baseline oracle. |
@@ -59,37 +57,33 @@ screens, decoders or audio devices, except through the optional helpers. Any fro
 | Crypto | `rpcrypt.c` (2,428), `gkcrypt.c`, `ecdh.c`, `random.c`, `base64.c` | Session keys, stream encryption and MACs (§4.1). |
 | Pairing | `regist.c` | Registers the client with a console using the PIN from the console's screen. |
 | Discovery | `discovery.c`, `discoveryservice.c` | UDP broadcast to find consoles on the LAN, read their state, and wake them. |
-| Remote play | `remote/holepunch.c`, `remote/rudp.c`, `remote/stun.h` | Uses PSN's servers to set up a NAT-traversed connection, then runs ctrl over RUDP. Only used outside the home network. |
-| Helpers | `ffmpegdecoder.c`, `opusdecoder.c`, `opusencoder.c`, `aia*.c` | FFmpeg video decoding (hardware where possible), Opus audio, AIA certificate fetching for curl. |
+| Helpers | `ffmpegdecoder.c`, `opusdecoder.c`, `opusencoder.c` | FFmpeg video decoding (hardware where possible), Opus audio. |
 | Platform | `thread.c`, `sock.c`, `stoppipe.c`, `time.c`, `log.c` | pthreads, BSD sockets, a self-pipe plus `select()` to interrupt blocking waits, clocks, logging. |
 
 ### 2.2 Session lifecycle (`session_thread_func`, `session.c:430`)
 
-1. Remote only: set up RUDP over the hole-punched socket; auto-register through PSN if asked.
-2. Session request over HTTP. On an RP-version mismatch, retry with the console's version.
-3. Init `rpcrypt` with the nonce and the "morning" key from registration.
-4. Start `ctrl`. If the console asks for the login PIN, raise an event and wait for
+1. Session request over HTTP. On an RP-version mismatch, retry with the console's version.
+2. Init `rpcrypt` with the nonce and the "morning" key from registration.
+3. Start `ctrl`. If the console asks for the login PIN, raise an event and wait for
    `chiaki_session_set_login_pin`.
-5. Remote only: punch a second hole for the data connection.
-6. Run Senkusha to measure MTU and RTT.
-7. Remote only: tell the console to switch to the stream connection.
-8. Run the stream connection (Takion) until stop or failure. Video and audio arrive through
+4. Run Senkusha to measure MTU and RTT.
+5. Run the stream connection (Takion) until stop or failure. Video and audio arrive through
    the callbacks; controller state goes out through the feedback sender.
-9. Set a quit reason and raise the quit event.
+6. Set a quit reason and raise the quit event.
 
 ### 2.3 The public API a frontend implements
 
 | Direction | API | Notes |
 |---|---|---|
-| Configure | `ChiakiConnectInfo` | Host, registration key, morning key, video profile (resolution, fps, bitrate, codec), DualSense on/off, PSN data for remote. |
+| Configure | `ChiakiConnectInfo` | Host, registration key, morning key, video profile (resolution, fps, bitrate, codec), DualSense on/off. |
 | Lifecycle | `chiaki_session_init / start / stop / join / fini` | |
 | Video out | `chiaki_session_set_video_sample_cb` | **Compressed** H.264/H.265 access units, plus frames-lost and recovered flags. Return false to request a keyframe. |
 | Audio out | `chiaki_session_set_audio_sink` | `ChiakiAudioSink` gets a header (channels, rate) and then frames. Upstream wires the Opus decoder sink in, so the frontend receives PCM. |
 | Haptics out | `chiaki_session_set_haptics_sink` | DualSense haptic audio frames (PS5 only). |
-| Events | `chiaki_session_set_event_cb` | Connected, login PIN request, quit, keyboard, rumble, trigger effects, motion reset, holepunch progress. |
+| Events | `chiaki_session_set_event_cb` | Connected, login PIN request, quit, keyboard, rumble, trigger effects, motion reset. |
 | Input in | `chiaki_session_set_controller_state` | One `ChiakiControllerState`: buttons, sticks, triggers, touches, gyro/accel. |
 | Other | `request_idr`, `goto_bed`, `go_home`, `keyboard_*`, `toggle_microphone` | |
-| Outside a session | `chiaki_regist_*`, `chiaki_discovery_*`, `chiaki_discovery_wakeup`, `chiaki_holepunch_*` | Pairing, LAN discovery, wake, PSN remote setup. |
+| Outside a session | `chiaki_regist_*`, `chiaki_discovery_*`, `chiaki_discovery_wakeup` | Pairing, LAN discovery, wake. |
 
 ### 2.4 Threads
 
@@ -144,16 +138,12 @@ Metal.
 
 | Library | Used by | For | Apple-native candidate | Notes |
 |---|---|---|---|---|
-| **OpenSSL** | `lib/` crypto: `ecdh.c`, `rpcrypt.c`, `gkcrypt.c`, `random.c`, `aia_openssl.c` | AES-128-CFB, AES-128-GCM, AES-128-ECB, HMAC-SHA256, SHA-256, random, **ECDH on secp256k1** | CommonCrypto (AES modes, HMAC, SHA), `SecRandomCopyBytes` | **Apple has no secp256k1.** CryptoKit and Security only offer P-256/384/521 and Curve25519. Keep a small secp256k1 library (for example bitcoin-core `libsecp256k1`, MIT) for ECDH only. See §4.1. |
+| **OpenSSL** | `lib/` crypto: `ecdh.c`, `rpcrypt.c`, `gkcrypt.c`, `random.c` | AES-128-CFB, AES-128-GCM, AES-128-ECB, HMAC-SHA256, SHA-256, random, **ECDH on secp256k1** | CommonCrypto (AES modes, HMAC, SHA), `SecRandomCopyBytes` | **Apple has no secp256k1.** CryptoKit and Security only offer P-256/384/521 and Curve25519. Keep a small secp256k1 library (for example bitcoin-core `libsecp256k1`, MIT) for ECDH only. See §4.1. |
 | **FFmpeg** | `lib/ffmpegdecoder.c`; `gui/` for the renderer hand-off and decoder lists | H.264/H.265 decode | **VideoToolbox** (`VTDecompressionSession`) | FFmpeg already calls VideoToolbox here. Going direct removes FFmpeg completely. `lib/` gives raw access units, so this is a new decoder behind `video_sample_cb`. |
 | **libplacebo + Vulkan + MoltenVK + shaderc + lcms2** | `QmlMainWindow` | Rendering, scaling, colour and HDR mapping | **Metal** (`CAMetalLayer`) or `AVSampleBufferDisplayLayer` | The biggest dependency chain. `AVSampleBufferDisplayLayer` can take decoded or even compressed frames and display them with almost no code; Metal gives full control. |
 | **SDL2** | `ControllerManager`, `StreamSession` | Controllers, motion, touchpad, rumble, trigger effects, audio out, mic, DualSense haptics | **GameController** (`GCController`, `GCDualSenseGamepad`, `GCDualSenseAdaptiveTrigger`, `GCMotion`), **AVAudioEngine** / Audio Queue | GameController supports the DualSense touchpad, motion, adaptive triggers and light bar. Haptics: to verify (§6). |
 | **libopus** | `lib/opusdecoder.c`, `opusencoder.c` | Audio decode, mic encode | AudioToolbox (`AudioConverter` with `kAudioFormatOpus`) | To verify that the decoder handles Sony's stream. libopus is small and builds for iOS easily, so keeping it costs little. |
 | **speexdsp** | `StreamSession` mic path | Echo cancelling, noise suppression | Voice processing I/O unit (`setVoiceProcessingEnabled` on `AVAudioInputNode`) | The owner does not use the mic. Lowest priority. |
-| **curl** (bundled, WebSockets) | `lib/remote/holepunch.c`, `aia*.c` | HTTPS and WebSockets to PSN for remote play | `URLSession`, `URLSessionWebSocketTask` | Needs an Obj-C or Swift layer under C code (§4.2). `aia*.c` exists only because of curl's TLS; Apple's TLS fetches missing intermediates itself. |
-| **json-c** | `holepunch.c` (164 uses) | PSN JSON | `JSONSerialization` / `Codable` | Comes with the curl decision. |
-| **libevent** | `holepunch.c` | Event loop while punching | GCD (`DispatchSource`) | Comes with the curl decision. |
-| **miniupnpc** | `holepunch.c` | UPnP port mapping on the home router | none built in | Keep, or drop UPnP (hole punching works without it in many networks). |
 | **jerasure, gf-complete** | `fec.c`, `frameprocessor.c` | Reed-Solomon FEC | none (Accelerate has no erasure codes) | Small and pure C. Keep. |
 | **nanopb** | `streamconnection.c`, `senkusha.c` | Takion protobuf messages | none needed | Pure C, generated code. Keep. Its generator is what needs `protoc` and Python at build time. |
 | **pthreads, BSD sockets, select** | `thread.c`, `sock.c`, `stoppipe.c` | | already native | These work as-is on macOS and iOS. |
@@ -167,11 +157,13 @@ library) would be a third branch in that pattern, and the `rpcrypt` and `gkcrypt
 check it directly. Step 2's second commit was allowed to remove the mbedtls path; it has
 not been removed yet, and it shows the shape the Apple backend would take.
 
-### 4.2 Remote play over the internet: dropped
+### 4.2 Remote play over the internet: removed
 
-Owner decision, 2026-12-03: the fork targets the home network only. `holepunch.c` (6,348
-lines of C tied to curl, json-c, libevent and miniupnpc), RUDP, STUN and PSN
-auto-registration go. Outside the home, a VPN such as Tailscale puts the client on the
+Owner decision, 2026-12-03: the fork targets the home network only. Remote play over the
+internet is removed (plan: [remove-remote-play/README.md](remove-remote-play/README.md)).
+`holepunch.c` (6,348 lines of C tied to curl, json-c, libevent and miniupnpc), RUDP, STUN,
+PSN auto-registration and the AIA certificate helper are gone, and so are those four
+libraries. Outside the home, a VPN such as Tailscale puts the client on the
 console's network; the client then connects to the console's address as a manual host.
 LAN broadcast discovery does not cross most VPNs, so discovery shows nothing there, but a
 manual host, wake and streaming work over unicast.
@@ -181,16 +173,15 @@ The PSN login that fetches the **account ID** stays: PS5 registration needs it. 
 
 ### 4.3 What a minimal native client needs
 
-With remote play dropped (§4.2), a native client needs from `lib/` just the core protocol (§2.1 without
-`remote/` and the helpers), plus:
+With remote play removed (§4.2), a native client needs from `lib/` just the core protocol (§2.1
+without the helpers), plus:
 
 - crypto: OpenSSL, or CommonCrypto plus secp256k1;
 - FEC: jerasure;
 - protobuf: nanopb;
 - Opus: libopus or AudioToolbox.
 
-It drops FFmpeg, libplacebo, Vulkan, MoltenVK, SDL2, speexdsp, curl, json-c, libevent,
-miniupnpc and Qt.
+It drops FFmpeg, libplacebo, Vulkan, MoltenVK, SDL2, speexdsp and Qt.
 
 ## 5. Corrections to earlier notes
 
@@ -221,6 +212,6 @@ miniupnpc and Qt.
    SDL2 controllers → GameController; FFmpeg → VideoToolbox; libplacebo → Metal or
    `AVSampleBufferDisplayLayer`; SDL2 audio → AVAudioEngine; OpenSSL → CommonCrypto plus
    secp256k1 (expected to be easy, §4.1).
-3. ~~Remote play over the internet~~: **decided 2026-12-03, dropped** (§4.2).
+3. ~~Remote play over the internet~~: **decided 2026-12-03, removed** (§4.2).
 4. **Keep `lib/` in C?** Recommended: yes. It is portable, tested (125 runs), and native
    code can call it directly. Replace what is around it, not the protocol.

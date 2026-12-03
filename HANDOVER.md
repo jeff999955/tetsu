@@ -142,11 +142,10 @@ app then cannot run on an older macOS than the machine that built it.
 
 Status (owner decision, 2026-12-03): **items 2 and 3 are done; the rest of item 1 is
 deferred to Step 5.** With macOS 27 as the minimum, Homebrew's libraries serve the macOS
-build. opus 1.6.1 and libevent 2.1.13 already come from `cmake/Dependencies.cmake`
-(CPM.cmake, pinned archives with SHA-256). The other libraries move there when the iOS
-build needs them: json-c, miniupnpc, SDL2, lcms2, FFmpeg, libplacebo, MoltenVK, speexdsp,
-OpenSSL, and the Homebrew libraries the bundled curl links (libidn2, nghttp2, libpsl,
-libssh2).
+build. opus 1.6.1 already comes from `cmake/Dependencies.cmake` (CPM.cmake, pinned
+archives with SHA-256). The other libraries move there when the iOS build needs them:
+SDL2, lcms2, FFmpeg, libplacebo, MoltenVK, speexdsp and OpenSSL. (curl, json-c, libevent
+and miniupnpc left with remote play; see `docs/remove-remote-play/`.)
 
 Acceptance (now): the tests match `docs/BASELINE.md`. Met: 125 of 125. (The original
 check, "the app runs on an older macOS than the build machine", was dropped with the

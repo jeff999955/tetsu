@@ -17,6 +17,32 @@ This file is the only record of how the code behaved before the fork changed it 
 
 **Step 1 acceptance: met.** This file holds the commit, the dependency versions and the pass/fail table.
 
+## After removing remote play
+
+The owner removed remote play over the internet (HANDOVER §4 "Network scope"). The plan is in
+[remove-remote-play/README.md](remove-remote-play/README.md).
+
+**Expected test result from then on: 49 test functions, 113 runs** (`113 of 113 (100%)`).
+The numbers in the rest of this file (61 and 125) are the historical record. Do not change them.
+
+The 12 tests of the `aia` suite were removed together with the AIA certificate code. That
+code existed only for curl's connections to PSN. The removed tests are:
+
+`pem_roundtrip`, `network_policy`, `exports_verified_chain`, `final_fetch`,
+`preserves_ca_bundle`, `issuer_url`, `path_completes`, `recover_walks`,
+`recover_rejects_forged`, `recover_noop_when_complete`, `blob_rejects_non_pem`,
+`blob_accumulates`.
+
+No other test changed. `regist/request_payload_ps4_pre10` keeps its expected bytes. Only one
+argument (`holepunch_info`) was dropped from the call.
+
+These libraries left the build:
+
+- curl, and through it libidn2, nghttp2, libpsl and libssh2;
+- json-c;
+- libevent;
+- miniupnpc.
+
 ## 1. Pin
 
 | Item | Value |
