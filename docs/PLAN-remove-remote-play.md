@@ -264,14 +264,216 @@ libevent through pkg-config (the fallback branches stay in B's file until B remo
 and the bundled curl still builds (that block belongs to B). B removes code and its build
 wiring together, inside files B owns.
 
-### 6.2a Each workstream: why, what, expected result
+### 6.2a Task list: why, what, expected result
 
-| WS | Why | What | Expected result |
-|---|---|---|---|
-| **A: GUI** | The GUI is the main user of the remote code (tokens, PSN hosts, holepunch calls) and includes `lib/`'s remote headers. B cannot land until the GUI stops depending on them. | §3: remove the token flow, PSN hosts, Remote tab, reminders and holepunch calls; copy the DUID generator into `gui/`; stop `PSNAccountID` from storing tokens. | The app builds against the current `lib/`, uses none of the §6.1 symbols, has no Remote tab, and still streams and still fetches the account ID. Tests 125 of 125. |
-| **B: lib** | The protocol code is where the remote branches live, and where the four libraries are linked. | §2: remove RUDP branches from `session.c`, `ctrl.c`, `regist.c`, `http.c`; delete `remote/` and AIA; update `test/regist.c`; drop `test/aia*`; remove the bundled curl. | `lib/` and the tests build without curl, json-c, libevent or miniupnpc; `chiaki-unit` links none of them. Tests 113 of 113. |
-| **C: build** | Options, find modules and fetch rules for the removed libraries would linger as dead configuration and keep the build script asking for packages nobody uses. | §4 items in the root `CMakeLists.txt`, `cmake/` and `build-macos.sh`. | A full build configures without the removed options; the build script no longer lists json-c, libevent or miniupnpc. Tests 125 of 125. |
-| **D: docs** | `BASELINE.md`, `ARCHITECTURE.md` and HANDOVER would otherwise describe code that no longer exists. | §6.7. | The docs match the merged tree: 113 runs, the new dependency list, the shorter Step 3 list; `scripts/holepunch/` gone. |
+Each task is one commit on its workstream's branch, in the order listed. "Where" points to
+the inventory rows in §2-§4 that hold the exact locations.
+
+#### Workstream A: GUI (`remove-remote/gui`)
+
+**A1. Copy the device-ID (DUID) generator into `gui/`**
+- *Why:* the PSN login for the account ID builds its URL with
+  `chiaki_holepunch_generate_client_device_uid`, which lives in `holepunch.c`. B deletes that
+  file; without a copy, PS5 pairing loses its account-ID login.
+- *What:* a small function in `gui/` (next to `QmlBackend::psnLoginUrl`) that takes 16 bytes
+  from `chiaki_random_bytes_crypt` and writes `"0000000700410080"` plus 32 hex characters
+  (49 bytes with the terminator). `psnLoginUrl` calls it. Drop the `CHIAKI_DUID_STR_SIZE` use.
+  Where: §3.2.
+- *Expected:* the login URL has the same shape as before (`duid=` + 16-char prefix + 32 hex);
+  `gui/` no longer calls `chiaki_holepunch_generate_client_device_uid`; the account-ID login
+  still completes.
+
+**A2. Make `PSNAccountID` store only the account ID**
+- *Why:* it also stores the access token, refresh token and expiry, which only remote play
+  uses. Left in, the app keeps writing dead secrets to its settings.
+- *What:* remove the three token setters in `psnaccountid.cpp:30-32`; keep
+  `SetPsnAccountId`. Where: §3.2.
+- *Expected:* after a PSN login, the settings file gains `psn_account_id` and no token keys.
+
+**A3. Remove the PSN connection from `StreamSession`**
+- *Why:* it is the code that starts a hole-punched session, and it uses most of the §6.1
+  symbols (`holepunch_session`, `chiaki_holepunch_*`, the three events).
+- *What:* remove the members `duid`, `psn_token`, `psn_account_id`, `auto_regist`,
+  `holepunch_session` and their constructor parameters; `InitiatePsnConnection`,
+  `ConnectPsnConnection`; setting the remote connect-info fields; the `!holepunch_session`
+  term in the quit-retry check; `DataHolepunchProgress`; the `CHIAKI_EVENT_HOLEPUNCH`,
+  `CHIAKI_EVENT_REGIST` and `CHIAKI_EVENT_NICKNAME_RECEIVED` cases; the `holepunch.h`
+  include. Where: §3.1 rows for `StreamSession`.
+- *Expected:* `streamsession.cpp` and `.h` contain no §6.1 symbol; a LAN stream still starts.
+
+**A4. Remove PSN hosts and the PSN connection worker from `QmlBackend`**
+- *Why:* PSN hosts are consoles reachable only through PSN, and choosing one is what starts
+  a remote session. With remote play gone they can never connect.
+- *What:* remove `PsnConnectionWorker` and `psnConnect`; `psn_hosts`,
+  `psn_nickname_hosts`, `updatePsnHosts*` with the watcher and future; the `duid` field on
+  servers and session info and the PSN branch at each use; the `duid` parameter of
+  `registDialogRequested`; the `DataHolepunchProgress` handler; the `holepunch_info` and
+  `rudp` lines in `registerHost`; the `PsnHost` class in `host.h` if nothing else uses it;
+  the `holepunch.h` include. Where: §3.1 rows for `QmlBackend`.
+- *Expected:* the host list holds discovered, manual and registered consoles only;
+  `qmlbackend.*` and `host.h` contain no §6.1 symbol.
+
+**A5. Remove the PSN token refresh**
+- *Why:* the tokens exist only to talk to PSN's remote-play servers. Refreshing them
+  makes network calls to Sony at every start for nothing.
+- *What:* remove `refreshPsnToken` and the four `PSNToken` call sites (keep the non-PSN path
+  at each), `psnCredsExpired`; delete `psntoken.cpp` and `psntoken.h` and take them out of
+  `gui/CMakeLists.txt`. Where: §3.1.
+- *Expected:* no `PSNToken` anywhere; starting the app makes no request to Sony's token
+  endpoint (visible in the terminal log).
+
+**A6. Remove the remote-only settings**
+- *Why:* PSN tokens, port guessing and `remotePlayAsk` configure only remote play.
+- *What:* remove from `Settings` and `QmlSettings`: PSN auth token, refresh token, expiry;
+  port guessing enabled, count and socket count; `remotePlayAsk`. Keep `psnAccountId`.
+  Where: §3.1 last two rows.
+- *Expected:* `QmlSettings` exposes `psnAccountId` as its only PSN property; existing
+  settings files still load (QSettings ignores the old keys).
+
+**A7. Remove the remote-play screens and prompts from QML**
+- *Why:* they show removed features, and they read the properties A5 and A6 remove. QML is
+  checked at run time, not compile time: a stale reference builds fine and then fails with
+  a `ReferenceError` or "Cannot read property" when the screen opens.
+- *What:* delete `PSNTokenDialog.qml` and `PsnView.qml` and their `qml.qrc` entries; remove
+  the Remote tab and its page from `SettingsDialog.qml` and fix the tab indices and the
+  focus-chain function; remove `showPsnView`, `showPSNTokenDialog` and their handlers from
+  `Main.qml`; remove the PSN reminder, the token refresh and the Refresh PSN Hosts button
+  from `MainView.qml`; remove the chained reminders from `RemindDialog.qml` and
+  `SteamShortcutDialog.qml`; remove the `remotePlayAsk` branch from `PSNLoginDialog.qml`.
+  Where: §3.3.
+- *Expected:* the terminal log shows no QML warnings while you open the main screen, every
+  settings tab, the add-console dialog and the PSN login; Settings has no Remote tab.
+
+#### Workstream B: lib (`remove-remote/lib`)
+
+**B1. Strip the remote paths from `session.h` and `session.c`**
+- *Why:* the session thread interleaves RUDP and hole punching with the LAN flow at every
+  stage (start, registration, data socket, switch message, request, ctrl port).
+- *What:* remove the remote includes, connect-info and session fields, the two events,
+  `chiaki_session_set_stream_connection_switch_received`, the PSN registration block with
+  `regist_cb`, and every `if(session->rudp)` / `holepunch_session` branch, keeping the LAN
+  side; pass `NULL` as the data socket. Add direct includes where the old headers supplied
+  them transitively. Where: §2.1.
+- *Expected:* `lib/` builds; the session thread runs request → ctrl → Senkusha → stream
+  connection with no remote branch left.
+
+**B2. Strip RUDP from `ctrl.c` and `ctrl.h`**
+- *Why:* the control channel has a second receive loop, heartbeat timer, send path and
+  handshake for RUDP alongside the TCP ones.
+- *What:* remove the `CTRL_RUDP_*` constants, `rudp_packet_type_data_offset`, the RUDP
+  receive branch, heartbeat timing, send branch, handshake and HTTP path; always use
+  `SESSION_CTRL_PORT`; drop `rudp_recv_buf`. Where: §2.2.
+- *Expected:* `ctrl.c` holds only the TCP control channel; `lib/` builds.
+
+**B3. Strip PSN registration from `regist.c`, `regist.h` and `rpcrypt.c`**
+- *Why:* registration has a PSN variant (over RUDP, with PSN-specific crypto) next to the PIN
+  variant over TCP. Only the PIN variant remains reachable.
+- *What:* remove `holepunch_info` and `rudp` from `ChiakiRegistInfo`, the PSN branches in
+  `regist.c`, the `holepunch_info` parameter of `chiaki_regist_request_payload_format`, and
+  `chiaki_rpcrypt_init_regist_psn`; update the one call in `test/regist.c`. Keep
+  `ChiakiRegistInfo.psn_account_id`. Where: §2.3.
+- *Expected:* `regist/request_payload_ps4_pre10` still passes with the same expected bytes;
+  PIN registration code is unchanged apart from the removed branches.
+
+**B4. Remove the RUDP HTTP helper and thread name**
+- *Why:* `chiaki_send_recv_http_header_psn` and `CHIAKI_THREAD_NAME_RUDP_SEND` serve only RUDP.
+- *What:* remove them from `http.c`, `http.h` and `thread.h` (and `thread.c` if it lists
+  names). Where: §2.4.
+- *Expected:* the `http` tests still pass (they cover the plain HTTP functions).
+
+**B5. Delete the remote sources**
+- *Why:* after B1-B4 nothing calls into them.
+- *What:* delete `lib/src/remote/` and `lib/include/chiaki/remote/`; remove them and the
+  `holepunch-test` target from `lib/CMakeLists.txt`. Where: §2.6, §4.
+- *Expected:* about 8,150 lines gone; `lib/` builds.
+
+**B6. Remove the AIA certificate code**
+- *Why:* it completes TLS certificate chains for curl's connections to PSN; with
+  `holepunch.c` gone its only remaining caller is library init.
+- *What:* delete `aia.c`, `aia.h`, `aia_openssl.c`; remove `chiaki_aia_init` from
+  `common.c`; remove them and `CHIAKI_CURL_SCHANNEL_AIA` from `lib/CMakeLists.txt`; delete
+  `test/aia.c` and `test/aia_fixtures.inl` and their line in `test/CMakeLists.txt`.
+  Where: §2.5.
+- *Expected:* tests drop from 125 to **113 runs** (the 12 `aia` tests), all passing.
+
+**B7. Unlink curl, json-c, libevent and miniupnpc from `lib/`**
+- *Why:* after B5 and B6 no `lib/` code includes them.
+- *What:* remove their `find`/`pkg_search_module` blocks and `target_link_libraries`
+  entries from `lib/CMakeLists.txt`, including the `event_core_static` branch added for
+  CPM. Where: §4.
+- *Expected:* `otool -L build-wsB/test/chiaki-unit` lists none of them, nor libidn2,
+  nghttp2, libpsl or libssh2.
+
+**B8. Remove the bundled curl**
+- *Why:* nothing links curl after B7, and the submodule is a large checkout.
+- *What:* remove the curl block in `third-party/CMakeLists.txt`; then
+  `git submodule deinit -f third-party/curl && git rm third-party/curl` (also removes the
+  `.gitmodules` entry). Where: §4.
+- *Expected:* configure no longer builds curl; `git submodule status` lists no curl;
+  tests 113 of 113.
+
+**B9. (Optional, separate commit) Drop the always-`NULL` socket parameter**
+- *Why:* after B1, `chiaki_senkusha_run`, `chiaki_stream_connection_run` and
+  `chiaki_takion_connect` are always called with `NULL` and keep an unused `else` branch.
+- *What:* remove the parameter and the branch. Where: §2.1 last row.
+- *Expected:* simpler signatures; tests 113 of 113. Skip if B runs late; nothing depends on it.
+
+#### Workstream C: build (`remove-remote/build`)
+
+**C1. Remove the remote-only root CMake options**
+- *Why:* `CHIAKI_ENABLE_RUDP` is already read by nothing; the curl, json-c and miniupnpc
+  options only choose how to supply libraries that B removes.
+- *What:* in the root `CMakeLists.txt`, remove `CHIAKI_ENABLE_RUDP`,
+  `CHIAKI_USE_SYSTEM_CURL` with its `find_package(CURL …)` block,
+  `CHIAKI_LIB_JSONC_EXTERNAL_PROJECT` and `CHIAKI_LIB_MINIUPNPC_EXTERNAL_PROJECT` with their
+  `include()`s. Where: §4.
+- *Expected:* full build still works on C alone (lib falls back to pkg-config for json-c,
+  and the bundled curl block is still in B's file); tests 125 of 125.
+
+**C2. Delete the unused CMake modules**
+- *Why:* after C1 nothing includes them.
+- *What:* delete `cmake/FindCURL.cmake`, `cmake/JsoncExternalProject.cmake`,
+  `cmake/MiniupnpcExternalProject.cmake`. Where: §4.
+- *Expected:* configure and build unchanged.
+
+**C3. Stop fetching libevent**
+- *Why:* libevent was pinned in `cmake/Dependencies.cmake` only because `holepunch.c` uses it.
+- *What:* remove its `CPMAddPackage` block and the `CMAKE_POLICY_VERSION_MINIMUM` line; keep
+  opus and the availability-check flags. Where: §4.
+- *Expected:* configure prints only `CPM: Adding package opus@1.6.1`. On C alone, `lib/`
+  links Homebrew's libevent through the pkg-config fallback until B7 lands.
+
+**C4. Update the build script**
+- *Why:* it still forces the miniupnpc external project for `-l` builds and lists the
+  removed libraries as prerequisites.
+- *What:* in `scripts/build-macos.sh`, remove the miniupnpc branch and drop `json-c`,
+  `libevent` and `miniupnpc` from the prerequisite list. Where: §4.
+- *Expected:* the help text no longer mentions them; `-l` and full builds still work.
+
+#### Workstream D: docs (`remove-remote/docs`)
+
+**D1. Add an "after removal" note to `BASELINE.md`**
+- *Why:* the baseline is the record of test results; a drop from 125 to 113 runs needs a
+  stated cause, or it looks like lost tests.
+- *What:* a short section: 49 functions, 113 runs, the 12 `aia` tests removed with the AIA
+  code, the libraries that left. The original table stays.
+- *Expected:* someone comparing a later run with the baseline knows 113 is correct.
+
+**D2. Update `ARCHITECTURE.md`**
+- *Why:* it lists `remote/`, curl, json-c, libevent, miniupnpc and AIA as present.
+- *What:* remove them from the §1 diagram and table and the §4 dependency map; mark §4.2
+  as done.
+- *Expected:* the document matches the merged tree.
+
+**D3. Shorten HANDOVER Step 3's deferred library list**
+- *Why:* json-c, miniupnpc and curl's extra libraries no longer need iOS builds.
+- *What:* remove them from the Step 3 status paragraph.
+- *Expected:* Step 5's library work lists only what the code still uses.
+
+**D4. Delete `scripts/holepunch/`**
+- *Why:* the Go helpers fetch PSN tokens for remote play.
+- *What:* `git rm -r scripts/holepunch` (5 tracked files). Untracked files there are left alone.
+- *Expected:* no token tooling remains; `scripts/psn-account-id.*` (account ID) stays.
 
 ### 6.3 Standalone checks (each workstream, before it is merged)
 
