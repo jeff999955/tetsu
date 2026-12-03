@@ -87,7 +87,24 @@ for macOS, iOS and iPadOS. Read these first:
 - `lib/include/chiaki/config.h` is a stale tracked file. Out-of-source builds shadow it; an
   in-source build would overwrite it.
 
-## 6. Reporting back
+## 6. How to write for the owner
+
+Use these rules for reports, documents, plans and pages that the owner reads.
+
+**Language: ASD-STE100 (Simplified Technical English).**
+- Use short sentences. A step has 20 words or less. A description has 25 words or less.
+- Use the active voice. Use the imperative for steps.
+- Put one instruction in each sentence.
+- Use one word for one meaning. Keep the names of code items as they are.
+
+**Pages (HTML).**
+- Make one HTML5 page that is easy to read.
+- Use a dark theme.
+- Show one task at a time. Do not show the same summary two times.
+- Show each step as one short line. Fold the technical details (files, line numbers).
+- Let the owner change each line, add comments and copy the changes.
+
+## 7. Reporting back
 
 End with a short report containing:
 1. the commit list (`git log --oneline apple-fork..HEAD`);
