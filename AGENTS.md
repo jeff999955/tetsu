@@ -46,7 +46,9 @@ for macOS, iOS and iPadOS. Read these first:
 - **One commit per step** of the task, with a message that says what changed and why.
 - Commit with `git -c commit.gpgsign=false commit`. End the message with the attribution
   lines your harness gives you.
-- **Never push, never merge, never rebase `apple-fork`.** The owner, or the coordinating
+- **Commit automatically. Do not ask the owner for approval to commit.**
+- **Ask the owner before you push.** You do not need to ask before a commit.
+- **Task agents never merge and never rebase `apple-fork`.** The owner, or the coordinating
   session, merges in the order the plan's `README.md` gives.
 - Pulling or updating git submodules is allowed without asking.
 
