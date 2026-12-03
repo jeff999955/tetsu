@@ -139,28 +139,41 @@ app then cannot run on an older macOS than the machine that built it.
    2026-12-03: **macOS 27.0**.)
 3. Raise `CMAKE_CXX_STANDARD` from 11 to 17 or 20.
 
-Acceptance: every library except Qt is built by the fork from a pinned source, and the
-tests match `docs/BASELINE.md`. (The original check, "the app runs on an older macOS than
-the build machine", was dropped with the macOS 27 decision on 2026-12-03.)
+Status (owner decision, 2026-12-03): **items 2 and 3 are done; the rest of item 1 is
+deferred to Step 5.** With macOS 27 as the minimum, Homebrew's libraries serve the macOS
+build. opus 1.6.1 and libevent 2.1.13 already come from `cmake/Dependencies.cmake`
+(CPM.cmake, pinned archives with SHA-256). The other libraries move there when the iOS
+build needs them: json-c, miniupnpc, SDL2, lcms2, FFmpeg, libplacebo, MoltenVK, speexdsp,
+OpenSSL, and the Homebrew libraries the bundled curl links (libidn2, nghttp2, libpsl,
+libssh2).
 
-**Do this step before any iOS work.** Homebrew cannot supply libraries for iOS.
+Acceptance (now): the tests match `docs/BASELINE.md`. Met: 125 of 125. (The original
+check, "the app runs on an older macOS than the build machine", was dropped with the
+macOS 27 decision.)
+
+**Finish item 1 before any iOS work.** Homebrew cannot supply libraries for iOS.
 
 ### Step 4. Harden macOS
 
-1. Sign the app locally.
-2. Keep the microphone permission path (`gui/src/macMicPermission.m`).
-3. Test a controller over SDL2.
-4. Test the PSN login path.
+Owner decision, 2026-12-03: **no signing** in this step. The app runs unsigned from the
+build tree.
 
-Acceptance: a session connects to the owner's PS5. The controller works. Audio works.
+1. Keep the microphone permission path (`gui/src/macMicPermission.m`).
+2. Test a controller over SDL2.
+3. Test the PSN login path.
+
+Acceptance: **the app can be invoked through the terminal.** That is,
+`build/gui/chiaki.app/Contents/MacOS/chiaki`, unsigned and straight from the build tree,
+starts and works from a terminal command.
 
 ### Step 5. iOS spike
 
 Start this step only after Step 4 passes.
 
-1. Compile `lib/` for `arm64-ios`.
-2. Connect one session from a real device.
-3. Do no UI work.
+1. Finish Step 3 item 1: build every library for iOS from pinned sources.
+2. Compile `lib/` for `arm64-ios`.
+3. Connect one session from a real device.
+4. Do no UI work.
 
 Acceptance: the iPhone connects to the PS5 and receives video frames.
 
