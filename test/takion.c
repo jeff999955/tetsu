@@ -318,6 +318,272 @@ static MunitResult test_takion_send_after_receive_error(const MunitParameter par
 	return MUNIT_OK;
 }
 
+/*
+ * Video reorder queue tests: a fake console on localhost completes the handshake
+ * (protocol version 7, no crypt) and then sends video packets with chosen indices.
+ */
+
+#define AV_TEST_RECEIVED_MAX 2048
+
+typedef struct takion_av_test_t
+{
+	ChiakiTakion takion;
+	ChiakiMutex mutex;
+	ChiakiCond cond;
+	bool connected;
+	bool disconnected;
+	size_t received_count;
+	ChiakiSeqNum16 received[AV_TEST_RECEIVED_MAX];
+	int peer;
+	struct sockaddr_in client_addr;
+	socklen_t client_addr_len;
+} TakionAVTest;
+
+static void takion_av_test_cb(ChiakiTakionEvent *event, void *user)
+{
+	TakionAVTest *test = user;
+	chiaki_mutex_lock(&test->mutex);
+	if(event->type == CHIAKI_TAKION_EVENT_TYPE_CONNECTED)
+		test->connected = true;
+	else if(event->type == CHIAKI_TAKION_EVENT_TYPE_DISCONNECT)
+		test->disconnected = true;
+	else if(event->type == CHIAKI_TAKION_EVENT_TYPE_AV && event->av->is_video)
+	{
+		if(test->received_count < AV_TEST_RECEIVED_MAX)
+			test->received[test->received_count] = event->av->packet_index;
+		test->received_count++;
+	}
+	chiaki_cond_broadcast(&test->cond);
+	chiaki_mutex_unlock(&test->mutex);
+}
+
+static bool takion_av_test_connected(void *user)
+{
+	return ((TakionAVTest *)user)->connected;
+}
+
+static bool takion_av_test_disconnected(void *user)
+{
+	return ((TakionAVTest *)user)->disconnected;
+}
+
+static size_t takion_av_test_expected_count;
+
+static bool takion_av_test_received_enough(void *user)
+{
+	return ((TakionAVTest *)user)->received_count >= takion_av_test_expected_count;
+}
+
+static void takion_av_test_connect(TakionAVTest *test)
+{
+	test->peer = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+	munit_assert_int(test->peer, >=, 0);
+	struct timeval tv = { .tv_sec = 5, .tv_usec = 0 };
+	setsockopt(test->peer, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+	struct sockaddr_in peer_addr = { 0 };
+	peer_addr.sin_family = AF_INET;
+	peer_addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	munit_assert_int(bind(test->peer, (struct sockaddr *)&peer_addr, sizeof(peer_addr)), ==, 0);
+	socklen_t peer_addr_len = sizeof(peer_addr);
+	munit_assert_int(getsockname(test->peer, (struct sockaddr *)&peer_addr, &peer_addr_len), ==, 0);
+
+	munit_assert_int(chiaki_mutex_init(&test->mutex, false), ==, CHIAKI_ERR_SUCCESS);
+	munit_assert_int(chiaki_cond_init(&test->cond), ==, CHIAKI_ERR_SUCCESS);
+
+	ChiakiTakionConnectInfo info = { 0 };
+	info.log = get_test_log();
+	info.sa = (struct sockaddr *)&peer_addr;
+	info.sa_len = sizeof(peer_addr);
+	info.cb = takion_av_test_cb;
+	info.cb_user = test;
+	info.enable_crypt = false;
+	info.protocol_version = 7;
+	info.close_socket = true;
+	munit_assert_int(chiaki_takion_connect(&test->takion, &info, NULL), ==, CHIAKI_ERR_SUCCESS);
+
+	uint8_t buf[0x100];
+	test->client_addr_len = sizeof(test->client_addr);
+	ssize_t r = recvfrom(test->peer, buf, sizeof(buf), 0, (struct sockaddr *)&test->client_addr, &test->client_addr_len);
+	munit_assert_int(r, ==, 1 + 0x10 + 0x10); // INIT
+	uint32_t tag_local = ntohl(*((chiaki_unaligned_uint32_t *)(buf + 1 + 0x10)));
+
+	uint8_t init_ack[1 + 0x10 + 0x10 + 0x20] = { 0 };
+	takion_test_write_header(init_ack, tag_local, 2, 0x10 + 0x20);
+	uint8_t *pl = init_ack + 1 + 0x10;
+	*((chiaki_unaligned_uint32_t *)(pl + 0)) = htonl(0x1337);
+	*((chiaki_unaligned_uint32_t *)(pl + 4)) = htonl(0x19000);
+	*((chiaki_unaligned_uint16_t *)(pl + 8)) = htons(0x64);
+	*((chiaki_unaligned_uint16_t *)(pl + 0xa)) = htons(0x64);
+	*((chiaki_unaligned_uint32_t *)(pl + 0xc)) = htonl(0x1337);
+	munit_assert_int(sendto(test->peer, init_ack, sizeof(init_ack), 0, (struct sockaddr *)&test->client_addr, test->client_addr_len), ==, sizeof(init_ack));
+
+	r = recvfrom(test->peer, buf, sizeof(buf), 0, NULL, NULL);
+	munit_assert_int(r, ==, 1 + 0x10 + 0x20); // COOKIE
+
+	uint8_t cookie_ack[1 + 0x10];
+	takion_test_write_header(cookie_ack, tag_local, 0xb, 0);
+	munit_assert_int(sendto(test->peer, cookie_ack, sizeof(cookie_ack), 0, (struct sockaddr *)&test->client_addr, test->client_addr_len), ==, sizeof(cookie_ack));
+
+	chiaki_mutex_lock(&test->mutex);
+	munit_assert_int(chiaki_cond_timedwait_pred(&test->cond, &test->mutex, 5000, takion_av_test_connected, test), ==, CHIAKI_ERR_SUCCESS);
+	chiaki_mutex_unlock(&test->mutex);
+}
+
+static void takion_av_test_send_video(TakionAVTest *test, ChiakiSeqNum16 packet_index)
+{
+	ChiakiTakionAVPacket packet = { 0 };
+	packet.is_video = true;
+	packet.packet_index = packet_index;
+	packet.frame_index = 1;
+	packet.unit_index = 0;
+	packet.units_in_frame_total = 1;
+	uint8_t buf[0x80] = { 0 };
+	size_t header_size;
+	munit_assert_int(chiaki_takion_v7_av_packet_format_header(buf, sizeof(buf), &header_size, &packet), ==, CHIAKI_ERR_SUCCESS);
+	munit_assert_int(sendto(test->peer, buf, sizeof(buf), 0, (struct sockaddr *)&test->client_addr, test->client_addr_len), ==, sizeof(buf));
+}
+
+static bool takion_av_test_wait_received(TakionAVTest *test, size_t count, uint64_t timeout_ms)
+{
+	takion_av_test_expected_count = count;
+	chiaki_mutex_lock(&test->mutex);
+	ChiakiErrorCode err = chiaki_cond_timedwait_pred(&test->cond, &test->mutex, timeout_ms, takion_av_test_received_enough, test);
+	chiaki_mutex_unlock(&test->mutex);
+	return err == CHIAKI_ERR_SUCCESS;
+}
+
+static void takion_av_test_close(TakionAVTest *test)
+{
+	// An empty datagram makes recv() return 0, so the Takion receive loop ends
+	munit_assert_int(sendto(test->peer, test, 0, 0, (struct sockaddr *)&test->client_addr, test->client_addr_len), ==, 0);
+	chiaki_mutex_lock(&test->mutex);
+	munit_assert_int(chiaki_cond_timedwait_pred(&test->cond, &test->mutex, 5000, takion_av_test_disconnected, test), ==, CHIAKI_ERR_SUCCESS);
+	chiaki_mutex_unlock(&test->mutex);
+	chiaki_takion_close(&test->takion);
+	CHIAKI_SOCKET_CLOSE(test->peer);
+	chiaki_cond_fini(&test->cond);
+	chiaki_mutex_fini(&test->mutex);
+}
+
+static MunitResult test_takion_video_burst_late_packet(const MunitParameter params[], void *user)
+{
+	// A burst of 200 video packets. Packet 5 comes last, well within the 16 ms
+	// reorder timeout. No packet may be lost and the order must be kept.
+	TakionAVTest *test = calloc(1, sizeof(TakionAVTest));
+	munit_assert_not_null(test);
+	takion_av_test_connect(test);
+
+	const ChiakiSeqNum16 first = 1000;
+	const size_t burst = 200;
+	for(size_t i=0; i<burst; i++)
+	{
+		if(i == 5)
+			continue;
+		takion_av_test_send_video(test, (ChiakiSeqNum16)(first + i));
+	}
+	takion_av_test_send_video(test, (ChiakiSeqNum16)(first + 5));
+
+	bool all = takion_av_test_wait_received(test, burst, 2000);
+	takion_av_test_close(test);
+
+	munit_assert_size(test->received_count, ==, burst);
+	munit_assert_true(all);
+	for(size_t i=0; i<burst; i++)
+		munit_assert_uint16(test->received[i], ==, (ChiakiSeqNum16)(first + i));
+	munit_assert_uint64(test->takion.video_drops.overflow, ==, 0);
+	munit_assert_uint64(test->takion.video_drops.timeout_skip, ==, 0);
+	munit_assert_uint64(test->takion.video_drops.late, ==, 0);
+
+	free(test);
+	return MUNIT_OK;
+}
+
+static void takion_av_test_assert_drops(TakionAVTest *test, uint64_t overflow, uint64_t timeout_skip, uint64_t late)
+{
+	// The Takion thread changes these counters before it dispatches the packet
+	// that takion_av_test_wait_received() waited for, and the callback locks
+	// test->mutex after that. video_drops.overflow and .late are copies that the
+	// thread writes after the dispatch, so read their sources instead.
+	chiaki_mutex_lock(&test->mutex);
+	uint64_t timeout_skipped = test->takion.video_drops.timeout_skip;
+	uint64_t queue_late = test->takion.video_queue.drop_count_late;
+	uint64_t queue_overflow = test->takion.video_queue.drop_count_overflow;
+	uint64_t overflow_skipped = test->takion.video_queue_overflow_skipped;
+	chiaki_mutex_unlock(&test->mutex);
+	munit_assert_uint64(overflow_skipped + queue_overflow, ==, overflow);
+	munit_assert_uint64(timeout_skipped, ==, timeout_skip);
+	munit_assert_uint64(queue_late, ==, late);
+}
+
+static MunitResult test_takion_video_drop_counters(const MunitParameter params[], void *user)
+{
+	TakionAVTest *test = calloc(1, sizeof(TakionAVTest));
+	munit_assert_not_null(test);
+	takion_av_test_connect(test);
+
+	ChiakiSeqNum16 expected[AV_TEST_RECEIVED_MAX];
+	size_t expected_count = 0;
+#define SEND(i) takion_av_test_send_video(test, (ChiakiSeqNum16)(i))
+#define EXPECT(i) expected[expected_count++] = (ChiakiSeqNum16)(i)
+#define WAIT() munit_assert_true(takion_av_test_wait_received(test, expected_count, 2000))
+
+	// in order
+	for(int i=100; i<105; i++) { SEND(i); EXPECT(i); }
+	WAIT();
+	takion_av_test_assert_drops(test, 0, 0, 0);
+
+	// 106 received twice while 105 is missing, then 105 arrives: late 1
+	SEND(106); SEND(106); SEND(105);
+	EXPECT(105); EXPECT(106);
+	WAIT();
+	takion_av_test_assert_drops(test, 0, 0, 1);
+
+	// 103 again, too old: late 2
+	SEND(103);
+	SEND(107); EXPECT(107);
+	WAIT();
+	takion_av_test_assert_drops(test, 0, 0, 2);
+
+	// 108 missing: 109 waits 16 ms, then 108 is skipped: timeout-skip 1
+	SEND(109); EXPECT(109);
+	WAIT();
+	takion_av_test_assert_drops(test, 0, 1, 2);
+
+	// 108 arrives after its slot was skipped: late 3
+	SEND(108);
+	SEND(110); EXPECT(110);
+	WAIT();
+	takion_av_test_assert_drops(test, 0, 1, 3);
+
+	// 111 missing, then 512 packets: the queue is full before the 16 ms wait ends.
+	// 111 is skipped once (overflow 1), all 512 received packets are delivered.
+	for(int i=112; i<112+512; i++) { SEND(i); EXPECT(i); }
+	WAIT();
+	takion_av_test_assert_drops(test, 1, 1, 3);
+
+	// 111 arrives late: late 4
+	SEND(111);
+	SEND(112+512); EXPECT(112+512);
+	WAIT();
+	takion_av_test_assert_drops(test, 1, 1, 4);
+
+#undef SEND
+#undef EXPECT
+#undef WAIT
+
+	takion_av_test_close(test);
+
+	munit_assert_size(test->received_count, ==, expected_count);
+	for(size_t i=0; i<expected_count; i++)
+		munit_assert_uint16(test->received[i], ==, expected[i]);
+	munit_assert_uint64(test->takion.video_drops.overflow, ==, 1);
+	munit_assert_uint64(test->takion.video_drops.timeout_skip, ==, 1);
+	munit_assert_uint64(test->takion.video_drops.late, ==, 4);
+
+	free(test);
+	return MUNIT_OK;
+}
+
 MunitTest tests_takion[] = {
 	{
 		"/av_packet_parse",
@@ -354,6 +620,22 @@ MunitTest tests_takion[] = {
 	{
 		"/format_congestion",
 		test_takion_format_congestion,
+		NULL,
+		NULL,
+		MUNIT_TEST_OPTION_NONE,
+		NULL
+	},
+	{
+		"/video_burst_late_packet",
+		test_takion_video_burst_late_packet,
+		NULL,
+		NULL,
+		MUNIT_TEST_OPTION_NONE,
+		NULL
+	},
+	{
+		"/video_drop_counters",
+		test_takion_video_drop_counters,
 		NULL,
 		NULL,
 		MUNIT_TEST_OPTION_NONE,

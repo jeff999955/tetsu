@@ -264,14 +264,13 @@ extension SettingsUI.Profiles {
 // MARK: - Export and import
 
 extension SettingsUI {
-	/// Export and import of a profile's settings and of the placebo settings to a file.
+	/// Export and import of a profile's settings to a file.
 	///
 	/// The Qt app writes `.ini` files (QSettings IniFormat). This app writes property lists
 	/// with the same keys in the dot form of SettingsStore.
 	enum SettingsTransfer {
 		static let thisProfileKey = "settings.this_profile"
 		static let decoderKey = "settings.hw_decoder"
-		static let placeboPrefix = "placebo_settings."
 
 		/// The key families of a profile (SettingsStore). Other keys of the domain, such as
 		/// AppKit's "NSWindow Frame …" and panel paths in the app's own domain, are not
@@ -326,23 +325,6 @@ extension SettingsUI {
 				settings.setRawValue(nil, key)
 			}
 			for (key, value) in values where key != thisProfileKey && isProfileKey(key) && !SettingsStore.isGlobalKey(key) {
-				settings.setRawValue(value, key)
-			}
-		}
-
-		/// `Settings::ExportPlaceboSettings`: every `placebo_settings.*` key.
-		@MainActor
-		static func exportPlacebo(_ settings: SettingsStore) -> [String: Any] {
-			settings.dictionaryRepresentation().filter { $0.key.hasPrefix(placeboPrefix) }
-		}
-
-		/// `Settings::ImportPlaceboSettings`: replaces all placebo keys with the file's.
-		@MainActor
-		static func importPlacebo(_ values: [String: Any], into settings: SettingsStore) {
-			for key in exportPlacebo(settings).keys {
-				settings.setRawValue(nil, key)
-			}
-			for (key, value) in values where key.hasPrefix(placeboPrefix) {
 				settings.setRawValue(value, key)
 			}
 		}

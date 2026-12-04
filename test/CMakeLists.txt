@@ -18,15 +18,12 @@ set(CHIAKI_UNIT_SOURCES
 				bitstream.c
 				regist.c)
 
-if(CHIAKI_ENABLE_FFMPEG_DECODER)
-	list(APPEND CHIAKI_UNIT_SOURCES ffmpegdecoder.c)
+if(APPLE)
+	# VideoToolbox decoder (docs/native-video/, task D adds the tests)
+	list(APPEND CHIAKI_UNIT_SOURCES vtdecoder.c)
 endif()
 
 add_executable(chiaki-unit ${CHIAKI_UNIT_SOURCES})
 add_test(NAME unit COMMAND chiaki-unit)
 
 target_link_libraries(chiaki-unit chiaki-lib munit)
-
-if(CHIAKI_ENABLE_FFMPEG_DECODER)
-	target_link_libraries(chiaki-unit FFMPEG::avcodec FFMPEG::avutil)
-endif()

@@ -41,6 +41,8 @@ typedef struct chiaki_reorder_queue_t
 	ChiakiReorderQueueDropStrategy drop_strategy;
 	ChiakiReorderQueueDropCb drop_cb;
 	void *drop_cb_user;
+	uint64_t drop_count_late; // pushed elements dropped because they were received twice or are too old
+	uint64_t drop_count_overflow; // elements dropped because the queue was full
 } ChiakiReorderQueue;
 
 /**

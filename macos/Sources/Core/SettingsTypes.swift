@@ -51,82 +51,9 @@ extension SettingsStore {
 		case nothing = "nothing", sleep = "sleep"
 	}
 
-	/// `videoPreset` in QML, `settings.placebo_preset` in the plist.
-	public enum VideoPreset: String, CaseIterable, Sendable {
-		case fast = "fast", `default` = "default", highQuality = "high_quality"
-		case highQualitySpatial = "high_quality_spatial", highQualityAdvancedSpatial = "high_quality_advanced_spatial"
-		case custom = "custom"
-	}
-
-	public enum RenderBackend: String, CaseIterable, Sendable {
-		case vulkan = "vulkan", opengl = "opengl"
-	}
-
 	public enum WindowType: String, CaseIterable, Sendable {
 		case selectedResolution = "Selected Resolution", customResolution = "Custom Resolution"
 		case adjustableResolution = "Adjust Manually", fullscreen = "Fullscreen", zoom = "Zoom", stretch = "Stretch"
-	}
-
-	public enum PlaceboUpscaler: String, CaseIterable, Sendable {
-		case none = "none", nearest = "nearest", bilinear = "bilinear", oversample = "oversample"
-		case bicubic = "bicubic", gaussian = "gaussian", catmullRom = "catmull_rom", lanczos = "lanczos"
-		case ewaLanczos = "ewa_lanczos", ewaLanczosSharp = "ewa_lanczossharp", ewaLanczos4Sharpest = "ewa_lanczos4sharpest"
-		case fsr = "fsr", fsrcnnx8 = "fsrcnnx_x2_8_0_4_1", fsrcnnx16 = "fsrcnnx_x2_16_0_4_1"
-	}
-
-	public enum PlaceboDownscaler: String, CaseIterable, Sendable {
-		case none = "none", box = "box", hermite = "hermite", bilinear = "bilinear", bicubic = "bicubic"
-		case gaussian = "gaussian", catmullRom = "catmull_rom", mitchell = "mitchell", lanczos = "lanczos"
-	}
-
-	/// `settings.placebo_frame_mixer` (per profile, read in lower case).
-	public enum PlaceboFrameMixer: String, CaseIterable, Sendable {
-		case none = "none", oversample = "oversample", hermite = "hermite", linear = "linear", cubic = "cubic"
-	}
-
-	public enum PlaceboDeinterlacePreset: String, CaseIterable, Sendable {
-		case `default` = "default"
-	}
-
-	public enum PlaceboDeinterlaceAlgorithm: String, CaseIterable, Sendable {
-		case weave = "weave", bob = "bob", yadif = "yadif", bwdif = "bwdif"
-	}
-
-	/// "None" is stored as a missing key.
-	public enum PlaceboDebandPreset: String, CaseIterable, Sendable {
-		case none = "", `default` = "default"
-	}
-
-	public enum PlaceboSigmoidPreset: String, CaseIterable, Sendable {
-		case none = "", `default` = "default"
-	}
-
-	public enum PlaceboColorAdjustmentPreset: String, CaseIterable, Sendable {
-		case none = "", neutral = "neutral"
-	}
-
-	public enum PlaceboPeakDetectionPreset: String, CaseIterable, Sendable {
-		case none = "", `default` = "default", highQuality = "high_quality"
-	}
-
-	public enum PlaceboColorMappingPreset: String, CaseIterable, Sendable {
-		case none = "", `default` = "default", highQuality = "high_quality"
-	}
-
-	public enum PlaceboGamutMappingFunction: String, CaseIterable, Sendable {
-		case clip = "clip", perceptual = "perceptual", softClip = "softclip", relative = "relative"
-		case saturation = "saturation", absolute = "absolute", desaturate = "desaturate", darken = "darken"
-		case highlight = "highlight", linear = "linear"
-	}
-
-	public enum PlaceboToneMappingFunction: String, CaseIterable, Sendable {
-		case clip = "clip", spline = "spline", st209440 = "st2094-40", st209410 = "st2094-10"
-		case bt2390 = "bt2390", bt2446a = "bt2446a", reinhard = "reinhard", mobius = "mobius"
-		case hable = "hable", gamma = "gamma", linear = "linear", linearLight = "linearlight"
-	}
-
-	public enum PlaceboToneMappingMetadata: String, CaseIterable, Sendable {
-		case any = "any", none = "none", hdr10 = "hdr10", hdr10Plus = "hdr10plus", cieY = "cie_y"
 	}
 }
 

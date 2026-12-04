@@ -104,6 +104,16 @@ typedef struct chiaki_takion_event_t
 
 typedef void (*ChiakiTakionCallback)(ChiakiTakionEvent *event, void *user);
 
+/**
+ * Video packets that the receive path lost, counted since the connection started.
+ */
+typedef struct chiaki_takion_av_drops_t
+{
+	uint64_t overflow; // missing packets given up early, and received packets dropped, because the reorder queue was full
+	uint64_t timeout_skip; // missing packets skipped after the reorder timeout
+	uint64_t late; // packets received twice, or after their slot was skipped
+} ChiakiTakionAVDrops;
+
 typedef struct chiaki_takion_connect_info_t
 {
 	ChiakiLog *log;
@@ -157,6 +167,13 @@ typedef struct chiaki_takion_t
 	bool video_queue_initialized;
 	int64_t video_queue_head_wait_start_us;
 	uint64_t video_queue_head_wait_seq_num;
+	uint64_t video_queue_overflow_skipped;
+	/**
+	 * Totals of the video stream, written by the Takion thread. Valid after the thread has ended.
+	 */
+	ChiakiTakionAVDrops video_drops;
+	ChiakiTakionAVDrops video_drops_logged;
+	int64_t video_drops_log_time_us;
 	ChiakiTakionSendBuffer send_buffer;
 	/**
 	 * send_buffer only exists from the end of the handshake until the receive loop ends.

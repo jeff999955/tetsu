@@ -49,8 +49,8 @@ The agent must not reopen these.
 | Distribution | None. Personal builds on the owner's own devices only. No App Store. |
 | Order | macOS ships first. The handheld work starts after that. |
 | iOS frontend | Deferred. The owner decides it after the SwiftUI macOS app (Step 4a). Do not choose it now. (2026-12-04: timing changed from "after macOS ships".) |
-| macOS frontend | **Rewrite in SwiftUI**, macOS only for now, with full parity to the Qt app. The Qt app stays and builds until the owner accepts the parity check; then `gui/` and Qt are deleted. (2026-12-04; replaces "Keep the Qt 6 QML app. Do not rewrite it.") Plan: `docs/native-macos-ui/`. |
-| Video | The SwiftUI app keeps FFmpeg (VideoToolbox decode) and libplacebo on Vulkan through MoltenVK, with all placebo settings. VideoToolbox + Metal waits for the iOS work. (2026-12-04) |
+| macOS frontend | **Rewrite in SwiftUI**, macOS only for now, with full parity to the Qt app. The Qt app stays and builds until the owner accepts the parity check; then `gui/` and Qt are deleted. (2026-12-04; replaces "Keep the Qt 6 QML app. Do not rewrite it.") Plan: `docs/native-macos-ui/`. 2026-12-04: PARITY.md passes; delete `gui/` and Qt now (Step 4b, plan `docs/remove-qt/`). |
+| Video | Replace FFmpeg, libplacebo, Vulkan and MoltenVK with a direct VideoToolbox decoder and a Metal renderer, now, on macOS (Step 4c, plan `docs/native-video/`). (2026-12-04, later the same day; replaces "keep FFmpeg and libplacebo; VideoToolbox + Metal waits for the iOS work".) |
 | Repository | Private fork. It already exists. |
 | Upstream | **Hard fork.** The fork branches away from `streetpea/chiaki-ng` and does not rebase onto it. The owner accepts every future PS5 firmware change as his own work. |
 | Architecture | Apple Silicon. The owner has no Intel Mac. |
@@ -64,7 +64,9 @@ Do the steps in order. Each step has an acceptance check. Do not start a step un
 check of the step before it passes.
 
 Done: Step 1 (pin and baseline), Step 2 (remove the non-Apple code), Step 3 items 2 and 3
-(macOS 27.0, C++ standard), Step 4 (harden macOS), and the removal of remote play.
+(macOS 27.0, C++ standard), Step 4 (harden macOS), the removal of remote play,
+Step 4b (remove Qt, `docs/remove-qt/`) and Step 4c (native video: VideoToolbox and Metal,
+`docs/native-video/`; the owner accepted it on 2026-12-04).
 
 ### Step 4a. Native macOS app in SwiftUI
 
@@ -84,10 +86,9 @@ Start this step only after Step 4a passes.
 
 1. Build every library from source at a pinned version (the deferred Step 3 item 1). Use no vcpkg.
    - Pure-CMake libraries come through `cmake/Dependencies.cmake` (CPM.cmake), as opus does.
-   - FFmpeg, libplacebo, MoltenVK and the autotools libraries come through a build script or
-     `ExternalProject`.
-   - Move SDL2, lcms2, FFmpeg, libplacebo, MoltenVK, speexdsp and OpenSSL. Homebrew cannot
-     supply libraries for iOS.
+   - The autotools libraries come through a build script or `ExternalProject`.
+   - Move SDL2, speexdsp and OpenSSL. Homebrew cannot supply libraries for iOS. (After
+     Step 4c, FFmpeg, libplacebo, lcms2 and MoltenVK are not needed.)
 2. Compile `lib/` for `arm64-ios`.
 3. Connect one session from a real device.
 4. Do no UI work.

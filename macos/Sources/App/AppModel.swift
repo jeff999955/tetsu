@@ -21,13 +21,12 @@ final class AppModel: AppNavigating {
 
 		let settings = SettingsStore.fromEnvironment(environment)
 		if let suite = SettingsStore.suiteOverride(environment) {
-			// A test domain: never copy the owner's real Qt settings (pairing keys, PSN
+			// A test domain: never copy the owner's real settings of the old app (pairing keys, PSN
 			// account ID) into it.
-			AppLog.app.notice("Settings domain \(suite, privacy: .public) from \(SettingsStore.suiteEnvironmentVariable, privacy: .public); the Qt import is skipped")
-		} else if !settings.importedFromQt {
-			settings.importFromQt()
+			AppLog.app.notice("Settings domain \(suite, privacy: .public) from \(SettingsStore.suiteEnvironmentVariable, privacy: .public); the legacy settings import is skipped")
+		} else if !settings.importedLegacySettings {
+			settings.importLegacySettings()
 		}
-		settings.initializePlaceboDefaultsIfNeeded()
 		self.settings = settings
 
 		sdl = SDLRuntime.shared

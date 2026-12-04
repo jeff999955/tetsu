@@ -72,17 +72,8 @@ extension Session {
 		return String(format: "%.2f x", value)
 	}
 
-	/// The video presets of the stream menu, in its order.
-	static let menuPresets: [(SettingsStore.VideoPreset, String)] = [
-		(.default, "Default"),
-		(.highQuality, "High Quality"),
-		(.highQualitySpatial, "HQ + Spatial"),
-		(.highQualityAdvancedSpatial, "HQ + Adv Spatial"),
-		(.custom, "Custom"),
-	]
-
-	/// The stream menu (StreamMenuWindow.qml): volume, mic, display mode, video preset,
-	/// settings links, disconnect and sleep.
+	/// The stream menu (StreamMenuWindow.qml): volume, mic, display mode, the settings link,
+	/// disconnect and sleep. The video preset picker of the old renderer is gone (task X).
 	struct StreamMenuView: View {
 		let session: StreamSession
 		let settings: SettingsStore
@@ -115,7 +106,7 @@ extension Session {
 					divider
 					displayControls(compact: false)
 					divider
-					presetControls(compact: false)
+					settingsButton
 					Spacer(minLength: 20)
 					statusColumn
 				}
@@ -128,7 +119,7 @@ extension Session {
 						divider
 						displayControls(compact: false)
 						divider
-						presetControls(compact: false)
+						settingsButton
 					}
 					statusRow
 				}
@@ -142,7 +133,7 @@ extension Session {
 						displayControls(compact: false)
 					}
 					HStack(alignment: .center, spacing: 18) {
-						presetControls(compact: false)
+						settingsButton
 					}
 					statusRow
 				}
@@ -154,7 +145,7 @@ extension Session {
 						displayControls(compact: true)
 					}
 					HStack(alignment: .center, spacing: 14) {
-						presetControls(compact: true)
+						settingsButton
 					}
 					statusRow
 				}
@@ -227,26 +218,10 @@ extension Session {
 			}
 		}
 
-		@ViewBuilder
-		private func presetControls(compact: Bool) -> some View {
-			@Bindable var settings = settings
-			HStack(alignment: .center, spacing: 14) {
-				let picker = Picker("Preset", selection: $settings.videoPreset) {
-					ForEach(Session.menuPresets, id: \.0) { Text($0.1).tag($0.0) }
-				}
-				.labelsHidden()
-				if compact {
-					picker.pickerStyle(.menu).fixedSize()
-				} else {
-					picker.pickerStyle(.segmented).fixedSize()
-				}
-				Button("Display", systemImage: "gearshape", action: openSettings)
-					.fixedSize()
-				if settings.videoPreset == .custom {
-					Button("Placebo", systemImage: "gearshape", action: openSettings)
-						.fixedSize()
-				}
-			}
+		/// Opens the settings window.
+		private var settingsButton: some View {
+			Button("Settings", systemImage: "gearshape", action: openSettings)
+				.fixedSize()
 		}
 
 		private var bitrateText: some View {

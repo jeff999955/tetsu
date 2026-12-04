@@ -41,7 +41,7 @@ extension Session {
 				MetalStreamView(
 					slot: session.renderer,
 					input: input,
-					params: settings.renderParams(),
+					metalParams: settings.metalRenderParams(),
 					mode: session.displayMode,
 					hideCursor: Session.hidesCursor(setting: settings.hideCursor, menuOpen: session.menuOpen),
 					fullscreenDoubleClick: settings.fullscreenDoubleClick,

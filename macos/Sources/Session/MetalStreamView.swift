@@ -1,11 +1,14 @@
 // The video surface: a layer-backed NSView with a CAMetalLayer, and the renderer on it
 // (contract C4). Every key and mouse event goes to ControllerStateSource.handle (contract C5).
+//
+// The renderer is the Metal one (docs/native-video/README.md C3). If it fails to start, the
+// view stays black and the log has one error line.
 
 import AppKit
 import QuartzCore
 import SwiftUI
 import CChiaki
-import CChiakiRender
+import CChiakiMetalRender
 
 extension Session {
 	/// How the video fills the view (`ChiakiWindow.VideoMode`).
@@ -39,14 +42,14 @@ extension Session {
 	struct MetalStreamView: NSViewRepresentable {
 		let slot: RendererSlot
 		let input: any ControllerStateSource
-		let params: ChiakiRenderParams
+		let metalParams: ChiakiMtlRenderParams
 		let mode: DisplayMode
 		let hideCursor: Bool
 		let fullscreenDoubleClick: Bool
 		let startFullscreen: Bool
 
 		func makeNSView(context: Context) -> StreamNSView {
-			let view = StreamNSView(slot: slot, input: input, params: params, mode: mode)
+			let view = StreamNSView(slot: slot, input: input, metalParams: metalParams, mode: mode)
 			view.startFullscreen = startFullscreen
 			update(view)
 			return view
@@ -65,7 +68,7 @@ extension Session {
 			view.input = input
 			view.hideCursor = hideCursor
 			view.fullscreenDoubleClick = fullscreenDoubleClick
-			view.apply(params: params, mode: mode)
+			view.apply(metalParams: metalParams, mode: mode)
 		}
 	}
 
@@ -74,8 +77,9 @@ extension Session {
 		private let slot: RendererSlot
 		private let metalLayer = CAMetalLayer()
 		private let log = ChiakiLogBridge()
-		private var renderer: OpaquePointer?
-		private var params: ChiakiRenderParams
+		/// The Metal renderer, or nil.
+		private var metalRenderer: OpaquePointer?
+		private var metalParams: ChiakiMtlRenderParams
 		private var mode: DisplayMode
 		private var lastPixelSize: (UInt32, UInt32) = (0, 0)
 		private var trackingArea: NSTrackingArea?
@@ -100,10 +104,11 @@ extension Session {
 
 		private static let invisibleCursor = NSCursor(image: NSImage(size: NSSize(width: 1, height: 1)), hotSpot: .zero)
 
-		init(slot: RendererSlot, input: any ControllerStateSource, params: ChiakiRenderParams, mode: DisplayMode) {
+		init(slot: RendererSlot, input: any ControllerStateSource, metalParams: ChiakiMtlRenderParams,
+			mode: DisplayMode) {
 			self.slot = slot
 			self.input = input
-			self.params = params
+			self.metalParams = metalParams
 			self.mode = mode
 			super.init(frame: .zero)
 			wantsLayer = true
@@ -146,32 +151,30 @@ extension Session {
 			updateScale()
 		}
 
-		/// `chiaki_renderer_create` on the layer, with the bundle's Resources/shaders folder.
+		/// `chiaki_mtl_renderer_create` on the layer.
 		private func createRendererIfNeeded() {
-			guard renderer == nil else { return }
-			let shaderDir = Bundle.main.resourceURL?.appendingPathComponent("shaders", isDirectory: true).path ?? ""
+			guard metalRenderer == nil else { return }
+			var mp = metalParams
 			let layerPointer = Unmanaged.passUnretained(metalLayer).toOpaque()
-			var p = params
-			let r = shaderDir.withCString { dir in
-				chiaki_renderer_create(layerPointer, dir, &p, log.pointer)
-			}
-			guard let r else {
-				AppLog.app.error("chiaki_renderer_create failed")
+			guard let r = chiaki_mtl_renderer_create(layerPointer, &mp, log.pointer) else {
+				AppLog.app.error("chiaki_mtl_renderer_create failed")
+				FileHandle.standardError.write(Data("[ChiakiMac] [E] chiaki_mtl_renderer_create failed\n".utf8))
 				return
 			}
-			renderer = r
-			chiaki_renderer_set_mode(r, mode.renderMode)
+			metalRenderer = r
+			chiaki_mtl_renderer_set_mode(r, mode.renderMode)
 			lastPixelSize = (0, 0)
 			updateScale()
 			slot.set(r)
+			AppLog.app.info("Stream view: Metal renderer")
 		}
 
 		/// Clears the slot first (no frame callback holds the renderer after that), then destroys.
 		func destroyRenderer() {
-			guard let r = renderer else { return }
+			guard let r = metalRenderer else { return }
 			slot.set(nil)
-			renderer = nil
-			chiaki_renderer_destroy(r)
+			metalRenderer = nil
+			chiaki_mtl_renderer_destroy(r)
 		}
 
 		func leaveFullscreenIfEntered() {
@@ -182,33 +185,35 @@ extension Session {
 		}
 
 		isolated deinit {
-			if let r = renderer {
+			if let r = metalRenderer {
 				slot.set(nil)
-				chiaki_renderer_destroy(r)
+				chiaki_mtl_renderer_destroy(r)
 			}
 		}
 
-		func apply(params: ChiakiRenderParams, mode: DisplayMode) {
-			self.params = params
+		func apply(metalParams: ChiakiMtlRenderParams, mode: DisplayMode) {
+			self.metalParams = metalParams
 			let modeChanged = mode != self.mode
 			self.mode = mode
-			guard let r = renderer else { return }
-			var p = params
-			chiaki_renderer_set_params(r, &p)
+			guard let r = metalRenderer else { return }
+			var mp = metalParams
+			chiaki_mtl_renderer_set_params(r, &mp)
 			if modeChanged {
-				chiaki_renderer_set_mode(r, mode.renderMode)
+				chiaki_mtl_renderer_set_mode(r, mode.renderMode)
 			}
 		}
 
-		/// `chiaki_renderer_resize` on each size or backing-scale change, in pixels.
+		/// `chiaki_mtl_renderer_resize` on each size or backing-scale change, in pixels.
 		private func updateScale() {
 			let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
 			metalLayer.contentsScale = scale
 			let w = UInt32(max(0, (bounds.width * scale).rounded()))
 			let h = UInt32(max(0, (bounds.height * scale).rounded()))
-			guard let r = renderer, w > 0, h > 0, (w, h) != lastPixelSize else { return }
-			lastPixelSize = (w, h)
-			chiaki_renderer_resize(r, w, h)
+			guard w > 0, h > 0, (w, h) != lastPixelSize else { return }
+			if let r = metalRenderer {
+				lastPixelSize = (w, h)
+				chiaki_mtl_renderer_resize(r, w, h)
+			}
 		}
 
 		// MARK: Cursor

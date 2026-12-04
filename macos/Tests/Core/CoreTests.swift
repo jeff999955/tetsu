@@ -1,21 +1,18 @@
 import Foundation
 import CChiaki
-import CChiakiRender
 @testable import ChiakiMacCore
 
-/// Tests of W0's Core: the settings defaults, the Qt import and the value encoding.
+/// Tests of W0's Core: the settings defaults, the legacy settings import and the value encoding.
 enum CoreTests {
 	static let all: [TestCase] = [
 		TestCase("defaults match gui/src/settings.cpp", defaultsMatchQt),
-		TestCase("render params defaults match chiaki_render.h", renderParamsDefaults),
 		TestCase("import: registered host with Data keys", importRegisteredHost),
 		TestCase("import: .size arrays", importArrays),
 		TestCase("import: profile", importProfile),
-		TestCase("import: placebo values", importPlacebo),
-		TestCase("import: QSettings string forms", importQtStringForms),
+		TestCase("import: QSettings string forms", importQSettingsStringForms),
 		TestCase("import: second import changes nothing", secondImportChangesNothing),
-		TestCase("import: Qt domains are only read", importOnlyReads),
-		TestCase("writes keep the Qt encoding", writesKeepQtEncoding),
+		TestCase("import: legacy domains are only read", importOnlyReads),
+		TestCase("writes keep the QSettings encoding", writesKeepQSettingsEncoding),
 		TestCase("profile keys get the profile prefix", profilePrefix),
 		TestCase("arrays: write and read back", arraysRoundTrip),
 		TestCase("suite from CHIAKI_MAC_SETTINGS_SUITE", suiteFromEnvironment),
@@ -23,7 +20,6 @@ enum CoreTests {
 		TestCase("key names: each captured name maps back to its key", keyNamesRoundTrip),
 		TestCase("key names: each default key maps to its button", keyNamesDefaults),
 		TestCase("log folder: Application Support/ChiakiMac/log", logDirectoryPath),
-		TestCase("decoder list holds videotoolbox", decoderList),
 	]
 
 	// MARK: Helpers
@@ -38,7 +34,7 @@ enum CoreTests {
 		try body(store)
 	}
 
-	static var fixtures: QtSettingsSource {
+	static var fixtures: LegacySettingsSource {
 		.directory(TestEnvironment.fixturesURL)
 	}
 
@@ -67,11 +63,14 @@ enum CoreTests {
 			try expectEqual(s.windowType, .fullscreen)
 			try expectEqual(s.customResolutionWidth, 1920)
 			try expectEqual(s.customResolutionHeight, 1080)
-			try expectEqual(s.videoPreset, .highQuality)
-			try expectEqual(s.rendererBackend, .vulkan)
 			try expectEqual(s.sZoomFactor, -1)
 			try expectEqual(s.packetLossReportedMax, 0.05)
 			try expectEqual(s.wifiDroppedNotif, 3)
+			// Not Qt's default (false): task F of docs/native-video turns it on
+			try expectEqual(s.iDROnFECFailureEnabled, true)
+			s.setRawValue(false, "settings.idr_on_fec_failure")
+			try expectEqual(s.iDROnFECFailureEnabled, false)
+			s.setRawValue(nil, "settings.idr_on_fec_failure")
 			try expectEqual(s.noiseSuppressLevel, 6)
 			try expectEqual(s.echoSuppressLevel, 30)
 			try expectEqual(s.dpadTouchIncrement, 30)
@@ -79,49 +78,13 @@ enum CoreTests {
 			try expectEqual(s.dpadTouchShortcut3, 7)
 			try expectEqual(s.streamMenuShortcut4, 12)
 			try expectEqual(s.hapticOverride, 1.0)
-			try expectEqual(s.useZeroCopy, true)
-			try expectEqual(s.directFrameMapping, true)
 			try expectEqual(s.autoConnectMac, Data())
-			try expectEqual(s.placeboUpscaler, .ewaLanczosSharp)
-			try expectEqual(s.placeboDownscaler, .hermite)
-			try expectEqual(s.placeboFrameMixer, .none)
-			try expectEqual(s.placeboDeinterlaceAlgorithm, .yadif)
-			try expectEqual(s.placeboDebandEnabled, true)
-			try expectEqual(s.placeboDebandPreset, .none)
-			try expectEqual(s.placeboDebandRadius, 16.0)
-			try expectEqual(s.placeboGamutMappingFunction, .perceptual)
-			try expectEqual(s.placeboGamutMappingLut3dSizeH, 256)
-			try expectEqual(s.placeboToneMappingFunction, .spline)
-			try expectEqual(s.placeboToneMappingMetadata, .any)
-			try expectEqual(s.placeboToneMappingContrastSmoothness, 3.5)
-			try expectEqual(s.placeboPeakDetectionPeakPercentile, 100.0)
 			try expectEqual(s.currentProfile, "")
 			try expectEqual(s.profiles, [])
 			try expectEqual(s.registeredHosts, [])
-			try expectEqual(s.importedFromQt, false)
+			try expectEqual(s.importedLegacySettings, false)
 			// Reading never writes
 			try expect(s.dictionaryRepresentation().isEmpty, "a getter wrote a key")
-		}
-	}
-
-	@MainActor
-	static func renderParamsDefaults() throws {
-		try withScratchStore { s in
-			let p = s.renderParams()
-			try expectEqual(p.placebo_upscaler, 9) // ewa_lanczossharp
-			try expectEqual(p.placebo_downscaler, 2) // hermite
-			try expectEqual(p.placebo_deinterlace_algorithm, 2) // yadif
-			try expectEqual(p.placebo_gamut_mapping_function, 1) // perceptual
-			try expectEqual(p.placebo_tone_mapping_function, 1) // spline
-			try expectEqual(p.placebo_deband_enabled, true)
-			try expectEqual(p.placebo_deband_iterations, 1)
-			try expectEqual(p.placebo_sigmoid_center, 0.75)
-			try expectEqual(p.placebo_gamut_mapping_lut3d_size_i, 48)
-			try expectEqual(p.placebo_tone_mapping_contrast_smoothness, 3.5)
-			try expectEqual(p.display_target_peak, 0)
-			try expectEqual(p.video_preset, 2) // high_quality
-			try expectEqual(p.direct_frame_mapping, true)
-			try expectEqual(p.zoom_factor, -1)
 		}
 	}
 
@@ -130,7 +93,7 @@ enum CoreTests {
 	@MainActor
 	static func importRegisteredHost() throws {
 		try withScratchStore { s in
-			try expect(s.importFromQt(from: fixtures), "first import returned false")
+			try expect(s.importLegacySettings(from: fixtures), "first import returned false")
 			let hosts = s.registeredHosts
 			try expectEqual(hosts.count, 1)
 			let h = hosts[0]
@@ -151,7 +114,7 @@ enum CoreTests {
 	@MainActor
 	static func importArrays() throws {
 		try withScratchStore { s in
-			s.importFromQt(from: fixtures)
+			s.importLegacySettings(from: fixtures)
 			try expectEqual(s.rawValue("registered_hosts.size") as? Int, 1)
 			try expectEqual(s.manualHosts, [ManualHost(id: 0, host: "192.0.2.10", registered: true, registeredMac: Data([0x02, 0, 0, 0, 0, 0x01]))])
 			try expectEqual(s.hiddenHosts, [HiddenHost(serverMac: Data([0x02, 0, 0, 0, 0, 0x02]), serverNickname: "PS4-HIDDEN")])
@@ -165,7 +128,7 @@ enum CoreTests {
 	@MainActor
 	static func importProfile() throws {
 		try withScratchStore { s in
-			s.importFromQt(from: fixtures)
+			s.importLegacySettings(from: fixtures)
 			try expectEqual(s.rawValue("profile_data.Couch.settings.bitrate_local_ps5") as? Int, 15000)
 			// Default profile
 			try expectEqual(s.bitrateLocalPS5, 30000)
@@ -179,8 +142,6 @@ enum CoreTests {
 			try expectEqual(s.registeredHosts.first?.serverNickname, "PS4-COUCH")
 			try expectEqual(s.registeredHosts.first?.rpKey, Data(repeating: 0x44, count: 16))
 			try expect(s.registeredHosts.first?.isPS5 == false)
-			// Placebo settings are global
-			try expectEqual(s.placeboUpscaler, .fsr)
 			// A missing key in the profile is the default, not the default profile's value
 			try expectEqual(s.fpsLocalPS5, .fps60)
 			try expectEqual(s.profiles, ["Couch"])
@@ -192,39 +153,15 @@ enum CoreTests {
 	}
 
 	@MainActor
-	static func importPlacebo() throws {
+	static func importQSettingsStringForms() throws {
 		try withScratchStore { s in
-			s.importFromQt(from: fixtures)
-			try expectEqual(s.rawValue("placebo_settings.deband") as? String, "no")
-			try expectEqual(s.placeboDebandEnabled, false)
-			try expectEqual(s.placeboUpscaler, .fsr)
-			try expectEqual(s.placeboDebandThreshold, 5.5)
-			try expectEqual(s.placeboDeinterlaceAlgorithm, .bwdif)
-			try expectEqual(s.placeboToneMappingContrastRecovery, 0.3)
-			try expectEqual(s.placeboPeakDetectionPreset, .highQuality)
-			try expectEqual(s.placeboFrameMixer, .linear) // "Linear", read in lower case
-			try expectEqual(s.videoPreset, .custom)
-			let p = s.renderParams()
-			try expectEqual(p.placebo_upscaler, 11) // fsr
-			try expectEqual(p.placebo_deband_enabled, false)
-			try expectEqual(p.placebo_frame_mixer, 3) // linear
-			try expectEqual(p.video_preset, 5) // custom
-			// The Qt first-start seed does not run over imported values
-			s.initializePlaceboDefaultsIfNeeded()
-			try expectEqual(s.placeboUpscaler, .fsr)
-		}
-	}
-
-	@MainActor
-	static func importQtStringForms() throws {
-		try withScratchStore { s in
-			s.importFromQt(from: fixtures)
+			s.importLegacySettings(from: fixtures)
 			// @ByteArray(...) becomes Data
 			try expectEqual(s.rawValue("settings.auto_connect_mac") as? Data, Data("ABCDEF".utf8))
 			try expectEqual(s.autoConnectMac, Data("ABCDEF".utf8))
 			// @@ is an escaped @
 			try expectEqual(s.audioInDevice, "@Fixture Mic")
-			// @Rect(...) stays a string; only the Qt app decodes it
+			// @Rect(...) stays a string; only the old app decodes it
 			try expectEqual(s.rawValue("settings.geometry") as? String, "@Rect(10 20 800 600)")
 			try expectEqual(s.sZoomFactor, 1.5)
 			try expectEqual(s.codecLocalPS5, .h265HDR)
@@ -232,20 +169,20 @@ enum CoreTests {
 			try expectEqual(s.resolutionRemotePS5, .p540)
 			try expectEqual(s.addSteamShortcutAsk, false)
 		}
-		try expectEqual(QtValue.byteArray(fromQtString: "@ByteArray()"), Data())
-		try expectEqual(QtValue.byteArray(fromQtString: "plain"), nil)
+		try expectEqual(LegacyValue.byteArray(fromQtString: "@ByteArray()"), Data())
+		try expectEqual(LegacyValue.byteArray(fromQtString: "plain"), nil)
 	}
 
 	@MainActor
 	static func secondImportChangesNothing() throws {
 		try withScratchStore { s in
-			try expect(s.importFromQt(from: fixtures))
-			try expectEqual(s.importedFromQt, true)
+			try expect(s.importLegacySettings(from: fixtures))
+			try expectEqual(s.importedLegacySettings, true)
 			let first = s.dictionaryRepresentation() as NSDictionary
 			// Change a value after the import: a second import must not reset it
 			s.bitrateLocalPS5 = 12345
 			let changed = s.dictionaryRepresentation() as NSDictionary
-			try expect(!s.importFromQt(from: fixtures), "second import returned true")
+			try expect(!s.importLegacySettings(from: fixtures), "second import returned true")
 			try expect(s.dictionaryRepresentation() as NSDictionary == changed, "second import changed the domain")
 			try expect(first != changed)
 			try expectEqual(s.bitrateLocalPS5, 12345)
@@ -258,12 +195,12 @@ enum CoreTests {
 			.filter { $0.pathExtension == "plist" }
 		let before = try files.map { try Data(contentsOf: $0) }
 		var domainsRead: [String] = []
-		let source = QtSettingsSource { domain in
+		let source = LegacySettingsSource { domain in
 			domainsRead.append(domain)
 			return fixtures.readDomain(domain)
 		}
 		try withScratchStore { s in
-			s.importFromQt(from: source)
+			s.importLegacySettings(from: source)
 		}
 		let after = try files.map { try Data(contentsOf: $0) }
 		try expect(before == after, "a fixture file changed")
@@ -273,27 +210,20 @@ enum CoreTests {
 	// MARK: Encoding and profiles
 
 	@MainActor
-	static func writesKeepQtEncoding() throws {
+	static func writesKeepQSettingsEncoding() throws {
 		try withScratchStore { s in
-			s.placeboDebandEnabled = false
-			try expectEqual(s.rawValue("placebo_settings.deband") as? String, "no")
 			s.resolutionLocalPS5 = .p720
 			try expectEqual(s.rawValue("settings.resolution_local_ps5") as? String, "720p")
 			s.fpsLocalPS5 = .fps30
 			try expectEqual(s.rawValue("settings.fps_local_ps5") as? Int, 30)
 			s.sZoomFactor = 1.234
 			try expectEqual(s.rawValue("settings.zoom_factor") as? String, "1.23")
-			s.placeboColorAdjustmentTemperature = 0.12345
-			try expectEqual(s.rawValue("placebo_settings.temperature") as? String, "0.123")
 			s.rumbleHapticsIntensity = .veryWeak
 			try expectEqual(s.rawValue("settings.rumble_haptics_intensity") as? String, "Very weak")
-			s.placeboDebandPreset = .default
-			try expectEqual(s.rawValue("placebo_settings.deband_preset") as? String, "default")
-			s.placeboDebandPreset = .none // "None" removes the key
-			try expect(s.rawValue("placebo_settings.deband_preset") == nil)
-			s.rendererBackend = .opengl
+			// The old OpenGL backend value no longer clamps H265 HDR: the Metal renderer shows it
+			s.setRawValue("opengl", "settings.render_backend")
 			s.codecLocalPS5 = .h265HDR
-			try expectEqual(s.codecLocalPS5, .h265) // HDR needs Vulkan (settings.cpp clampCodecForBackend)
+			try expectEqual(s.codecLocalPS5, .h265HDR)
 			try expectEqual(SettingsStore.typedSettingKeys.count, Set(SettingsStore.typedSettingKeys).count)
 		}
 	}
@@ -305,12 +235,10 @@ enum CoreTests {
 			s.bitrateLocalPS5 = 20000
 			s.registeredHosts = [RegisteredHost(target: CHIAKI_TARGET_PS5_1, serverNickname: "DESK", serverMac: Data([2, 0, 0, 0, 0, 9]),
 				rpRegistKey: Data(repeating: 0x55, count: 16), rpKey: Data(repeating: 0x66, count: 16))]
-			s.placeboDebandEnabled = false
 			let keys = Set(s.dictionaryRepresentation().keys)
 			try expect(keys.contains("profile_data.Desk.settings.bitrate_local_ps5"))
 			try expect(keys.contains("profile_data.Desk.registered_hosts.1.rp_key"))
 			try expect(keys.contains("profile_data.Desk.registered_hosts.size"))
-			try expect(keys.contains("placebo_settings.deband"), "placebo keys are global")
 			try expect(keys.contains("profiles.1.settings.profile_name"))
 			try expect(keys.contains("settings.current_profile"))
 			try expect(!keys.contains("settings.bitrate_local_ps5"))
@@ -407,14 +335,5 @@ enum CoreTests {
 		let url = SettingsStore.logDirectory
 		try expect(url.path.hasSuffix("Library/Application Support/ChiakiMac/log"), url.path)
 		try expect(url.hasDirectoryPath, "a folder URL")
-	}
-
-	static func decoderList() throws {
-		let list = SettingsStore.availableDecoders
-		try expect(list.contains("videotoolbox"), "\(list)")
-		try expectEqual(list.first, "none")
-		try expectEqual(list.last, "auto")
-		try expect(Set(list).isSubset(of: ["none", "vulkan", "videotoolbox", "auto"]), "\(list)")
-		try expectEqual(SettingsUI.Decoders.available, list, "the Video tab shows the Core list")
 	}
 }
