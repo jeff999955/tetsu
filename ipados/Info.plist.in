@@ -54,5 +54,20 @@
 	<string>ChiakiPad finds and connects to your PlayStation on the local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>For mic support, chiaki-ng requires access to your microphone.</string>
+	<!-- Game Mode (task F1). iPadOS turns on Game Mode only for an app in the games category
+	     that declares Game Mode support. The DualSense uses the ExtendedGamepad profile. -->
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.games</string>
+	<key>GCSupportsGameMode</key>
+	<true/>
+	<key>GCSupportsControllerUserInteraction</key>
+	<true/>
+	<key>GCSupportedGameControllers</key>
+	<array>
+		<dict>
+			<key>ProfileName</key>
+			<string>ExtendedGamepad</string>
+		</dict>
+	</array>
 </dict>
 </plist>
