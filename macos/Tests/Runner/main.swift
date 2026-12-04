@@ -17,6 +17,10 @@ let areas: [(name: String, tests: [TestCase])] = [
 	("Input", InputTests.all),
 	("Hosts", HostsTests.all),
 	("SettingsUI", SettingsUITests.all),
+	("Stream", StreamViewTests.all),
+	("Input", GameControllerTests.all),
+	("Session", AVAudioTests.all),
+	("Pad", PadTests.all),
 ]
 
 #if os(macOS)
