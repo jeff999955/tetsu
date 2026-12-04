@@ -33,7 +33,10 @@ Counts at `7e07a874` (all four merged). Coordinator builds: `build-ipad-mac`, `b
   send errors and the app's "Allow ChiakiMac in … Local Network" message: the unsigned app
   from this new build folder has no Local Network permission. Agent A saw the same.
 
-## 1a. Open points from wave 2 (the owner decides; then D2, D3, …)
+## 1a. Open points from wave 2
+
+Decided 2026-12-05 (README §7a): O1 → D2, O2 → D3, O4 → D4. O3 (HDR) passed the owner's
+check 2.2. Still open: O5 (contract record), O6 (Mac takion flakiness), O7.
 
 - O1. CHECKLIST 3.6 expects a controller combination for the stream menu. The Mac app has none
   (native-macos-ui D4). The iPad opens the menu with a two-finger tap. Drop 3.6, or add one?

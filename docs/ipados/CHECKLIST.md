@@ -7,7 +7,7 @@ passes. Write a problem in `feedback.md` (not committed).
 - [x] 0.1 `ChiakiSpike.app` decodes 1920x1080 HEVC at about 60 fps, lost 0. (2026-12-04,
   iPad Pro 11-inch M4.)
 
-Owner result (2026-12-05, iPad Pro 11-inch M4, iPadOS 27.2): all lines pass except 3.4 and 3.6.
+Owner result (2026-12-05, iPad Pro 11-inch M4, iPadOS 27.2): all lines pass except 3.4 (blocked, D5). 3.6 is dropped (D2).
 
 ## 1. Setup
 - [x] 1.1 Import the Mac's exported profile (Files, or drop it in with Finder). The PS5 shows in the list.
@@ -28,8 +28,8 @@ Owner result (2026-12-05, iPad Pro 11-inch M4, iPadOS 27.2): all lines pass exce
 - [ ] 3.4 Rumble and haptics: felt, roughly right. **Blocked by iPadOS 27** (2026-12-05): no
   app gets DualSense haptics. Fix attempt archived on branch `ipados/haptics` (F2).
 - [x] 3.5 Adaptive triggers in a game that uses them.
-- [ ] 3.6 The stream menu opens with the controller combination. **Not built** (no combination; the
-  Mac app has none, native-macos-ui D4). The two-finger tap (2.5) opens the menu. Open point O1.
+- ~~3.6 The stream menu opens with the controller combination.~~ Dropped: the controller has
+  no interaction with the stream menu (D2).
 
 ## 4. Life cycle
 - [x] 4.1 Home gesture during a stream: the stream stops cleanly. Back in the app: reconnect works.

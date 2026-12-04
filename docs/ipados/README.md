@@ -232,6 +232,14 @@ Wave 2 test suites exist empty (`7d002cd8`): each task fills its own file, nobod
 
 - D1. Signing: **free Apple ID for now** (2026-12-04). The app runs 7 days per install. A paid
   account can come later; nothing in the plan depends on it.
+- D2. The controller has **no interaction with the stream menu** (2026-12-05). No button
+  combination opens it. On the iPad the two-finger tap opens it. CHECKLIST 3.6 is dropped.
+- D3. Light bar (`CHIAKI_EVENT_LED_COLOR` dropped by `StreamSession`): **low priority**
+  (2026-12-05). A later task, after W.
+- D4. Settings with no effect on iPadOS (Toggle Fullscreen on Double-click, Hide Cursor during
+  Stream, Vertical Sync): **hide them on the iPad** (2026-12-05). Task F3.
+- D5. Haptics (CHECKLIST 3.4): blocked by iPadOS 27. Task F2 stays **archived** on branch
+  `ipados/haptics`, not merged (2026-12-05).
 
 ## 8. Later waves
 
