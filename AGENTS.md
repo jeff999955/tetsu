@@ -7,7 +7,7 @@ for macOS, iOS and iPadOS. Read these first:
 |---|---|
 | `PLAN.md` | The owner's goals, **settled decisions (§4)** and the ordered steps. Do not reopen a settled decision. |
 | `docs/BASELINE.md` | Test results of the unchanged upstream code: the oracle for "did I break something". |
-| `docs/ARCHITECTURE.md` | How `lib/` and `gui/` work, and the Apple-native replacement candidates. |
+| `docs/ARCHITECTURE.md` | How `lib/` and the app in `macos/` work, and the Apple-native replacement candidates. |
 | `docs/PROCESS.md` | The development cycle of a feature: plan, waves of parallel tasks, merges, PR, owner test. The coordinating session follows it. |
 | `docs/<plan>/README.md` | The index of a multi-agent plan, when one is running (currently `docs/native-macos-ui/`). |
 
@@ -57,9 +57,10 @@ for macOS, iOS and iPadOS. Read these first:
 
 | Command | Use |
 |---|---|
-| `scripts/build-macos.sh -b build-<name>` | Full build with the GUI, then the unit tests. |
-| `scripts/build-macos.sh -l -b build-<name>` | `lib/` and the tests only, no GUI. |
+| `scripts/build-macos.sh -b build-<name>` | Full build of `lib/`, `cli/` and `macos/`, then the unit tests. |
+| `scripts/build-macos.sh -l -b build-<name>` | `lib/` and the tests only, no app. |
 | `-n` | Skip the tests (for fast intermediate builds). |
+| `-x` | Make an Xcode project of `lib/` and `macos/`. No build and no tests. |
 | `scripts/build-macos.sh -h` | All options and the Homebrew prerequisites. |
 
 - Use a **fresh, task-specific build folder** (for example `build-wsA`). Never share a build
@@ -70,23 +71,30 @@ for macOS, iOS and iPadOS. Read these first:
 - **Test oracle:** the unit tests print `N of N (100%) tests successful`.
   - Baseline: **125 of 125** (61 functions).
   - After the remote-play removal: **113 of 113** (49 functions).
+  - The macOS app tests (`chiaki-macos-tests`) print `N of N macOS tests passed`.
   - A task file states the count its branch must reach. A different count is a failure to
     investigate, not to explain away.
-- The app runs unsigned from the build tree:
-  `build-<name>/gui/chiaki.app/Contents/MacOS/chiaki`. Its log goes to the terminal. Check
-  it for QML warnings after GUI changes: QML errors only appear at run time.
+- The app is `ChiakiMac.app`. It runs unsigned from the build tree.
+- Always start it with a test settings domain. Do not use the owner's settings:
+  ```sh
+  CHIAKI_MAC_SETTINGS_SUITE=com.chiaki.ChiakiMac.test-<name> \
+    build-<name>/macos/ChiakiMac.app/Contents/MacOS/ChiakiMac
+  ```
+- Its log goes to the terminal. Read the log for errors after each change in `macos/`.
 - Do not install system packages (Homebrew) without the owner's approval. Report what is
   missing instead.
 
 ## 5. Facts that often matter
 
 - Minimum macOS is **27.0**, fixed. Apple Silicon only. No signing.
-- No vcpkg. The fork builds its own pinned libraries (`cmake/Dependencies.cmake`); the
-  developer supplies Qt.
+- No vcpkg. The fork builds its own pinned libraries (`cmake/Dependencies.cmake`). The other
+  libraries come from Homebrew (`scripts/build-macos.sh -h`).
 - Home network only: remote play over the internet is being removed. Players outside the
   home use their own VPN and a manual host.
-- `lib/` is plain C and stays C. `gui/` is the Qt 6 app. It stays until the SwiftUI app in
-  `macos/` reaches parity (PLAN §4, Step 4a; plan `docs/native-macos-ui/`).
+- `lib/` is plain C and stays C. `macos/` is the only app: `ChiakiMac.app`, in SwiftUI.
+  `cli/` is a small command-line tool over `lib/`.
+- The app keeps the old settings key names in `UserDefaults` (for example
+  `settings.bitrate_local_ps5`). Do not rename them.
 - `lib/include/chiaki/config.h` is a stale tracked file. Out-of-source builds shadow it; an
   in-source build would overwrite it.
 
