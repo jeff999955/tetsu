@@ -48,6 +48,7 @@
 #define TAKION_REORDER_QUEUE_SIZE_EXP 4 // => 16 entries
 #define TAKION_AV_VIDEO_REORDER_QUEUE_SIZE_EXP 9 // => 512 entries, about 55 ms at 100 Mbps
 #define TAKION_AV_REORDER_TIMEOUT_US 16000 // ~1 frame at 60fps
+#define TAKION_AV_DROPS_LOG_INTERVAL_US 5000000
 
 #define TAKION_POSTPONE_PACKETS_SIZE 32
 
@@ -1046,6 +1047,7 @@ static void takion_av_queue_make_room(ChiakiTakion *takion, ChiakiReorderQueue *
 			(unsigned long long)queue->begin);
 		queue->begin = queue->seq_num_add(queue->begin, 1);
 		queue->count--;
+		takion->video_queue_overflow_skipped++;
 	}
 }
 
@@ -1125,9 +1127,38 @@ static void takion_av_queue_flush_with_timeout(ChiakiTakion *takion, ChiakiReord
 			(unsigned long long)queue->seq_num_add(queue->begin, skipped));
 		queue->begin = queue->seq_num_add(queue->begin, skipped);
 		queue->count -= skipped;
+		if(queue == &takion->video_queue)
+			takion->video_drops.timeout_skip += skipped;
 		*head_wait_start_us = 0;
 		made_progress = true;
 	}
+}
+
+/**
+ * Update the video drop totals and log them at most every TAKION_AV_DROPS_LOG_INTERVAL_US,
+ * only when one has changed since the last log line.
+ * @param force log now if a total has changed, without waiting for the interval
+ */
+static void takion_video_drops_log(ChiakiTakion *takion, bool force)
+{
+	if(takion->video_queue_initialized)
+	{
+		takion->video_drops.overflow = takion->video_queue_overflow_skipped + takion->video_queue.drop_count_overflow;
+		takion->video_drops.late = takion->video_queue.drop_count_late;
+	}
+
+	int64_t now = chiaki_time_now_monotonic_us();
+	if(!force && now - takion->video_drops_log_time_us < TAKION_AV_DROPS_LOG_INTERVAL_US)
+		return;
+	takion->video_drops_log_time_us = now;
+
+	ChiakiTakionAVDrops *cur = &takion->video_drops;
+	ChiakiTakionAVDrops *logged = &takion->video_drops_logged;
+	if(cur->overflow == logged->overflow && cur->timeout_skip == logged->timeout_skip && cur->late == logged->late)
+		return;
+	CHIAKI_LOGI(takion->log, "Takion AV drops: overflow %llu, timeout-skip %llu, late %llu",
+		(unsigned long long)cur->overflow, (unsigned long long)cur->timeout_skip, (unsigned long long)cur->late);
+	*logged = *cur;
 }
 
 static void takion_av_queues_flush_with_timeout(ChiakiTakion *takion)
@@ -1136,6 +1167,7 @@ static void takion_av_queues_flush_with_timeout(ChiakiTakion *takion)
 	{
 		takion_av_queue_flush_with_timeout(takion, &takion->video_queue,
 			&takion->video_queue_head_wait_start_us, &takion->video_queue_head_wait_seq_num);
+		takion_video_drops_log(takion, false);
 	}
 }
 
@@ -1173,6 +1205,10 @@ static void *takion_thread_func(void *user)
 	takion->video_queue_initialized = false;
 	takion->video_queue_head_wait_start_us = 0;
 	takion->video_queue_head_wait_seq_num = 0;
+	takion->video_queue_overflow_skipped = 0;
+	memset(&takion->video_drops, 0, sizeof(takion->video_drops));
+	memset(&takion->video_drops_logged, 0, sizeof(takion->video_drops_logged));
+	takion->video_drops_log_time_us = chiaki_time_now_monotonic_us();
 
 	uint32_t seq_num_remote_initial;
 	if(takion_handshake(takion, &seq_num_remote_initial) != CHIAKI_ERR_SUCCESS)
@@ -1280,6 +1316,7 @@ static void *takion_thread_func(void *user)
 
 	if(takion->video_queue_initialized)
 	{
+		takion_video_drops_log(takion, true);
 		chiaki_reorder_queue_fini(&takion->video_queue);
 		takion->video_queue_initialized = false;
 	}
@@ -1825,6 +1862,7 @@ static void takion_handle_packet_av(ChiakiTakion *takion, uint8_t base_type, uin
 	takion_av_queue_make_room(takion, queue, packet.packet_index);
 	chiaki_reorder_queue_push(queue, packet.packet_index, entry);
 	takion_av_queue_flush_with_timeout(takion, queue, head_wait, head_wait_seq_num);
+	takion_video_drops_log(takion, false);
 }
 
 static ChiakiErrorCode av_packet_parse(bool v12, ChiakiTakionAVPacket *packet, ChiakiKeyState *key_state, uint8_t *buf, size_t buf_size)
