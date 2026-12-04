@@ -16,6 +16,12 @@
  *   does not pass on. The last values stay for the later frames.
  * - The per-sample values (frames_lost, recovered, HDR metadata) go to the output callback
  *   through a ring indexed by sourceFrameRefCon.
+ * - Packet loss (D-2, D-3 of docs/native-video/README.md): every sample that lib/ delivers is
+ *   decoded, also with frames_lost > 0 (lib/ repairs the references). After a VideoToolbox
+ *   decode error, the output callback drops the frames until an IDR decodes, and the sample
+ *   callback skips the samples until the next IDR and returns false for them. The error
+ *   arrives late (asynchronous decode), so the next sample returns false. The frames that
+ *   were dropped count in frames_lost of the next frame.
  */
 
 #include <chiaki/vtdecoder.h>
@@ -73,6 +79,16 @@ struct chiaki_vt_decoder_impl_t
 	uint64_t sample_index; /* sourceFrameRefCon of the next sample */
 	VtSampleInfo ring[VT_RING_SIZE];
 	atomic_int decode_errors;
+
+	/* Packet loss. Sample thread: */
+	bool waiting_for_idr;   /* skip samples until the next IDR */
+	int32_t pending_lost;   /* skipped samples, for frames_lost of the next sample */
+	uint64_t last_idr_index; /* sample index of the last IDR sent to VideoToolbox */
+	uint64_t seen_error;     /* the value of error_index that the sample thread has handled */
+	/* Shared between the output callback and the sample thread: */
+	_Atomic uint64_t error_index; /* sample index + 1 of the last decode error, 0: none */
+	atomic_bool cb_dropping;   /* the output callback drops frames until an IDR decodes */
+	atomic_int cb_dropped;     /* frames the output callback dropped, for the next frame */
 };
 
 static bool codec_is_hevc(ChiakiCodec codec)
@@ -391,19 +407,34 @@ static void output_cb(void *refcon, void *frame_refcon, OSStatus status, VTDecod
 	ChiakiVtDecoder *d = refcon;
 	uint64_t index = (uint64_t)(uintptr_t)frame_refcon;
 	const VtSampleInfo *info = &d->impl->ring[index % VT_RING_SIZE];
+	ChiakiVtDecoderImpl *impl = d->impl;
 	if(status != noErr || !image)
 	{
-		atomic_fetch_add(&d->impl->decode_errors, 1);
+		atomic_fetch_add(&impl->decode_errors, 1);
+		atomic_fetch_add(&impl->cb_dropped, info->frames_lost + 1);
+		atomic_store(&impl->cb_dropping, true);
+		atomic_store(&impl->error_index, index + 1);
 		CHIAKI_LOGW(d->log, "VideoToolbox decode failed: sample %llu, status %d, flags 0x%x",
 			(unsigned long long)index, (int)status, (unsigned)flags);
 		return;
+	}
+	if(atomic_load(&impl->cb_dropping))
+	{
+		if(!info->idr)
+		{
+			/* Decoded from broken references: drop it. */
+			atomic_fetch_add(&impl->cb_dropped, info->frames_lost + 1);
+			return;
+		}
+		/* The IDR decoded: the stream is whole again. */
+		atomic_store(&impl->cb_dropping, false);
 	}
 	ChiakiVideoFrame frame;
 	memset(&frame, 0, sizeof(frame));
 	frame.pixel_buffer = (CVPixelBufferRef)CVPixelBufferRetain(image);
 	frame.pts = CMTIME_IS_VALID(pts) ? CMTimeGetSeconds(pts) : 0.0;
 	frame.duration = CMTIME_IS_VALID(duration) ? CMTimeGetSeconds(duration) : 0.0;
-	frame.frames_lost = info->frames_lost;
+	frame.frames_lost = info->frames_lost + atomic_exchange(&impl->cb_dropped, 0);
 	frame.recovered = info->recovered;
 	fill_color(&frame.color, image, info);
 	if(d->frame_cb)
@@ -615,6 +646,9 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_vt_decoder_init(ChiakiVtDecoder *d, ChiakiL
 	if(!d->impl)
 		return CHIAKI_ERR_MEMORY;
 	atomic_init(&d->impl->decode_errors, 0);
+	atomic_init(&d->impl->error_index, 0);
+	atomic_init(&d->impl->cb_dropping, false);
+	atomic_init(&d->impl->cb_dropped, 0);
 	d->impl->clock_frame_duration_us = default_frame_duration_us(max_fps);
 	d->impl->clock_candidate_duration_us = d->impl->clock_frame_duration_us;
 	return CHIAKI_ERR_SUCCESS;
@@ -651,6 +685,37 @@ CHIAKI_EXPORT bool chiaki_vt_decoder_video_sample_cb(uint8_t *buf, size_t buf_si
 	if(!ctx.sample_size)
 		return true; /* parameter sets only */
 
+	int64_t duration_us;
+	int64_t pts_us = clock_next(d, frames_lost, &duration_us);
+
+	/*
+	 * D-2, D-3: a decode error (reported late) makes this sample and all until the IDR fail.
+	 * An error of a sample before the last IDR that was sent does not count: that IDR
+	 * repairs the stream (the output callback drops the frames up to it).
+	 */
+	uint64_t error_index = atomic_load(&impl->error_index);
+	bool error = error_index != impl->seen_error && error_index - 1 >= impl->last_idr_index;
+	impl->seen_error = error_index;
+	if(error && !impl->waiting_for_idr)
+	{
+		impl->waiting_for_idr = true;
+		CHIAKI_LOGW(d->log, "VideoToolbox decode error: dropping frames until the next IDR frame");
+	}
+	if(impl->waiting_for_idr)
+	{
+		if(!ctx.idr)
+		{
+			impl->pending_lost += frames_lost + 1;
+			return false;
+		}
+		/* Let the frames in flight finish first: their late errors and drops then belong
+		 * to the time before this IDR. Only on the error path, for one or two frames. */
+		VTDecompressionSessionWaitForAsynchronousFrames(impl->session);
+		impl->seen_error = atomic_load(&impl->error_index);
+		impl->waiting_for_idr = false;
+		CHIAKI_LOGI(d->log, "VideoToolbox: IDR frame, resuming decode");
+	}
+
 	CMBlockBufferRef block = NULL;
 	OSStatus st = CMBlockBufferCreateWithMemoryBlock(NULL, NULL, ctx.sample_size, NULL, NULL, 0,
 		ctx.sample_size, kCMBlockBufferAssureMemoryNowFlag, &block);
@@ -663,8 +728,6 @@ CHIAKI_EXPORT bool chiaki_vt_decoder_video_sample_cb(uint8_t *buf, size_t buf_si
 		return false;
 	}
 
-	int64_t duration_us;
-	int64_t pts_us = clock_next(d, frames_lost, &duration_us);
 	CMSampleTimingInfo timing = {
 		.duration = CMTimeMake(duration_us, 1000000),
 		.presentationTimeStamp = CMTimeMake(pts_us, 1000000),
@@ -672,8 +735,11 @@ CHIAKI_EXPORT bool chiaki_vt_decoder_video_sample_cb(uint8_t *buf, size_t buf_si
 	};
 
 	uint64_t index = impl->sample_index++;
+	if(ctx.idr)
+		impl->last_idr_index = index;
 	VtSampleInfo *info = &impl->ring[index % VT_RING_SIZE];
-	info->frames_lost = frames_lost;
+	info->frames_lost = frames_lost + impl->pending_lost;
+	impl->pending_lost = 0;
 	info->recovered = frame_recovered;
 	info->idr = ctx.idr;
 	info->color = impl->format_color;
@@ -695,6 +761,8 @@ CHIAKI_EXPORT bool chiaki_vt_decoder_video_sample_cb(uint8_t *buf, size_t buf_si
 	if(st != noErr)
 	{
 		CHIAKI_LOGW(d->log, "VTDecompressionSessionDecodeFrame failed: %d", (int)st);
+		impl->pending_lost += info->frames_lost + 1;
+		impl->waiting_for_idr = true;
 		return false;
 	}
 	return true;

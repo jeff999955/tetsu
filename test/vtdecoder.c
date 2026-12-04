@@ -555,10 +555,11 @@ static MunitResult basic_decode(const EncodeParams *p, ChiakiCodec codec, OSType
 	munit_assert_size(s.result.first_height, ==, (size_t)p->height);
 	munit_assert_uint32(s.result.pixel_format, ==, expected_format);
 	munit_assert_true(s.result.pts_monotonic);
-	/* Samples arrive faster than 60 fps here, so the clock stays at 1/60 s per frame. */
+	/* The clock starts at 0 with 1/max_fps. It follows the arrival time, but never below
+	 * 1/max_fps per frame. */
 	munit_assert_double_equal(s.result.pts[0], 0.0, 6);
-	munit_assert_double_equal(s.result.duration[0], 1.0 / 60.0, 5);
-	munit_assert_double_equal(s.result.pts[29], 29.0 * 16667 / 1000000.0, 6);
+	munit_assert_double_equal(s.result.duration[0], 16667 / 1000000.0, 6);
+	munit_assert_double(s.result.pts[29], >=, 29.0 * 16667 / 1000000.0 - 1e-6);
 	munit_assert_false(s.result.last_color.has_hdr_metadata);
 	stream_free(&st);
 	return MUNIT_OK;
@@ -664,88 +665,142 @@ static MunitResult body_hdr10_metadata(void)
 	return MUNIT_OK;
 }
 
-/* Spike measurement: lost and cut frames. Asserts only "no crash" and that the frames after
- * the next IDR decode. The log shows what VideoToolbox does. */
-static MunitResult loss_probe(ChiakiCodec codec, CMVideoCodecType vt_codec, CFStringRef profile, OSType fmt)
+/* One decode run of the loss tests. cut: the frame to cut to half (-1: none). drop: the frame
+ * not to deliver (-1: none); the next frame then carries frames_lost = 1, as lib/ sends it.
+ * garbage: the frame whose middle third is overwritten (-1: none). first: the first frame
+ * to deliver. */
+static void loss_run(DecodeSession *s, ChiakiCodec codec, Stream *st, int first, int drop, int cut, int garbage)
+{
+	decode_begin(s, codec);
+	for(int i = first; i < (int)st->count; i++)
+	{
+		if(i == drop)
+			continue;
+		size_t size = st->frames[i].size;
+		uint8_t *data = st->frames[i].data;
+		uint8_t *copy = NULL;
+		if(i == cut)
+			size /= 2;
+		if(i == garbage)
+		{
+			copy = malloc(size);
+			munit_assert_not_null(copy);
+			memcpy(copy, data, size);
+			for(size_t j = size / 3; j < size * 2 / 3; j++)
+				copy[j] = 0x55;
+			data = copy;
+		}
+		decode_push(s, data, size, i == drop + 1 ? 1 : 0);
+		free(copy);
+	}
+	decode_end(s);
+}
+
+static void log_loss(const char *what, const DecodeSession *s)
+{
+	munit_logf(MUNIT_LOG_INFO, "%s: %d frames, %d decode failures, %d false returns",
+		what, s->result.frames, s->result.decode_failures, s->false_returns);
+}
+
+/*
+ * Packet loss (D-2, D-3). Keyframes at 0, 10, 20 of 30 frames. Each case: no crash, false
+ * returned after a decode error, no frame between the error and the next IDR, the frames
+ * resume at the IDR, and the frames that were not shown count in frames_lost of the IDR.
+
+ */
+static MunitResult loss_test(ChiakiCodec codec, CMVideoCodecType vt_codec, CFStringRef profile, OSType fmt)
 {
 	EncodeParams p = { vt_codec, profile, fmt, 1280, 720, 30, 10, false };
 	Stream st;
 	encode(&st, &p);
-	char kf[64] = "";
-	for(size_t i = 0, used = 0; i < st.count && used < sizeof(kf) - 4; i++)
-		if(st.frames[i].keyframe)
-			used += (size_t)snprintf(kf + used, sizeof(kf) - used, "%zu ", i);
-	munit_logf(MUNIT_LOG_INFO, "keyframes at: %s", kf);
 	munit_assert_true(st.frames[10].keyframe);
 	munit_assert_true(st.frames[20].keyframe);
+	const double frame_s = 16667 / 1000000.0;
 
 	DecodeSession s;
 
-	/* Variant 1: drop frame 3 (a P-frame). */
-	decode_begin(&s, codec);
-	for(size_t i = 0; i < st.count; i++)
-		if(i != 3)
-			decode_push(&s, st.frames[i].data, st.frames[i].size, 0);
-	decode_end(&s);
-	munit_logf(MUNIT_LOG_INFO, "lost P-frame 3: %d frames out of 29 pushed, %d decode failures, %d false returns",
-		s.result.frames, s.result.decode_failures, s.false_returns);
-	munit_assert_int(s.result.frames, >=, 20);
+	/* A cut slice in P-frame 13: frames 13-19 are not shown; frame 20 (the IDR) comes next. */
+	loss_run(&s, codec, &st, 0, -1, 13, -1);
+	log_loss("cut P-frame 13", &s);
+	munit_assert_int(s.result.decode_failures, >=, 1);
+	munit_assert_int(s.false_returns, >=, 1);
+	munit_assert_int(s.result.frames, ==, 23);
+	munit_assert_double(s.result.pts[13] - s.result.pts[12], >=, 8 * frame_s - 1e-6);
+	munit_assert_int(s.result.frames_lost[13], ==, 7);
 
-	/* Variant 2: cut frame 13 (a P-frame) to half its size: the end of its slice is missing. */
-	decode_begin(&s, codec);
-	for(size_t i = 0; i < st.count; i++)
-		decode_push(&s, st.frames[i].data, i == 13 ? st.frames[i].size / 2 : st.frames[i].size, 0);
-	decode_end(&s);
-	munit_logf(MUNIT_LOG_INFO, "cut P-frame 13 to half: %d frames out of 30 pushed, %d decode failures, %d false returns",
-		s.result.frames, s.result.decode_failures, s.false_returns);
-	munit_assert_int(s.result.frames, >=, 20);
+	/* Bad bytes in P-frame 13: the same. */
+	loss_run(&s, codec, &st, 0, -1, -1, 13);
+	log_loss("garbage in P-frame 13", &s);
+	munit_assert_int(s.false_returns, >=, 1);
+	munit_assert_int(s.result.frames, ==, 23);
+	munit_assert_double(s.result.pts[13] - s.result.pts[12], >=, 8 * frame_s - 1e-6);
+	munit_assert_int(s.result.frames_lost[13], ==, 7);
 
-	/* Variant 3: cut the IDR frame 10 to half its size. */
-	decode_begin(&s, codec);
-	for(size_t i = 0; i < st.count; i++)
-		decode_push(&s, st.frames[i].data, i == 10 ? st.frames[i].size / 2 : st.frames[i].size, 0);
-	decode_end(&s);
-	munit_logf(MUNIT_LOG_INFO, "cut IDR frame 10 to half: %d frames out of 30 pushed, %d decode failures, %d false returns",
-		s.result.frames, s.result.decode_failures, s.false_returns);
-	munit_assert_int(s.result.frames, >=, 10);
+	/* A cut IDR frame 10: frames 10-19 are not shown. */
+	loss_run(&s, codec, &st, 0, -1, 10, -1);
+	log_loss("cut IDR frame 10", &s);
+	munit_assert_int(s.false_returns, >=, 1);
+	munit_assert_int(s.result.frames, ==, 20);
+	munit_assert_double(s.result.pts[10] - s.result.pts[9], >=, 11 * frame_s - 1e-6);
+	munit_assert_int(s.result.frames_lost[10], ==, 10);
 
-	/* Variant 4: zero the middle of P-frame 13 (corrupt slice data, size unchanged). */
-	uint8_t *copy = malloc(st.frames[13].size);
-	munit_assert_not_null(copy);
-	memcpy(copy, st.frames[13].data, st.frames[13].size);
-	for(size_t i = st.frames[13].size / 3; i < st.frames[13].size * 2 / 3; i++)
-		copy[i] = 0x55;
-	decode_begin(&s, codec);
-	for(size_t i = 0; i < st.count; i++)
-		decode_push(&s, i == 13 ? copy : st.frames[i].data, st.frames[i].size, 0);
-	decode_end(&s);
-	free(copy);
-	munit_logf(MUNIT_LOG_INFO, "garbage in P-frame 13: %d frames out of 30 pushed, %d decode failures, %d false returns",
-		s.result.frames, s.result.decode_failures, s.false_returns);
-	munit_assert_int(s.result.frames, >=, 20);
+	/* Start in the middle of a GOP (no parameter sets yet): false until IDR 10. */
+	loss_run(&s, codec, &st, 5, -1, -1, -1);
+	log_loss("start at P-frame 5", &s);
+	munit_assert_int(s.false_returns, ==, 5);
+	munit_assert_int(s.result.frames, ==, 20);
+	munit_assert_int(s.result.frames_lost[0], ==, 0);
 
-	/* Variant 5: start in the middle of a GOP (no parameter sets yet), as after a lost IDR. */
-	decode_begin(&s, codec);
-	for(size_t i = 5; i < st.count; i++)
-		decode_push(&s, st.frames[i].data, st.frames[i].size, 0);
-	decode_end(&s);
-	munit_logf(MUNIT_LOG_INFO, "start at P-frame 5: %d frames out of 25 pushed, %d decode failures, %d false returns",
-		s.result.frames, s.result.decode_failures, s.false_returns);
-	munit_assert_int(s.result.frames, >=, 20);
+	stream_free(&st);
+	return MUNIT_OK;
+}
 
+/* A lost P-frame (frames_lost = 1 on the next frame). D-2: the decoder decodes every frame
+ * lib/ delivers. H.264 VideoToolbox reports no error, so all frames show. */
+static MunitResult body_lost_frame_h264(void)
+{
+	EncodeParams p = { kCMVideoCodecType_H264, kVTProfileLevel_H264_Main_AutoLevel,
+		kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, 1280, 720, 30, 10, false };
+	Stream st;
+	encode(&st, &p);
+	DecodeSession s;
+	loss_run(&s, CHIAKI_CODEC_H264, &st, 0, 3, -1, -1);
+	log_loss("H.264, lost P-frame 3", &s);
+	munit_assert_int(s.false_returns, ==, 0);
+	munit_assert_int(s.result.frames, ==, 29);
+	munit_assert_int(s.result.frames_lost[3], ==, 1);
+	stream_free(&st);
+	return MUNIT_OK;
+}
+
+/* HEVC VideoToolbox reports an error on the frame after the lost one: frames 4-9 are not
+ * shown, IDR 10 comes next. */
+static MunitResult body_lost_frame_hevc(void)
+{
+	EncodeParams p = { kCMVideoCodecType_HEVC, kVTProfileLevel_HEVC_Main10_AutoLevel,
+		kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, 1280, 720, 30, 10, false };
+	Stream st;
+	encode(&st, &p);
+	DecodeSession s;
+	loss_run(&s, CHIAKI_CODEC_H265_HDR, &st, 0, 3, -1, -1);
+	log_loss("HEVC, lost P-frame 3", &s);
+	munit_assert_int(s.false_returns, >=, 1);
+	munit_assert_int(s.result.frames, ==, 23);
+	munit_assert_double(s.result.pts[3] - s.result.pts[2], >=, 8 * 16667 / 1000000.0 - 1e-6);
+	munit_assert_int(s.result.frames_lost[3], ==, 7); /* frame 3 (lib/) and 4-9 (dropped) */
 	stream_free(&st);
 	return MUNIT_OK;
 }
 
 static MunitResult body_loss_h264(void)
 {
-	return loss_probe(CHIAKI_CODEC_H264, kCMVideoCodecType_H264, kVTProfileLevel_H264_Main_AutoLevel,
+	return loss_test(CHIAKI_CODEC_H264, kCMVideoCodecType_H264, kVTProfileLevel_H264_Main_AutoLevel,
 		kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
 }
 
 static MunitResult body_loss_hevc(void)
 {
-	return loss_probe(CHIAKI_CODEC_H265_HDR, kCMVideoCodecType_HEVC, kVTProfileLevel_HEVC_Main10_AutoLevel,
+	return loss_test(CHIAKI_CODEC_H265_HDR, kCMVideoCodecType_HEVC, kVTProfileLevel_HEVC_Main10_AutoLevel,
 		kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange);
 }
 
@@ -866,8 +921,9 @@ static MunitResult body_frames_lost(void)
 	{
 		munit_assert_int(s.result.frames_lost[i], ==, i == 5 ? 2 : 0);
 		munit_assert(s.result.recovered[i] == (i == 5));
-		double expected = (double)(i < 5 ? i : i + 2) * 16667 / 1000000.0;
-		munit_assert_double_equal(s.result.pts[i], expected, 6);
+		/* Lost frames move the pts: three frame times between frame 4 and frame 5. */
+		if(i > 0)
+			munit_assert_double(s.result.pts[i] - s.result.pts[i - 1], >=, (i == 5 ? 3 : 1) * 16667 / 1000000.0 - 1e-6);
 	}
 	stream_free(&st);
 	return MUNIT_OK;
@@ -885,8 +941,10 @@ VT_TEST(decode_h264, body_h264)
 VT_TEST(decode_hevc8, body_hevc)
 VT_TEST(decode_hevc_main10, body_hevc_main10)
 VT_TEST(hdr10_metadata, body_hdr10_metadata)
-VT_TEST(probe_loss_h264, body_loss_h264)
-VT_TEST(probe_loss_hevc10, body_loss_hevc)
+VT_TEST(loss_h264, body_loss_h264)
+VT_TEST(loss_hevc10, body_loss_hevc)
+VT_TEST(lost_frame_h264, body_lost_frame_h264)
+VT_TEST(lost_frame_hevc10, body_lost_frame_hevc)
 VT_TEST(resolution_change, body_resolution_change)
 VT_TEST(pps_change, body_pps_change)
 VT_TEST(frames_lost, body_frames_lost)
@@ -896,8 +954,10 @@ MunitTest tests_vtdecoder[] = {
 	{ "/decode_hevc8", test_decode_hevc8, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/decode_hevc_main10", test_decode_hevc_main10, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/hdr10_metadata", test_hdr10_metadata, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
-	{ "/probe_loss_h264", test_probe_loss_h264, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
-	{ "/probe_loss_hevc10", test_probe_loss_hevc10, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/loss_h264", test_loss_h264, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/loss_hevc10", test_loss_hevc10, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/lost_frame_h264", test_lost_frame_h264, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/lost_frame_hevc10", test_lost_frame_hevc10, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/resolution_change", test_resolution_change, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/pps_change", test_pps_change, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/frames_lost", test_frames_lost, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
