@@ -134,6 +134,10 @@ extension Session {
 				AppLog.app.error("AVAudioOutput: unsupported format: \(channels) channels @ \(rate) Hz")
 				return nil
 			}
+			// iOS: the play-and-record session, active while the stream runs
+			let link = AudioSessionLink.shared
+			guard link.acquire(self, pause: { [weak self] in self?.pauseEngine() },
+				resume: { [weak self] in self?.resumeEngine() }) else { return nil }
 
 			let engine = AVAudioEngine()
 			var name = "Auto"
@@ -151,6 +155,7 @@ extension Session {
 			let hardware = engine.outputNode.outputFormat(forBus: 0)
 			guard hardware.sampleRate > 0, hardware.channelCount > 0 else {
 				AppLog.app.error("AVAudioOutput: no audio output device")
+				link.release(self)
 				return nil
 			}
 
@@ -168,6 +173,7 @@ extension Session {
 				try engine.start()
 			} catch {
 				AppLog.app.error("AVAudioOutput: failed to start the engine: \(error.localizedDescription, privacy: .public)")
+				link.release(self)
 				return nil
 			}
 
@@ -199,6 +205,7 @@ extension Session {
 				NotificationCenter.default.removeObserver(observer)
 			}
 			engine?.stop()
+			AudioSessionLink.shared.release(self)
 		}
 
 		/// On the opus decoder's thread. Never blocks on the audio thread: the ring is
@@ -226,13 +233,23 @@ extension Session {
 			}
 		}
 
+		/// An interruption began, or the route changes (`AudioSessionLink`).
+		private func pauseEngine() {
+			lock.withLock { engine?.pause() }
+		}
+
+		/// An interruption ended, or the route changed (`AudioSessionLink`).
+		private func resumeEngine() {
+			restartAfterConfigurationChange()
+		}
+
 		/// `AVAudioEngineConfigurationChange`, on any thread.
 		private func restartAfterConfigurationChange() {
 			lock.withLock {
 				guard let engine, !engine.isRunning else { return }
 				do {
 					try engine.start()
-					AppLog.app.info("AVAudioOutput: engine restarted after a configuration change")
+					AppLog.app.info("AVAudioOutput: engine started again")
 				} catch {
 					AppLog.app.error("AVAudioOutput: failed to restart the engine: \(error.localizedDescription, privacy: .public)")
 				}
