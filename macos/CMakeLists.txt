@@ -287,6 +287,28 @@ add_executable(chiaki-macos-tests ${CHIAKI_MAC_TEST_SOURCES})
 chiaki_mac_swift_target(chiaki-macos-tests)
 set_target_properties(chiaki-macos-tests PROPERTIES Swift_MODULE_NAME ChiakiMacTests)
 target_link_libraries(chiaki-macos-tests PRIVATE ChiakiMacCore)
+# The renderer tests (Tests/Stream) start the Metal renderer. It loads its shaders from
+# <main bundle resources>/metal; for a plain executable that is the folder of the executable.
+if(IOS)
+	set(_chiaki_test_metal_resources "${CHIAKI_PAD_METALLIB}")
+	# Not $<TARGET_FILE_DIR>: with the Xcode generator it holds ${EFFECTIVE_PLATFORM_NAME},
+	# which VERBATIM escapes. The folder is the one of contract C1.
+	set(_chiaki_test_metal_dir "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>-${CHIAKI_IOS_SDK}/metal")
+	add_dependencies(chiaki-macos-tests chiaki-pad-metal-resources)
+else()
+	set(_chiaki_test_metal_resources ${CHIAKI_METAL_RENDER_RESOURCES})
+	set(_chiaki_test_metal_dir "$<TARGET_FILE_DIR:chiaki-macos-tests>/metal")
+	add_dependencies(chiaki-macos-tests chiaki-metal-render-resources)
+endif()
+if(_chiaki_test_metal_resources)
+	add_custom_command(TARGET chiaki-macos-tests POST_BUILD
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_chiaki_test_metal_dir}"
+		COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${_chiaki_test_metal_resources}
+			"${_chiaki_test_metal_dir}/"
+		COMMENT "Copying the Metal shaders next to chiaki-macos-tests"
+		VERBATIM)
+endif()
+
 if(IOS)
 	# CMake makes every iOS executable an app bundle. A plain executable runs with
 	# xcrun simctl spawn <device> <path> --no-fork (S-report §5.5).

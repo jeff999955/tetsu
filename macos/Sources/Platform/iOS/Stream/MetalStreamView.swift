@@ -64,7 +64,7 @@ extension Session {
 	/// The view that owns the renderer. Its layer is the CAMetalLayer.
 	final class StreamUIView: UIView {
 		private let slot: RendererSlot
-		private let log: ChiakiLogBridge
+		private let log = ChiakiLogBridge()
 		/// The Metal renderer, or nil.
 		private(set) var metalRenderer: OpaquePointer?
 		private var metalParams: ChiakiMtlRenderParams
@@ -84,14 +84,15 @@ extension Session {
 			return metal
 		}
 
-		/// - Parameter log: the renderer's log (the tests pass their own).
+		/// The two-finger tap that opens the stream menu.
+		private(set) var menuTap: UITapGestureRecognizer?
+
 		init(slot: RendererSlot, input: any ControllerStateSource, metalParams: ChiakiMtlRenderParams,
-			mode: DisplayMode, log: ChiakiLogBridge = ChiakiLogBridge()) {
+			mode: DisplayMode) {
 			self.slot = slot
 			self.input = input
 			self.metalParams = metalParams
 			self.mode = mode
-			self.log = log
 			super.init(frame: .zero)
 			backgroundColor = .black
 			isOpaque = true
@@ -102,6 +103,7 @@ extension Session {
 			let menuTap = UITapGestureRecognizer(target: self, action: #selector(twoFingerTap))
 			menuTap.numberOfTouchesRequired = 2
 			addGestureRecognizer(menuTap)
+			self.menuTap = menuTap
 
 			registerForTraitChanges([UITraitDisplayScale.self]) { (view: StreamUIView, _: UITraitCollection) in
 				view.updateScale()
@@ -185,7 +187,7 @@ extension Session {
 		}
 
 		/// The one touch gesture: two fingers open the stream menu.
-		@objc private func twoFingerTap() {
+		@objc func twoFingerTap() {
 			input.streamMenuRequested?()
 		}
 	}
