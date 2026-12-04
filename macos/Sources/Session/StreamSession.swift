@@ -590,7 +590,8 @@ extension Session {
 				sink.frame_cb = sessionHapticsCallback
 				chiaki_session_set_haptics_sink(session, &sink)
 			}
-			chiaki_session_set_video_sample_cb(session, chiaki_ffmpeg_decoder_video_sample_cb, UnsafeMutableRawPointer(video.decoder))
+			// The decoder of the chosen pipeline (docs/native-video/README.md, C5)
+			chiaki_session_set_video_sample_cb(session, video.sampleCallback, video.sampleUser)
 			chiaki_opus_decoder_set_cb(opusDecoder, sessionAudioSettingsCallback, sessionAudioFrameCallback, user)
 			var audioSink = ChiakiAudioSink()
 			chiaki_opus_decoder_get_sink(opusDecoder, &audioSink)

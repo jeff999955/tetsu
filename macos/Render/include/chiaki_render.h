@@ -18,6 +18,9 @@
 #include <chiaki/log.h>
 #include <chiaki/ffmpegdecoder.h>
 
+/* Shared with the Metal renderer (contract C3 of docs/native-video/README.md) */
+#include "../../RenderMetal/include/chiaki_render_common.h"
+
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -27,12 +30,7 @@ extern "C" {
 
 typedef struct chiaki_renderer_t ChiakiRenderer;
 
-typedef enum chiaki_render_mode_t
-{
-	CHIAKI_RENDER_MODE_NORMAL = 0, /* keep the aspect ratio, fit inside the view */
-	CHIAKI_RENDER_MODE_ZOOM = 1,   /* keep the aspect ratio, fill the view and crop */
-	CHIAKI_RENDER_MODE_STRETCH = 2 /* fill the view, ignore the aspect ratio */
-} ChiakiRenderMode;
+/* ChiakiRenderMode and ChiakiRenderStats are in chiaki_render_common.h. */
 
 /*
  * One field for each placebo* and display* property of gui/include/qmlsettings.h, in
@@ -157,18 +155,6 @@ typedef struct chiaki_render_params_t
 	bool vulkan_deferred_swap;       /* false */
 	float zoom_factor;               /* -1.0 (sZoomFactor; below 0 means "not set") */
 } ChiakiRenderParams;
-
-/*
- * Values of the last complete one-second window. frames_lost is the sum of the frames_lost
- * arguments of present_frame; frames_dropped counts the frames that the renderer dropped.
- * The old stream overlay showed their sum as "dropped frames". decode_to_present_ms starts
- * at the present_frame call.
- */
-typedef struct chiaki_render_stats_t
-{
-	double render_fps, present_latency_ms, decode_to_present_ms;
-	int32_t frames_lost, frames_dropped;
-} ChiakiRenderStats;
 
 /* Returns NULL on failure. ca_metal_layer is a CAMetalLayer *. */
 ChiakiRenderer *chiaki_renderer_create(void *ca_metal_layer, const char *shader_dir,

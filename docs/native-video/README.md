@@ -56,7 +56,7 @@ Status: **reviewed** (2026-12-04). The owner accepted every recommendation in §
 
 | Wave | Task | File | Branch | Owns |
 |---|---|---|---|---|
-| 0 | **V0: skeleton and contract** | [V0-skeleton.md](V0-skeleton.md) | `native-video/skeleton` | `lib/include/chiaki/videoframe.h`, `lib/include/chiaki/vtdecoder.h`, `lib/src/videoframe.c`, `lib/CMakeLists.txt`, `test/CMakeLists.txt`, `test/main.c`, `macos/CMakeLists.txt`, `macos/Bridge/**`, `macos/RenderMetal/CMakeLists.txt`, `macos/RenderMetal/include/**`, `macos/Render/include/chiaki_render.h`, `macos/Sources/Session/VideoPath.swift`, new `macos/Sources/Core/SettingsStore+Metal.swift`, new `macos/Tests/Core/MetalSettingsTests.swift`, `macos/Tests/Runner/main.swift`, `macos/Tests/Session/**`, and the stubs in V0 step 4 |
+| 0 | **V0: skeleton and contract** | [V0-skeleton.md](V0-skeleton.md) | `native-video/skeleton` | `lib/include/chiaki/videoframe.h`, `lib/include/chiaki/vtdecoder.h`, `lib/src/videoframe.c`, `lib/CMakeLists.txt`, `test/CMakeLists.txt`, `test/main.c`, `macos/CMakeLists.txt`, `macos/Bridge/**`, `macos/RenderMetal/CMakeLists.txt`, `macos/RenderMetal/include/**`, `macos/Render/include/chiaki_render.h`, `macos/Sources/Session/VideoPath.swift`, new `macos/Sources/Core/SettingsStore+Metal.swift`, new `macos/Tests/Core/MetalSettingsTests.swift`, `macos/Tests/Runner/main.swift`, `macos/Tests/Session/**`, and the stubs in V0 step 4. Added by the owner (2026-12-04): the pipeline wiring in `macos/Sources/Session/StreamSession.swift`, `MetalStreamView.swift`, `StreamRootView.swift` and `ConnectConfig.swift` |
 | 1 | **D: VideoToolbox decoder** | [D-vt-decoder.md](D-vt-decoder.md) | `native-video/vt-decoder` | `lib/src/vtdecoder.c`, `lib/src/vt_*.c`, `test/vtdecoder.c` |
 | 1 | **M: Metal renderer core** | [M-metal-renderer.md](M-metal-renderer.md) | `native-video/metal-renderer` | `macos/RenderMetal/src/**`, `macos/RenderMetal/shaders/**`, `macos/RenderMetal/tests/**` |
 | 1 | **U: video settings screen** | [U-video-settings.md](U-video-settings.md) | `native-video/video-settings` | `macos/Sources/SettingsUI/**`, `macos/Tests/SettingsUI/**` |
@@ -155,8 +155,9 @@ decoder ("none") does not feed the Metal path.
 
 ## 6. Merge order and integration checks
 
-1. Merge V0. Build. Expect `113 of 113` (the VT test suite has 0 tests in V0) and the macOS test
-   count of V0's report.
+1. Merge V0. Build. Expect `113 of 113` (the VT test suite has 0 tests in V0), `85 of 85 macOS
+   tests passed` (base 70, V0 adds 15), and both `chiaki-render-test` and
+   `chiaki-metal-render-test` passing in `ctest -R render`.
 2. Merge D, M, U in any order. Build after each merge. Record the counts.
 3. The owner tests `ffmpeg-metal` and `native` against `placebo` (CHECKLIST.md).
 4. Merge P, then F.

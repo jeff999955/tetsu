@@ -5,6 +5,7 @@
 #
 # Targets:
 #   CChiakiRender       static C library, Render/ (owned by task R after W0)
+#   CChiakiMetalRender  static C/Objective-C library, RenderMetal/ (docs/native-video/, C3)
 #   ChiakiMacCore       static Swift library, Sources/{Core,Session,Input,Hosts,SettingsUI}
 #   ChiakiMac           the app bundle ChiakiMac.app, Sources/App
 #   chiaki-macos-tests  test runner, Tests/**
@@ -22,9 +23,10 @@ endif()
 set_property(DIRECTORY PROPERTY COMPILE_DEFINITIONS "")
 
 add_subdirectory(Render)
+add_subdirectory(RenderMetal)
 
 # ---------------------------------------------------------------------------------------
-# The CChiaki and CChiakiRender Clang modules (Bridge/module.modulemap)
+# The CChiaki, CChiakiRender and CChiakiMetalRender Clang modules (Bridge/module.modulemap)
 # ---------------------------------------------------------------------------------------
 
 # lib/ generates chiaki/config.h into its build folder. The tracked file in
@@ -110,6 +112,7 @@ target_include_directories(ChiakiMacCore PUBLIC
 target_link_libraries(ChiakiMacCore PUBLIC
 	chiaki-lib
 	CChiakiRender
+	CChiakiMetalRender
 	chiaki-mac-sdl2
 	PkgConfig::SpeexDSP
 	FFMPEG::avcodec FFMPEG::avutil
@@ -162,6 +165,35 @@ else()
 	endforeach()
 	add_custom_target(chiaki-mac-shaders ALL DEPENDS ${CHIAKI_MAC_SHADER_OUTPUTS})
 	add_dependencies(ChiakiMac chiaki-mac-shaders)
+endif()
+
+# The Metal renderer's shaders (a .metallib, or .metal sources without the Metal Toolchain)
+# go to Contents/Resources/metal. RenderMetal/CMakeLists.txt lists them in
+# CHIAKI_METAL_RENDER_RESOURCES.
+if(CHIAKI_METAL_RENDER_RESOURCES)
+	set_source_files_properties(${CHIAKI_METAL_RENDER_RESOURCES} PROPERTIES GENERATED TRUE)
+	if(CMAKE_GENERATOR STREQUAL "Xcode")
+		target_sources(ChiakiMac PRIVATE ${CHIAKI_METAL_RENDER_RESOURCES})
+		set_source_files_properties(${CHIAKI_METAL_RENDER_RESOURCES} PROPERTIES
+			MACOSX_PACKAGE_LOCATION "Resources/metal")
+		add_dependencies(ChiakiMac chiaki-metal-render-resources)
+	else()
+		set(CHIAKI_MAC_METAL_DIR "${CMAKE_CURRENT_BINARY_DIR}/ChiakiMac.app/Contents/Resources/metal")
+		set(CHIAKI_MAC_METAL_OUTPUTS "")
+		foreach(res ${CHIAKI_METAL_RENDER_RESOURCES})
+			get_filename_component(res_name "${res}" NAME)
+			add_custom_command(
+				OUTPUT "${CHIAKI_MAC_METAL_DIR}/${res_name}"
+				COMMAND "${CMAKE_COMMAND}" -E make_directory "${CHIAKI_MAC_METAL_DIR}"
+				COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${res}" "${CHIAKI_MAC_METAL_DIR}/${res_name}"
+				DEPENDS "${res}" chiaki-metal-render-resources
+				COMMENT "Copying ${res_name} into ChiakiMac.app"
+				VERBATIM)
+			list(APPEND CHIAKI_MAC_METAL_OUTPUTS "${CHIAKI_MAC_METAL_DIR}/${res_name}")
+		endforeach()
+		add_custom_target(chiaki-mac-metal-resources ALL DEPENDS ${CHIAKI_MAC_METAL_OUTPUTS})
+		add_dependencies(ChiakiMac chiaki-mac-metal-resources)
+	endif()
 endif()
 
 # ---------------------------------------------------------------------------------------

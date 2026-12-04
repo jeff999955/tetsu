@@ -39,7 +39,7 @@ task builds alone.
 ## 3. Expected result
 
 - Fresh build `scripts/build-macos.sh -b build-wsV0`: `113 of 113 (100%) tests successful`.
-  macOS tests: 70 plus your new tests, all pass. Report the number.
+  macOS tests: 70 (the base) plus your new tests, all pass. Report the number. (Result: 85.)
 - `ctest -R render` passes (the old renderer test).
 - With `CHIAKI_MAC_VIDEO_PIPELINE=native` and a test settings domain, the app starts. The log
   says that it falls back to `placebo`. No crash. Delete the test domain after.

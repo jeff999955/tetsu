@@ -17,6 +17,9 @@ extern MunitTest tests_bitstream[];
 #if CHIAKI_LIB_ENABLE_FFMPEG_DECODER
 extern MunitTest tests_ffmpegdecoder[];
 #endif
+#if defined(__APPLE__)
+extern MunitTest tests_vtdecoder[];
+#endif
 
 static MunitSuite suites[] = {
 	{
@@ -100,6 +103,15 @@ static MunitSuite suites[] = {
 	{
 		"/ffmpegdecoder",
 		tests_ffmpegdecoder,
+		NULL,
+		1,
+		MUNIT_SUITE_OPTION_NONE
+	},
+#endif
+#if defined(__APPLE__)
+	{
+		"/vtdecoder",
+		tests_vtdecoder,
 		NULL,
 		1,
 		MUNIT_SUITE_OPTION_NONE
