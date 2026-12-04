@@ -415,8 +415,10 @@ extension Session {
 	enum RetryPolicy {
 		/// SESSION_RETRY_SECONDS.
 		static let retrySeconds: TimeInterval = 20
-		/// Qt passes SESSION_RETRY_SECONDS / 3 (integer 6) to a millisecond timer: 6 ms.
-		static let retryDelay: TimeInterval = 0.006
+		/// The pause before the next try. Qt passed SESSION_RETRY_SECONDS / 3 (6) to a
+		/// millisecond timer, so it retried every 6 ms while the PS5 answered "Remote is
+		/// already in use" (357 tries in the owner's test). 1 s gives the PS5 time to free it.
+		static let retryDelay: TimeInterval = 1
 
 		/// Start again after an error quit that came before the first connect, within 20 s of
 		/// the first start.

@@ -204,7 +204,8 @@ enum SessionTests {
 		try expect(!Session.RetryPolicy.shouldRetry(connected: false, reason: error, elapsed: 20), "not after 20 s")
 		try expect(!Session.RetryPolicy.shouldRetry(connected: false, reason: CHIAKI_QUIT_REASON_STOPPED, elapsed: 1), "not on a stop")
 		try expect(!Session.RetryPolicy.shouldRetry(connected: false, reason: CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_SHUTDOWN, elapsed: 1))
-		try expectEqual(Session.RetryPolicy.retryDelay, 0.006)
+		try expectEqual(Session.RetryPolicy.retryDelay, 1)
+		try expectEqual(Session.RetryPolicy.retrySeconds, 20)
 	}
 
 	// MARK: Screen helpers
