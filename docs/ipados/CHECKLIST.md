@@ -23,7 +23,8 @@ passes. Write a problem in `feedback.md` (not committed).
 - [ ] 3.1 Every button, both sticks, analog triggers, D-pad, PS button.
 - [ ] 3.2 Touchpad: touch and click.
 - [ ] 3.3 Motion (a game with gyro aiming).
-- [ ] 3.4 Rumble and haptics: felt, roughly right.
+- [ ] 3.4 Rumble and haptics: felt, roughly right. **Blocked by iPadOS 27** (2026-12-05): no
+  app gets DualSense haptics. Fix attempt archived on branch `ipados/haptics` (F2).
 - [ ] 3.5 Adaptive triggers in a game that uses them.
 - [ ] 3.6 The stream menu opens with the controller combination.
 

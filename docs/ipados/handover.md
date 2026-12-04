@@ -12,6 +12,7 @@ coordinator merges back. One PR to `apple-fork` at the end.
 | Empty wave 2 test suites | Done (`7d002cd8`). |
 | **V, G, A, H** (wave 2) | Done, merged (2026-12-04): G `0e5b30b0`, V `92bb4966`, A `6520c93b`, H `7e07a874`. Every file set was in its Owns row. |
 | F1 (Game Mode keys) | Done, merged `447e6dae`. Simulator `116 of 116`, `100 of 100 iPadOS`. Owner checks Game Mode On. |
+| F2 (haptics) | **Archived, not merged** (owner, 2026-12-05). Branch `ipados/haptics` (`deee09ef`), worktree `../chiaki-ng-wsF2`. Every Core Haptics start on the DualSense fails with NSCocoaErrorDomain 4097 (then -4810). The owner found the cause in iPadOS 27: the official PS Remote Play app has no haptics either. The branch has retry, new engine after a failure, one Default engine at controller attach, and diagnostics. Logs: scratchpad `ipad-F2-console{,-2,-3}.log`. Take it up when an iPadOS update fixes haptics. |
 | Owner test | Running; the app streams well (2026-12-05). Xcode project `build-ipados/chiaki.xcodeproj` (team `QWCUV5PRFR`), scheme `ChiakiPad`. Checklist `CHECKLIST.md`. |
 | W (Mac switch, SDL2 out) | Not written. After the owner's iPad checklist. |
 
