@@ -3,8 +3,8 @@
  * (include/chiaki_metal_render.h) and it is not in the Swift module map. The C files in src/,
  * the Objective-C file src/metal_render.m and the test (tests/) use it.
  *
- * The C files hold the parts without Metal: the YUV matrices (color.c) and the geometry
- * (geometry.c). metal_render.m holds
+ * The C files hold the parts without Metal: the YUV matrices (color.c), the geometry
+ * (geometry.c) and the statistics (stats.c). metal_render.m holds
  * every Metal, MetalFX, MPS and Core Animation call (VD10).
  */
 
@@ -13,6 +13,7 @@
 
 #include "chiaki_metal_render.h"
 
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -128,6 +129,35 @@ typedef enum chiaki_mtl_scale_path_t
  * 0.1 %) take the direct path. */
 ChiakiMtlScalePath chiaki_mtl_scale_path(const ChiakiMtlRenderParams *p, double src_w, double src_h,
 	uint32_t dst_w, uint32_t dst_h);
+
+/* ------------------------------------------------------------------------------------------
+ * Statistics (stats.c)
+ * ------------------------------------------------------------------------------------------ */
+
+typedef struct chiaki_mtl_stats_t
+{
+	pthread_mutex_t mutex;
+	uint64_t window_start_us;
+	/* current one-second window */
+	uint32_t presents;
+	double present_latency_sum_ms;
+	double decode_to_present_sum_ms;
+	uint32_t decode_to_present_samples;
+	int32_t frames_lost;
+	int32_t frames_dropped;
+	/* last complete window */
+	ChiakiRenderStats last;
+} ChiakiMtlStats;
+
+/* Microseconds of CLOCK_UPTIME_RAW, the clock of CACurrentMediaTime() */
+uint64_t chiaki_mtl_now_us(void);
+void chiaki_mtl_stats_init(ChiakiMtlStats *s, uint64_t now_us);
+void chiaki_mtl_stats_fini(ChiakiMtlStats *s);
+void chiaki_mtl_stats_add_lost(ChiakiMtlStats *s, uint64_t now_us, int32_t frames_lost);
+void chiaki_mtl_stats_add_dropped(ChiakiMtlStats *s, uint64_t now_us, int32_t frames_dropped);
+/* One frame on screen. arrival_us is 0 for a redraw. */
+void chiaki_mtl_stats_add_present(ChiakiMtlStats *s, uint64_t submit_us, uint64_t presented_us, uint64_t arrival_us);
+void chiaki_mtl_stats_get(ChiakiMtlStats *s, uint64_t now_us, ChiakiRenderStats *out);
 
 /* ------------------------------------------------------------------------------------------
  * Test hooks (metal_render.m). Only tests/ calls them.

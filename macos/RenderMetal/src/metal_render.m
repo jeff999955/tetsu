@@ -47,11 +47,30 @@ void chiaki_mtl_set_resource_dir(const char *dir)
 	g_resource_dir_override = dir ? strdup(dir) : NULL;
 }
 
-static uint64_t now_us(void)
+/* The statistics in an object, so that the presented handlers of frames still in flight keep
+ * them alive after the renderer is gone. */
+@interface ChiakiMtlStatsBox : NSObject
 {
-	/* The clock of CACurrentMediaTime() and of MTLDrawable.presentedTime */
-	return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000;
+@public
+	ChiakiMtlStats stats;
 }
+@end
+
+@implementation ChiakiMtlStatsBox
+
+- (instancetype)init
+{
+	if((self = [super init]))
+		chiaki_mtl_stats_init(&stats, chiaki_mtl_now_us());
+	return self;
+}
+
+- (void)dealloc
+{
+	chiaki_mtl_stats_fini(&stats);
+}
+
+@end
 
 /* ------------------------------------------------------------------------------------------
  * CoreGraphics at run time
@@ -167,6 +186,7 @@ static void mapped_release(ChiakiMtlMapped *m)
 {
 @public
 	ChiakiLog *log;
+	ChiakiMtlStatsBox *stats;
 	id<MTLDevice> device;
 	id<MTLCommandQueue> queue;
 	id<MTLLibrary> library;
@@ -694,16 +714,24 @@ static void configure_layer(ChiakiMtlRendererObj *o)
 		has_meta ? ", HDR10 metadata" : "");
 }
 
-/* Applies a new frame: maps it into current. */
+/* Applies a new frame: maps it into current. A frame that cannot be mapped, and a current
+ * frame that was never drawn, count as dropped. */
 static void use_frame(ChiakiMtlRendererObj *o, ChiakiVideoFrame *frame, uint64_t arrival_us)
 {
 	ChiakiMtlMapped m;
 	if(!map_frame(o, frame, arrival_us, &m))
+	{
+		chiaki_mtl_stats_add_dropped(&o->stats->stats, chiaki_mtl_now_us(), 1);
 		return;
+	}
+	if(o->current.arrival_us)
+		chiaki_mtl_stats_add_dropped(&o->stats->stats, chiaki_mtl_now_us(), 1);
 	mapped_release(&o->current);
 	o->current = m;
 }
 
+/* Draws the current frame into the next drawable and presents it. The presented handler
+ * records the stats. Without a drawable the frame stays undrawn (dropped when replaced). */
 static void draw_to_layer(ChiakiMtlRendererObj *o)
 {
 	id<CAMetalDrawable> drawable = [o->layer nextDrawable];
@@ -712,7 +740,17 @@ static void draw_to_layer(ChiakiMtlRendererObj *o)
 	id<MTLCommandBuffer> cb = [o->queue commandBuffer];
 	if(!encode_frame(o, cb, drawable.texture))
 		return;
+	ChiakiMtlStatsBox *box = o->stats;
+	const uint64_t arrival_us = o->current.arrival_us;
 	o->current.arrival_us = 0;
+	const uint64_t submit_us = chiaki_mtl_now_us();
+	[drawable addPresentedHandler:^(id<MTLDrawable> d) {
+		const CFTimeInterval t = d.presentedTime;
+		if(t > 0.0)
+			chiaki_mtl_stats_add_present(&box->stats, submit_us, (uint64_t)(t * 1000000.0), arrival_us);
+		else if(arrival_us)
+			chiaki_mtl_stats_add_dropped(&box->stats, chiaki_mtl_now_us(), 1);
+	}];
 	[cb presentDrawable:drawable];
 	[cb commit];
 }
@@ -775,6 +813,7 @@ static ChiakiMtlRendererObj *obj_create(id<MTLDevice> device, const ChiakiMtlRen
 	pthread_mutex_init(&o->mutex, NULL);
 	pthread_cond_init(&o->cond, NULL);
 	o->log = log;
+	o->stats = [ChiakiMtlStatsBox new];
 	o->device = device;
 	o->queue = [device newCommandQueue];
 	o->library = load_library(device, log);
@@ -914,10 +953,14 @@ bool chiaki_mtl_renderer_present_frame(ChiakiMtlRenderer *r, ChiakiVideoFrame *f
 		return false;
 	}
 	ChiakiMtlRendererObj *o = obj_of(r);
-	const uint64_t arrival_us = now_us();
+	const uint64_t arrival_us = chiaki_mtl_now_us();
+	chiaki_mtl_stats_add_lost(&o->stats->stats, arrival_us, frame->frames_lost);
 	pthread_mutex_lock(&o->mutex);
 	if(o->frame_pending)
+	{
 		chiaki_video_frame_release(&o->pending);
+		chiaki_mtl_stats_add_dropped(&o->stats->stats, arrival_us, 1);
+	}
 	o->pending = *frame;
 	o->pending_arrival_us = arrival_us;
 	o->frame_pending = true;
@@ -929,9 +972,14 @@ bool chiaki_mtl_renderer_present_frame(ChiakiMtlRenderer *r, ChiakiVideoFrame *f
 
 void chiaki_mtl_renderer_get_stats(ChiakiMtlRenderer *r, ChiakiRenderStats *out)
 {
-	(void)r;
-	if(out)
+	if(!out)
+		return;
+	if(!r)
+	{
 		memset(out, 0, sizeof(*out));
+		return;
+	}
+	chiaki_mtl_stats_get(&obj_of(r)->stats->stats, chiaki_mtl_now_us(), out);
 }
 
 /* ------------------------------------------------------------------------------------------
@@ -958,7 +1006,11 @@ bool chiaki_mtl_renderer_render_offscreen(ChiakiMtlRenderer *r, ChiakiVideoFrame
 			chiaki_video_frame_release(&unused);
 		pthread_mutex_unlock(&o->mutex);
 		if(frame)
-			use_frame(o, frame, now_us());
+		{
+			const uint64_t arrival_us = chiaki_mtl_now_us();
+			chiaki_mtl_stats_add_lost(&o->stats->stats, arrival_us, frame->frames_lost);
+			use_frame(o, frame, arrival_us);
+		}
 		if(!o->current.buffer)
 			return false;
 		configure_layer(o);
@@ -972,6 +1024,15 @@ bool chiaki_mtl_renderer_render_offscreen(ChiakiMtlRenderer *r, ChiakiVideoFrame
 		id<MTLCommandBuffer> cb = [o->queue commandBuffer];
 		if(!target || !cb || !encode_frame(o, cb, target))
 			return false;
+		/* No drawable: "on screen" is the completion of the command buffer */
+		ChiakiMtlStatsBox *box = o->stats;
+		const uint64_t arrival_us = o->current.arrival_us;
+		o->current.arrival_us = 0;
+		const uint64_t submit_us = chiaki_mtl_now_us();
+		[cb addCompletedHandler:^(id<MTLCommandBuffer> done) {
+			(void)done;
+			chiaki_mtl_stats_add_present(&box->stats, submit_us, chiaki_mtl_now_us(), arrival_us);
+		}];
 		[cb commit];
 		[cb waitUntilCompleted];
 		CVMetalTextureCacheFlush(o->texture_cache, 0);

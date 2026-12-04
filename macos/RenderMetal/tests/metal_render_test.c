@@ -502,6 +502,64 @@ static void wait_ms(int ms)
 	nanosleep(&ts, NULL);
 }
 
+static void test_stats_window(void)
+{
+	ChiakiMtlStats s;
+	const uint64_t t0 = 1000000000ULL;
+	chiaki_mtl_stats_init(&s, t0);
+	for(int i = 0; i < 60; i++)
+	{
+		const uint64_t arrival = t0 + (uint64_t)i * 16000;
+		chiaki_mtl_stats_add_present(&s, arrival + 1000, arrival + 5000, arrival);
+	}
+	chiaki_mtl_stats_add_lost(&s, t0 + 10, 3);
+	chiaki_mtl_stats_add_dropped(&s, t0 + 20, 2);
+	ChiakiRenderStats out;
+	chiaki_mtl_stats_get(&s, t0 + 500000, &out);
+	CHECK(out.render_fps == 0.0 && out.frames_lost == 0); /* window not complete yet */
+	chiaki_mtl_stats_get(&s, t0 + 1000000, &out);
+	CHECK(fabs(out.render_fps - 60.0) < 1e-6);
+	CHECK(fabs(out.present_latency_ms - 4.0) < 1e-6);
+	CHECK(fabs(out.decode_to_present_ms - 5.0) < 1e-6);
+	CHECK(out.frames_lost == 3 && out.frames_dropped == 2);
+	/* a whole window without events */
+	chiaki_mtl_stats_get(&s, t0 + 3500000, &out);
+	CHECK(out.render_fps == 0.0 && out.frames_lost == 0 && out.frames_dropped == 0);
+	chiaki_mtl_stats_fini(&s);
+}
+
+/* Offscreen frames count as presented at the command buffer completion. */
+static void test_stats_offscreen(ChiakiLog *log)
+{
+	ChiakiMtlRenderParams params = default_params();
+	ChiakiMtlRenderer *r = chiaki_mtl_renderer_create_offscreen(&params, log);
+	CHECK(r != NULL);
+	if(!r)
+		return;
+	float *rgba = calloc((size_t)SRC_W * SRC_H * 4, sizeof(float));
+	bool drawn = true;
+	for(int i = 0; i < 5; i++)
+	{
+		ChiakiVideoFrame frame;
+		drawn = drawn && make_bars_frame(&kind_sdr, SRC_W, SRC_H, &frame);
+		frame.frames_lost = 2;
+		drawn = drawn && chiaki_mtl_renderer_render_offscreen(r, &frame, SRC_W, SRC_H, rgba);
+	}
+	CHECK(drawn);
+	free(rgba);
+	ChiakiRenderStats st;
+	chiaki_mtl_renderer_get_stats(r, &st);
+	CHECK(st.render_fps == 0.0); /* the first window is not complete */
+	wait_ms(1100);
+	chiaki_mtl_renderer_get_stats(r, &st);
+	printf("     offscreen stats: fps %.2f, present latency %.3f ms, decode to present %.3f ms, lost %d, dropped %d\n",
+		st.render_fps, st.present_latency_ms, st.decode_to_present_ms, st.frames_lost, st.frames_dropped);
+	CHECK(st.render_fps > 0.0 && st.render_fps <= 5.0);
+	CHECK(st.decode_to_present_ms > 0.0);
+	CHECK(st.frames_lost == 10 && st.frames_dropped == 0);
+	chiaki_mtl_renderer_destroy(r);
+}
+
 /* The layer path: create on a CAMetalLayer, resize, present, change params and mode,
  * destroy. The layer is not in a window, so this checks the threads and the layer
  * properties, not the picture. */
@@ -536,6 +594,7 @@ static void test_layer_path(ChiakiLog *log)
 			break;
 		}
 		frame.pts = i / 60.0;
+		frame.frames_lost = 1;
 		all_queued = chiaki_mtl_renderer_present_frame(r, &frame) && all_queued;
 		all_queued = all_queued && frame.pixel_buffer == NULL; /* ownership moved */
 		wait_ms(5);
@@ -566,6 +625,16 @@ static void test_layer_path(ChiakiLog *log)
 	CHECK(info.pixel_format == 80 /* MTLPixelFormatBGRA8Unorm */);
 	CHECK(!info.wants_edr && !info.has_edr_metadata);
 	CHECK(strcmp(info.colorspace, "(unnamed)") == 0);
+
+	/* 30 frames with frames_lost 1, given in the first second of the renderer. Frames that
+	 * the system did not present (the layer is in no window) count as dropped. */
+	wait_ms(1000);
+	ChiakiRenderStats st;
+	chiaki_mtl_renderer_get_stats(r, &st);
+	printf("     layer stats: fps %.2f, present latency %.3f ms, decode to present %.3f ms, lost %d, dropped %d\n",
+		st.render_fps, st.present_latency_ms, st.decode_to_present_ms, st.frames_lost, st.frames_dropped);
+	CHECK(st.frames_lost == 30);
+	CHECK(st.render_fps > 0.0 || st.frames_dropped > 0);
 
 	params.vsync_enabled = false;
 	chiaki_mtl_renderer_set_params(r, &params);
@@ -606,6 +675,8 @@ int main(int argc, char *argv[])
 	test_modes(&log);
 	test_scale_path_choice();
 	test_scalers(&log);
+	test_stats_window();
+	test_stats_offscreen(&log);
 	test_layer_path(&log);
 
 	chiaki_mtl_set_resource_dir(NULL);
