@@ -36,7 +36,7 @@ struct chiaki_vt_decoder_impl_t
 	VTDecompressionSessionRef session;
 	CMVideoFormatDescriptionRef format;
 	VtParamSet ps[VT_PS_SLOTS];
-	bool ps_changed;
+	bool ps_changed[VT_PS_SLOTS];
 	uint8_t *sample_buf; /* AVCC (4 byte length) copy of the slice NAL units */
 	size_t sample_buf_cap;
 	uint64_t frame_index;
@@ -131,7 +131,7 @@ static void handle_nal(const uint8_t *nal, size_t size, void *user)
 		{
 			memcpy(ps->data, nal, size);
 			ps->size = size;
-			impl->ps_changed = true;
+			impl->ps_changed[slot] = true;
 		}
 		return;
 	}
@@ -301,41 +301,55 @@ static void cf_dict_set_int(CFMutableDictionaryRef dict, CFStringRef key, int32_
 	CFRelease(n);
 }
 
-static bool create_session(ChiakiVtDecoder *d)
+/* The format description from the stored parameter sets, or NULL if a set is missing. */
+static CMVideoFormatDescriptionRef create_format(ChiakiVtDecoder *d)
 {
 	ChiakiVtDecoderImpl *impl = d->impl;
-	destroy_session(impl);
-
+	CMVideoFormatDescriptionRef format = NULL;
 	OSStatus st;
 	if(codec_is_hevc(d->codec))
 	{
 		if(!impl->ps[0].size || !impl->ps[1].size || !impl->ps[2].size)
-			return false;
+			return NULL;
 		const uint8_t *sets[3] = { impl->ps[0].data, impl->ps[1].data, impl->ps[2].data };
 		size_t sizes[3] = { impl->ps[0].size, impl->ps[1].size, impl->ps[2].size };
-		st = CMVideoFormatDescriptionCreateFromHEVCParameterSets(NULL, 3, sets, sizes, 4, NULL, &impl->format);
+		st = CMVideoFormatDescriptionCreateFromHEVCParameterSets(NULL, 3, sets, sizes, 4, NULL, &format);
 	}
 	else
 	{
 		if(!impl->ps[1].size || !impl->ps[2].size)
-			return false;
+			return NULL;
 		const uint8_t *sets[2] = { impl->ps[1].data, impl->ps[2].data };
 		size_t sizes[2] = { impl->ps[1].size, impl->ps[2].size };
-		st = CMVideoFormatDescriptionCreateFromH264ParameterSets(NULL, 2, sets, sizes, 4, &impl->format);
+		st = CMVideoFormatDescriptionCreateFromH264ParameterSets(NULL, 2, sets, sizes, 4, &format);
 	}
 	if(st != noErr)
 	{
 		CHIAKI_LOGE(d->log, "VideoToolbox: format description from parameter sets failed: %d", (int)st);
-		impl->format = NULL;
-		return false;
+		return NULL;
 	}
+	return format;
+}
 
-	CMVideoDimensions dim = CMVideoFormatDescriptionGetDimensions(impl->format);
+static bool format_is_full_range(CMVideoFormatDescriptionRef format)
+{
+	CFTypeRef v = CMFormatDescriptionGetExtension(format, kCMFormatDescriptionExtension_FullRangeVideo);
+	return v && CFGetTypeID(v) == CFBooleanGetTypeID() && CFBooleanGetValue(v);
+}
+
+/* Makes a new session for impl->format. */
+static bool create_session(ChiakiVtDecoder *d)
+{
+	ChiakiVtDecoderImpl *impl = d->impl;
+	bool ten_bit = d->codec == CHIAKI_CODEC_H265_HDR;
+	bool full_range = format_is_full_range(impl->format);
+	OSType pixel_format = ten_bit
+		? (full_range ? kCVPixelFormatType_420YpCbCr10BiPlanarFullRange : kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)
+		: (full_range ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
+
 	CFMutableDictionaryRef attrs = CFDictionaryCreateMutable(NULL, 0,
 		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-	cf_dict_set_int(attrs, kCVPixelBufferPixelFormatTypeKey, d->codec == CHIAKI_CODEC_H265_HDR
-		? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
-		: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
+	cf_dict_set_int(attrs, kCVPixelBufferPixelFormatTypeKey, (int32_t)pixel_format);
 	CFDictionarySetValue(attrs, kCVPixelBufferMetalCompatibilityKey, kCFBooleanTrue);
 	CFDictionaryRef iosurface = CFDictionaryCreate(NULL, NULL, NULL, 0,
 		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
@@ -343,7 +357,7 @@ static bool create_session(ChiakiVtDecoder *d)
 	CFRelease(iosurface);
 
 	VTDecompressionOutputCallbackRecord cb = { output_cb, d };
-	st = VTDecompressionSessionCreate(NULL, impl->format, NULL, attrs, &cb, &impl->session);
+	OSStatus st = VTDecompressionSessionCreate(NULL, impl->format, NULL, attrs, &cb, &impl->session);
 	CFRelease(attrs);
 	if(st != noErr)
 	{
@@ -351,8 +365,37 @@ static bool create_session(ChiakiVtDecoder *d)
 		impl->session = NULL;
 		return false;
 	}
-	CHIAKI_LOGI(d->log, "VideoToolbox session created: %dx%d", (int)dim.width, (int)dim.height);
+	CMVideoDimensions dim = CMVideoFormatDescriptionGetDimensions(impl->format);
+	CHIAKI_LOGI(d->log, "VideoToolbox session created: %dx%d, %s, %s range", (int)dim.width, (int)dim.height,
+		ten_bit ? "10 bit" : "8 bit", full_range ? "full" : "video");
 	return true;
+}
+
+/*
+ * Called when a parameter set changed or there is no session. Keeps the session if only the
+ * PPS changed and VideoToolbox accepts the new format description. Otherwise it waits for
+ * the frames in flight and makes a new session.
+ */
+static bool update_session(ChiakiVtDecoder *d)
+{
+	ChiakiVtDecoderImpl *impl = d->impl;
+	bool sps_changed = impl->ps_changed[0] || impl->ps_changed[1];
+	memset(impl->ps_changed, 0, sizeof(impl->ps_changed));
+
+	CMVideoFormatDescriptionRef format = create_format(d);
+	if(!format)
+		return false;
+	if(impl->session && !sps_changed
+		&& VTDecompressionSessionCanAcceptFormatDescription(impl->session, format))
+	{
+		CFRelease(impl->format);
+		impl->format = format;
+		CHIAKI_LOGI(d->log, "VideoToolbox session kept for the new PPS");
+		return true;
+	}
+	destroy_session(impl);
+	impl->format = format;
+	return create_session(d);
 }
 
 CHIAKI_EXPORT ChiakiErrorCode chiaki_vt_decoder_init(ChiakiVtDecoder *d, ChiakiLog *log, ChiakiCodec codec,
@@ -396,10 +439,9 @@ CHIAKI_EXPORT bool chiaki_vt_decoder_video_sample_cb(uint8_t *buf, size_t buf_si
 	if(ctx.overflow)
 		return false;
 
-	if(impl->ps_changed || !impl->session)
+	if(impl->ps_changed[0] || impl->ps_changed[1] || impl->ps_changed[2] || !impl->session)
 	{
-		impl->ps_changed = false;
-		if(!create_session(d))
+		if(!update_session(d))
 			return false;
 	}
 	if(!ctx.sample_size)

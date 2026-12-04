@@ -138,6 +138,7 @@ typedef struct encode_params_t
 	int frames;
 	int keyframe_interval;
 	bool hdr10;
+	CFStringRef h264_entropy; /* NULL: the encoder's default */
 } EncodeParams;
 
 /* SMPTE ST 2086 in the order of the H.265 SEI: G, B, R, white point, max, min (big endian).
@@ -226,6 +227,8 @@ static void encode(Stream *s, const EncodeParams *p)
 	n = CFNumberCreate(NULL, kCFNumberSInt32Type, &ki);
 	set_prop(cs, kVTCompressionPropertyKey_MaxKeyFrameInterval, n);
 	CFRelease(n);
+	if(p->h264_entropy)
+		set_prop(cs, kVTCompressionPropertyKey_H264EntropyMode, p->h264_entropy);
 	if(p->hdr10)
 	{
 		set_prop(cs, kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_2020);
@@ -423,6 +426,8 @@ typedef struct decode_result_t
 	double last_pts;
 	bool pts_monotonic;
 	int decode_failures; /* "decode failed" warnings of the decoder */
+	int sessions_created;
+	int sessions_kept;
 } DecodeResult;
 
 static void frame_cb(ChiakiVideoFrame *frame, void *user)
@@ -458,6 +463,10 @@ static void log_cb(ChiakiLogLevel level, const char *msg, void *user)
 		r->decode_failures++;
 		pthread_mutex_unlock(&r->mutex);
 	}
+	if(strstr(msg, "session created"))
+		r->sessions_created++;
+	if(strstr(msg, "session kept"))
+		r->sessions_kept++;
 	munit_logf(level == CHIAKI_LOG_ERROR ? MUNIT_LOG_WARNING : MUNIT_LOG_INFO, "[lib] %s", msg);
 }
 
@@ -477,9 +486,9 @@ static void decode_begin(DecodeSession *s, ChiakiCodec codec)
 	munit_assert_int(chiaki_vt_decoder_init(&s->decoder, &s->log, codec, 60, frame_cb, &s->result), ==, CHIAKI_ERR_SUCCESS);
 }
 
-static void decode_push(DecodeSession *s, uint8_t *buf, size_t size)
+static void decode_push(DecodeSession *s, uint8_t *buf, size_t size, int32_t frames_lost)
 {
-	if(!chiaki_vt_decoder_video_sample_cb(buf, size, 0, false, &s->decoder))
+	if(!chiaki_vt_decoder_video_sample_cb(buf, size, frames_lost, frames_lost > 0, &s->decoder))
 		s->false_returns++;
 }
 
@@ -493,7 +502,7 @@ static void decode_stream(DecodeSession *s, ChiakiCodec codec, Stream *st)
 {
 	decode_begin(s, codec);
 	for(size_t i = 0; i < st->count; i++)
-		decode_push(s, st->frames[i].data, st->frames[i].size);
+		decode_push(s, st->frames[i].data, st->frames[i].size, 0);
 	decode_end(s);
 }
 
@@ -519,6 +528,7 @@ static MunitResult basic_decode(const EncodeParams *p, ChiakiCodec codec, OSType
 		s.result.last_color.matrix_coefficients);
 	munit_assert_int(s.false_returns, ==, 0);
 	munit_assert_int(s.result.decode_failures, ==, 0);
+	munit_assert_int(s.result.sessions_created, ==, 1); /* the parameter sets repeat at each IDR */
 	munit_assert_int(s.result.frames, ==, (int)st.count);
 	munit_assert_size(s.result.first_width, ==, (size_t)p->width);
 	munit_assert_size(s.result.first_height, ==, (size_t)p->height);
@@ -628,7 +638,7 @@ static MunitResult loss_probe(ChiakiCodec codec, CMVideoCodecType vt_codec, CFSt
 	decode_begin(&s, codec);
 	for(size_t i = 0; i < st.count; i++)
 		if(i != 3)
-			decode_push(&s, st.frames[i].data, st.frames[i].size);
+			decode_push(&s, st.frames[i].data, st.frames[i].size, 0);
 	decode_end(&s);
 	munit_logf(MUNIT_LOG_INFO, "lost P-frame 3: %d frames out of 29 pushed, %d decode failures, %d false returns",
 		s.result.frames, s.result.decode_failures, s.false_returns);
@@ -637,7 +647,7 @@ static MunitResult loss_probe(ChiakiCodec codec, CMVideoCodecType vt_codec, CFSt
 	/* Variant 2: cut frame 13 (a P-frame) to half its size: the end of its slice is missing. */
 	decode_begin(&s, codec);
 	for(size_t i = 0; i < st.count; i++)
-		decode_push(&s, st.frames[i].data, i == 13 ? st.frames[i].size / 2 : st.frames[i].size);
+		decode_push(&s, st.frames[i].data, i == 13 ? st.frames[i].size / 2 : st.frames[i].size, 0);
 	decode_end(&s);
 	munit_logf(MUNIT_LOG_INFO, "cut P-frame 13 to half: %d frames out of 30 pushed, %d decode failures, %d false returns",
 		s.result.frames, s.result.decode_failures, s.false_returns);
@@ -646,7 +656,7 @@ static MunitResult loss_probe(ChiakiCodec codec, CMVideoCodecType vt_codec, CFSt
 	/* Variant 3: cut the IDR frame 10 to half its size. */
 	decode_begin(&s, codec);
 	for(size_t i = 0; i < st.count; i++)
-		decode_push(&s, st.frames[i].data, i == 10 ? st.frames[i].size / 2 : st.frames[i].size);
+		decode_push(&s, st.frames[i].data, i == 10 ? st.frames[i].size / 2 : st.frames[i].size, 0);
 	decode_end(&s);
 	munit_logf(MUNIT_LOG_INFO, "cut IDR frame 10 to half: %d frames out of 30 pushed, %d decode failures, %d false returns",
 		s.result.frames, s.result.decode_failures, s.false_returns);
@@ -660,7 +670,7 @@ static MunitResult loss_probe(ChiakiCodec codec, CMVideoCodecType vt_codec, CFSt
 		copy[i] = 0x55;
 	decode_begin(&s, codec);
 	for(size_t i = 0; i < st.count; i++)
-		decode_push(&s, i == 13 ? copy : st.frames[i].data, st.frames[i].size);
+		decode_push(&s, i == 13 ? copy : st.frames[i].data, st.frames[i].size, 0);
 	decode_end(&s);
 	free(copy);
 	munit_logf(MUNIT_LOG_INFO, "garbage in P-frame 13: %d frames out of 30 pushed, %d decode failures, %d false returns",
@@ -670,7 +680,7 @@ static MunitResult loss_probe(ChiakiCodec codec, CMVideoCodecType vt_codec, CFSt
 	/* Variant 5: start in the middle of a GOP (no parameter sets yet), as after a lost IDR. */
 	decode_begin(&s, codec);
 	for(size_t i = 5; i < st.count; i++)
-		decode_push(&s, st.frames[i].data, st.frames[i].size);
+		decode_push(&s, st.frames[i].data, st.frames[i].size, 0);
 	decode_end(&s);
 	munit_logf(MUNIT_LOG_INFO, "start at P-frame 5: %d frames out of 25 pushed, %d decode failures, %d false returns",
 		s.result.frames, s.result.decode_failures, s.false_returns);
@@ -692,7 +702,7 @@ static MunitResult body_loss_hevc(void)
 		kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange);
 }
 
-/* Spike measurement: a new resolution in mid-stream (new parameter sets before an IDR). */
+/* A new resolution in mid-stream (new parameter sets before an IDR): a new session. */
 static MunitResult body_resolution_change(void)
 {
 	EncodeParams p1 = { kCMVideoCodecType_HEVC, kVTProfileLevel_HEVC_Main_AutoLevel,
@@ -708,16 +718,81 @@ static MunitResult body_resolution_change(void)
 	DecodeSession s;
 	decode_begin(&s, CHIAKI_CODEC_H265);
 	for(size_t i = 0; i < a->count; i++)
-		decode_push(&s, a->frames[i].data, a->frames[i].size);
+		decode_push(&s, a->frames[i].data, a->frames[i].size, 0);
 	for(size_t i = 0; i < b->count; i++)
-		decode_push(&s, b->frames[i].data, b->frames[i].size);
+		decode_push(&s, b->frames[i].data, b->frames[i].size, 0);
 	decode_end(&s);
 	munit_logf(MUNIT_LOG_INFO, "resolution change: %d frames, first %zux%zu, last %zux%zu",
 		s.result.frames, s.result.first_width, s.result.first_height, s.result.last_width, s.result.last_height);
 	munit_assert_int(s.result.frames, ==, 20);
+	munit_assert_int(s.result.sessions_created, ==, 2);
 	munit_assert_size(s.result.first_width, ==, 1280);
 	munit_assert_size(s.result.last_width, ==, 1920);
 	munit_assert_size(s.result.last_height, ==, 1080);
+	stream_free(a);
+	stream_free(b);
+	free(a);
+	free(b);
+	return MUNIT_OK;
+}
+
+/* Returns the NAL unit of the given type (H.264) in an Annex B frame, and its size. */
+static const uint8_t *find_h264_nal(const EncodedFrame *f, int type, size_t *size)
+{
+	for(size_t i = 0; i + 4 < f->size; i++)
+	{
+		if(f->data[i] == 0 && f->data[i + 1] == 0 && f->data[i + 2] == 1 && (f->data[i + 3] & 0x1f) == type)
+		{
+			size_t end = i + 3;
+			while(end + 3 <= f->size && !(f->data[end] == 0 && f->data[end + 1] == 0 && (f->data[end + 2] == 1 || f->data[end + 2] == 0)))
+				end++;
+			if(end + 3 > f->size)
+				end = f->size;
+			*size = end - (i + 3);
+			return f->data + i + 3;
+		}
+	}
+	*size = 0;
+	return NULL;
+}
+
+/* A new PPS with the same SPS in mid-stream (CAVLC, then CABAC): the session stays. */
+static MunitResult body_pps_change(void)
+{
+	EncodeParams p1 = { kCMVideoCodecType_H264, kVTProfileLevel_H264_Main_AutoLevel,
+		kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, 1280, 720, 10, 10, false, kVTH264EntropyMode_CAVLC };
+	EncodeParams p2 = p1;
+	p2.h264_entropy = kVTH264EntropyMode_CABAC;
+	Stream *a = malloc(sizeof(Stream)), *b = malloc(sizeof(Stream));
+	munit_assert_not_null(a);
+	munit_assert_not_null(b);
+	encode(a, &p1);
+	encode(b, &p2);
+
+	size_t sps_a, sps_b, pps_a, pps_b;
+	const uint8_t *sa = find_h264_nal(&a->frames[0], 7, &sps_a), *sb = find_h264_nal(&b->frames[0], 7, &sps_b);
+	const uint8_t *pa = find_h264_nal(&a->frames[0], 8, &pps_a), *pb = find_h264_nal(&b->frames[0], 8, &pps_b);
+	munit_assert_not_null(sa);
+	munit_assert_not_null(sb);
+	munit_assert_not_null(pa);
+	munit_assert_not_null(pb);
+	munit_assert_size(sps_a, ==, sps_b);
+	munit_assert_memory_equal(sps_a, sa, sb);
+	munit_assert_false(pps_a == pps_b && memcmp(pa, pb, pps_a) == 0);
+
+	DecodeSession s;
+	decode_begin(&s, CHIAKI_CODEC_H264);
+	for(size_t i = 0; i < a->count; i++)
+		decode_push(&s, a->frames[i].data, a->frames[i].size, 0);
+	for(size_t i = 0; i < b->count; i++)
+		decode_push(&s, b->frames[i].data, b->frames[i].size, 0);
+	decode_end(&s);
+	munit_logf(MUNIT_LOG_INFO, "PPS change: %d frames, %d sessions created, %d kept, %d failures",
+		s.result.frames, s.result.sessions_created, s.result.sessions_kept, s.result.decode_failures);
+	munit_assert_int(s.result.frames, ==, 20);
+	munit_assert_int(s.result.decode_failures, ==, 0);
+	munit_assert_int(s.result.sessions_created, ==, 1);
+	munit_assert_int(s.result.sessions_kept, ==, 1);
 	stream_free(a);
 	stream_free(b);
 	free(a);
@@ -739,7 +814,8 @@ VT_TEST(decode_hevc_main10, body_hevc_main10)
 VT_TEST(probe_hdr10, body_hdr10_probe)
 VT_TEST(probe_loss_h264, body_loss_h264)
 VT_TEST(probe_loss_hevc10, body_loss_hevc)
-VT_TEST(probe_resolution_change, body_resolution_change)
+VT_TEST(resolution_change, body_resolution_change)
+VT_TEST(pps_change, body_pps_change)
 
 MunitTest tests_vtdecoder[] = {
 	{ "/decode_h264", test_decode_h264, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
@@ -748,6 +824,7 @@ MunitTest tests_vtdecoder[] = {
 	{ "/probe_hdr10", test_probe_hdr10, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/probe_loss_h264", test_probe_loss_h264, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/probe_loss_hevc10", test_probe_loss_hevc10, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
-	{ "/probe_resolution_change", test_probe_resolution_change, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/resolution_change", test_resolution_change, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/pps_change", test_pps_change, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ NULL, NULL, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL }
 };
