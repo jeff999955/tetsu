@@ -46,7 +46,7 @@
 #define TAKION_INBOUND_STREAMS 0x64
 
 #define TAKION_REORDER_QUEUE_SIZE_EXP 4 // => 16 entries
-#define TAKION_AV_VIDEO_REORDER_QUEUE_SIZE_EXP 6 // => 64 entries
+#define TAKION_AV_VIDEO_REORDER_QUEUE_SIZE_EXP 9 // => 512 entries, about 55 ms at 100 Mbps
 #define TAKION_AV_REORDER_TIMEOUT_US 16000 // ~1 frame at 60fps
 
 #define TAKION_POSTPONE_PACKETS_SIZE 32
@@ -1003,6 +1003,52 @@ static void takion_av_drop(uint64_t seq_num, void *elem_user, void *cb_user)
 	free(entry);
 }
 
+static void takion_av_dispatch_entry(ChiakiTakion *takion, TakionAVPacketEntry *entry)
+{
+	if(takion->cb)
+	{
+		ChiakiTakionEvent event = { 0 };
+		event.type = CHIAKI_TAKION_EVENT_TYPE_AV;
+		event.av = &entry->packet;
+		takion->cb(&event, takion->cb_user);
+	}
+	free(entry->buf);
+	free(entry);
+}
+
+/**
+ * Make space in the AV queue for seq_num before it is pushed.
+ *
+ * Without this, chiaki_reorder_queue_push() with CHIAKI_REORDER_QUEUE_DROP_STRATEGY_BEGIN
+ * drops from the head when seq_num is beyond the queue window. Here the head is
+ * released in order instead: a received head packet is dispatched, a missing head
+ * slot is skipped (counted as an overflow skip). No received packet is dropped.
+ */
+static void takion_av_queue_make_room(ChiakiTakion *takion, ChiakiReorderQueue *queue, uint64_t seq_num)
+{
+	uint64_t size = chiaki_reorder_queue_size(queue);
+	while(chiaki_reorder_queue_count(queue) > 0)
+	{
+		uint64_t window_end = queue->seq_num_add(queue->begin, size);
+		if(!(seq_num == window_end || queue->seq_num_gt(seq_num, window_end)))
+			break; // seq_num fits, is a duplicate or is too old: push handles it
+
+		uint64_t head_seq_num;
+		TakionAVPacketEntry *entry;
+		if(chiaki_reorder_queue_pull(queue, &head_seq_num, (void **)&entry))
+		{
+			takion_av_dispatch_entry(takion, entry);
+			continue;
+		}
+
+		// The head slot is still missing, but the queue is full: give it up now
+		CHIAKI_LOGD(takion->log, "Takion AV reorder queue full: skipping missing packet %#llx",
+			(unsigned long long)queue->begin);
+		queue->begin = queue->seq_num_add(queue->begin, 1);
+		queue->count--;
+	}
+}
+
 /**
  * Pull and dispatch all in-order entries from the given AV queue.
  * If the head packet is missing, wait up to TAKION_AV_REORDER_TIMEOUT_US before
@@ -1023,15 +1069,7 @@ static void takion_av_queue_flush_with_timeout(ChiakiTakion *takion, ChiakiReord
 		while(chiaki_reorder_queue_pull(queue, &seq_num, (void **)&entry))
 		{
 			made_progress = true;
-			if(takion->cb)
-			{
-				ChiakiTakionEvent event = { 0 };
-				event.type = CHIAKI_TAKION_EVENT_TYPE_AV;
-				event.av = &entry->packet;
-				takion->cb(&event, takion->cb_user);
-			}
-			free(entry->buf);
-			free(entry);
+			takion_av_dispatch_entry(takion, entry);
 		}
 
 		if(made_progress)
@@ -1784,6 +1822,7 @@ static void takion_handle_packet_av(ChiakiTakion *takion, uint8_t base_type, uin
 	entry->buf_size = buf_size;
 	entry->packet = packet;
 
+	takion_av_queue_make_room(takion, queue, packet.packet_index);
 	chiaki_reorder_queue_push(queue, packet.packet_index, entry);
 	takion_av_queue_flush_with_timeout(takion, queue, head_wait, head_wait_seq_num);
 }
