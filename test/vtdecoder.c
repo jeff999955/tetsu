@@ -428,6 +428,12 @@ typedef struct decode_result_t
 	int decode_failures; /* "decode failed" warnings of the decoder */
 	int sessions_created;
 	int sessions_kept;
+	int hdr_frames; /* frames with has_hdr_metadata */
+	/* Per delivered frame, for the first 64 frames. */
+	double pts[64];
+	double duration[64];
+	int32_t frames_lost[64];
+	bool recovered[64];
 } DecodeResult;
 
 static void frame_cb(ChiakiVideoFrame *frame, void *user)
@@ -449,6 +455,15 @@ static void frame_cb(ChiakiVideoFrame *frame, void *user)
 	r->last_height = h;
 	r->last_pts = frame->pts;
 	r->last_color = frame->color;
+	if(frame->color.has_hdr_metadata)
+		r->hdr_frames++;
+	if(r->frames < 64)
+	{
+		r->pts[r->frames] = frame->pts;
+		r->duration[r->frames] = frame->duration;
+		r->frames_lost[r->frames] = frame->frames_lost;
+		r->recovered[r->frames] = frame->recovered;
+	}
 	r->frames++;
 	pthread_mutex_unlock(&r->mutex);
 	chiaki_video_frame_release(frame);
@@ -486,9 +501,15 @@ static void decode_begin(DecodeSession *s, ChiakiCodec codec)
 	munit_assert_int(chiaki_vt_decoder_init(&s->decoder, &s->log, codec, 60, frame_cb, &s->result), ==, CHIAKI_ERR_SUCCESS);
 }
 
+static void decode_push_ex(DecodeSession *s, uint8_t *buf, size_t size, int32_t frames_lost, bool recovered)
+{
+	if(!chiaki_vt_decoder_video_sample_cb(buf, size, frames_lost, recovered, &s->decoder))
+		s->false_returns++;
+}
+
 static void decode_push(DecodeSession *s, uint8_t *buf, size_t size, int32_t frames_lost)
 {
-	if(!chiaki_vt_decoder_video_sample_cb(buf, size, frames_lost, frames_lost > 0, &s->decoder))
+	if(!chiaki_vt_decoder_video_sample_cb(buf, size, frames_lost, false, &s->decoder))
 		s->false_returns++;
 }
 
@@ -534,6 +555,11 @@ static MunitResult basic_decode(const EncodeParams *p, ChiakiCodec codec, OSType
 	munit_assert_size(s.result.first_height, ==, (size_t)p->height);
 	munit_assert_uint32(s.result.pixel_format, ==, expected_format);
 	munit_assert_true(s.result.pts_monotonic);
+	/* Samples arrive faster than 60 fps here, so the clock stays at 1/60 s per frame. */
+	munit_assert_double_equal(s.result.pts[0], 0.0, 6);
+	munit_assert_double_equal(s.result.duration[0], 1.0 / 60.0, 5);
+	munit_assert_double_equal(s.result.pts[29], 29.0 * 16667 / 1000000.0, 6);
+	munit_assert_false(s.result.last_color.has_hdr_metadata);
 	stream_free(&st);
 	return MUNIT_OK;
 }
@@ -574,8 +600,13 @@ static void log_color(const char *what, const DecodeSession *s)
 		c->hdr_metadata.max_cll, c->hdr_metadata.max_fall);
 }
 
-/* Spike measurement: does the HDR10 SEI reach the stream, and does VideoToolbox pass it on? */
-static MunitResult body_hdr10_probe(void)
+/*
+ * HDR10: the VT encoder ignores the MasteringDisplayColorVolume and ContentLightLevelInfo
+ * properties (it writes only SEI type 5), so the test puts a prefix SEI (137 + 144) before
+ * each IDR slice, as a PS5 sends it. VideoToolbox decodes it but does not attach the values;
+ * the decoder parses the SEI and keeps the values for the P-frames.
+ */
+static MunitResult body_hdr10_metadata(void)
 {
 	EncodeParams p = { kCMVideoCodecType_HEVC, kVTProfileLevel_HEVC_Main10_AutoLevel,
 		kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, 1280, 720, 10, 5, true };
@@ -609,6 +640,22 @@ static MunitResult body_hdr10_probe(void)
 	log_color("decode, injected HDR10 SEI", &s);
 	munit_assert_int(s.result.decode_failures, ==, 0);
 	munit_assert_int(s.result.frames, ==, (int)st->count);
+	munit_assert_int(s.result.hdr_frames, ==, (int)st->count);
+	const ChiakiVideoColor *c = &s.result.last_color;
+	munit_assert_true(c->has_hdr_metadata);
+	munit_assert_false(c->full_range);
+	munit_assert_uint16(c->hdr_metadata.display_primaries_x[0], ==, 34000); /* R */
+	munit_assert_uint16(c->hdr_metadata.display_primaries_y[0], ==, 16000);
+	munit_assert_uint16(c->hdr_metadata.display_primaries_x[1], ==, 13250); /* G */
+	munit_assert_uint16(c->hdr_metadata.display_primaries_y[1], ==, 34500);
+	munit_assert_uint16(c->hdr_metadata.display_primaries_x[2], ==, 7500); /* B */
+	munit_assert_uint16(c->hdr_metadata.display_primaries_y[2], ==, 3000);
+	munit_assert_uint16(c->hdr_metadata.white_point_x, ==, 15635);
+	munit_assert_uint16(c->hdr_metadata.white_point_y, ==, 16450);
+	munit_assert_uint32(c->hdr_metadata.max_display_mastering_luminance, ==, 10000000);
+	munit_assert_uint32(c->hdr_metadata.min_display_mastering_luminance, ==, 50);
+	munit_assert_uint16(c->hdr_metadata.max_cll, ==, 1000);
+	munit_assert_uint16(c->hdr_metadata.max_fall, ==, 400);
 	munit_assert_uint8(s.result.last_color.color_primaries, ==, 9);
 	munit_assert_uint8(s.result.last_color.transfer_characteristics, ==, 16);
 	munit_assert_uint8(s.result.last_color.matrix_coefficients, ==, 9);
@@ -800,6 +847,32 @@ static MunitResult body_pps_change(void)
 	return MUNIT_OK;
 }
 
+/* frames_lost and recovered reach the frame; lost frames move the pts forward (D-2: the frame
+ * is decoded, lib/ has repaired its references). */
+static MunitResult body_frames_lost(void)
+{
+	EncodeParams p = { kCMVideoCodecType_H264, kVTProfileLevel_H264_Main_AutoLevel,
+		kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, 1280, 720, 10, 10, false };
+	Stream st;
+	encode(&st, &p);
+	DecodeSession s;
+	decode_begin(&s, CHIAKI_CODEC_H264);
+	for(size_t i = 0; i < st.count; i++)
+		decode_push_ex(&s, st.frames[i].data, st.frames[i].size, i == 5 ? 2 : 0, i == 5);
+	decode_end(&s);
+	munit_assert_int(s.false_returns, ==, 0);
+	munit_assert_int(s.result.frames, ==, 10);
+	for(int i = 0; i < 10; i++)
+	{
+		munit_assert_int(s.result.frames_lost[i], ==, i == 5 ? 2 : 0);
+		munit_assert(s.result.recovered[i] == (i == 5));
+		double expected = (double)(i < 5 ? i : i + 2) * 16667 / 1000000.0;
+		munit_assert_double_equal(s.result.pts[i], expected, 6);
+	}
+	stream_free(&st);
+	return MUNIT_OK;
+}
+
 #define VT_TEST(name, body) \
 	static MunitResult test_##name(const MunitParameter params[], void *user) \
 	{ \
@@ -811,20 +884,22 @@ static MunitResult body_pps_change(void)
 VT_TEST(decode_h264, body_h264)
 VT_TEST(decode_hevc8, body_hevc)
 VT_TEST(decode_hevc_main10, body_hevc_main10)
-VT_TEST(probe_hdr10, body_hdr10_probe)
+VT_TEST(hdr10_metadata, body_hdr10_metadata)
 VT_TEST(probe_loss_h264, body_loss_h264)
 VT_TEST(probe_loss_hevc10, body_loss_hevc)
 VT_TEST(resolution_change, body_resolution_change)
 VT_TEST(pps_change, body_pps_change)
+VT_TEST(frames_lost, body_frames_lost)
 
 MunitTest tests_vtdecoder[] = {
 	{ "/decode_h264", test_decode_h264, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/decode_hevc8", test_decode_hevc8, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/decode_hevc_main10", test_decode_hevc_main10, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
-	{ "/probe_hdr10", test_probe_hdr10, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/hdr10_metadata", test_hdr10_metadata, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/probe_loss_h264", test_probe_loss_h264, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/probe_loss_hevc10", test_probe_loss_hevc10, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/resolution_change", test_resolution_change, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/pps_change", test_pps_change, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/frames_lost", test_frames_lost, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ NULL, NULL, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL }
 };

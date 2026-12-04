@@ -3,13 +3,19 @@
 /*
  * VideoToolbox decoder (contract C2 of docs/native-video/README.md).
  *
- * SPIKE (task D, step 1). This is a minimal path that proves the chain
- * Annex B -> CMVideoFormatDescription -> VTDecompressionSession -> CVPixelBuffer.
- * Steps 2-4 of docs/native-video/D-vt-decoder.md replace the rough parts:
- * - the parameter sets are compared byte for byte and the session is rebuilt on any change;
- * - pts is a plain frame counter / max_fps (not yet the chiaki_ffmpeg_decoder clock);
- * - the colour comes only from the CVPixelBuffer attachments;
- * - there is no packet-loss handling yet (no "drop until IDR").
+ * The chain: Annex B sample -> NAL units -> parameter sets (CMVideoFormatDescription) and an
+ * AVCC sample -> asynchronous VTDecompressionSession -> CVPixelBuffer (NV12 or P010) ->
+ * ChiakiVideoFrame to the frame callback, on a VideoToolbox thread.
+ *
+ * - Parameter sets: a VPS or SPS change makes a new session. A PPS-only change keeps the
+ *   session if VideoToolbox accepts the new format description.
+ * - pts and duration: the synthetic clock of chiaki_ffmpeg_decoder (sample arrival time and
+ *   max_fps), in microseconds.
+ * - Colour: CICP from the pixel buffer attachments (from the VUI), else from the format
+ *   description. HDR10 static metadata from the SEI messages 137 and 144, which VideoToolbox
+ *   does not pass on. The last values stay for the later frames.
+ * - The per-sample values (frames_lost, recovered, HDR metadata) go to the output callback
+ *   through a ring indexed by sourceFrameRefCon.
  */
 
 #include <chiaki/vtdecoder.h>
@@ -18,18 +24,32 @@
 #include <CoreMedia/CoreMedia.h>
 #include <VideoToolbox/VideoToolbox.h>
 
+#include <chiaki/time.h>
+
+#include <math.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define VT_PS_MAX 1024
 #define VT_PS_SLOTS 3 /* VPS (HEVC only), SPS, PPS */
+/* Samples in flight. VideoToolbox in real time holds one or two. */
+#define VT_RING_SIZE 64
 
 typedef struct vt_param_set_t
 {
 	uint8_t data[VT_PS_MAX];
 	size_t size;
 } VtParamSet;
+
+/* What the output callback needs to know about one sample. */
+typedef struct vt_sample_info_t
+{
+	int32_t frames_lost;
+	bool recovered;
+	bool idr;
+	ChiakiVideoColor color; /* CICP and range from the format description, HDR10 from the SEI */
+} VtSampleInfo;
 
 struct chiaki_vt_decoder_impl_t
 {
@@ -39,7 +59,19 @@ struct chiaki_vt_decoder_impl_t
 	bool ps_changed[VT_PS_SLOTS];
 	uint8_t *sample_buf; /* AVCC (4 byte length) copy of the slice NAL units */
 	size_t sample_buf_cap;
-	uint64_t frame_index;
+	ChiakiVideoColor format_color; /* CICP and range of the current format description */
+	bool has_hdr;                  /* hdr holds the last HDR10 SEI values */
+	ChiakiVideoHdrMetadata hdr;
+
+	/* Synthetic clock, as in chiaki_ffmpeg_decoder (microseconds). */
+	int64_t clock_pts_us;
+	double clock_frame_duration_us;
+	double clock_candidate_duration_us;
+	int clock_candidate_count;
+	uint64_t clock_last_sample_time_us;
+
+	uint64_t sample_index; /* sourceFrameRefCon of the next sample */
+	VtSampleInfo ring[VT_RING_SIZE];
 	atomic_int decode_errors;
 };
 
@@ -112,7 +144,95 @@ typedef struct nal_ctx_t
 	ChiakiVtDecoder *d;
 	size_t sample_size;
 	bool overflow;
+	bool idr;
 } NalCtx;
+
+/* IDR or other random access point: H.264 type 5, HEVC types 16 to 21 (BLA, IDR, CRA). */
+static bool nal_is_idr(ChiakiCodec codec, const uint8_t *nal)
+{
+	if(codec_is_hevc(codec))
+	{
+		int t = (nal[0] >> 1) & 0x3f;
+		return t >= 16 && t <= 21;
+	}
+	return (nal[0] & 0x1f) == 5;
+}
+
+static bool nal_is_sei(ChiakiCodec codec, const uint8_t *nal)
+{
+	if(codec_is_hevc(codec))
+		return ((nal[0] >> 1) & 0x3f) == 39; /* prefix SEI */
+	return (nal[0] & 0x1f) == 6;
+}
+
+static uint32_t be32(const uint8_t *p) { return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3]; }
+static uint16_t be16(const uint8_t *p) { return (uint16_t)(((uint16_t)p[0] << 8) | p[1]); }
+
+/* SMPTE ST 2086 payload (H.265 D.2.28, H.264 D.1.29): primaries in the order G, B, R. */
+static void parse_mastering_display(ChiakiVideoHdrMetadata *m, const uint8_t *p)
+{
+	static const int sei_index_of_rgb[3] = { 2, 0, 1 };
+	for(int i = 0; i < 3; i++)
+	{
+		m->display_primaries_x[i] = be16(p + sei_index_of_rgb[i] * 4);
+		m->display_primaries_y[i] = be16(p + sei_index_of_rgb[i] * 4 + 2);
+	}
+	m->white_point_x = be16(p + 12);
+	m->white_point_y = be16(p + 14);
+	m->max_display_mastering_luminance = be32(p + 16);
+	m->min_display_mastering_luminance = be32(p + 20);
+}
+
+/*
+ * Reads the SEI messages of one SEI NAL unit. Keeps the values of 137 (mastering display
+ * colour volume) and 144 (content light level). The other messages are skipped.
+ */
+static void parse_sei(ChiakiVtDecoderImpl *impl, const uint8_t *nal, size_t size, size_t header_size)
+{
+	/* RBSP: the payload without emulation prevention bytes. SEI NAL units are small. */
+	uint8_t rbsp[1024];
+	size_t n = 0, zeros = 0;
+	for(size_t i = header_size; i < size && n < sizeof(rbsp); i++)
+	{
+		if(zeros >= 2 && nal[i] == 3)
+		{
+			zeros = 0;
+			continue;
+		}
+		zeros = nal[i] == 0 ? zeros + 1 : 0;
+		rbsp[n++] = nal[i];
+	}
+
+	size_t p = 0;
+	while(p + 2 <= n && rbsp[p] != 0x80) /* 0x80: rbsp_trailing_bits */
+	{
+		unsigned type = 0, len = 0;
+		while(p < n && rbsp[p] == 0xff)
+			type += rbsp[p++];
+		if(p >= n)
+			return;
+		type += rbsp[p++];
+		while(p < n && rbsp[p] == 0xff)
+			len += rbsp[p++];
+		if(p >= n)
+			return;
+		len += rbsp[p++];
+		if(p + len > n)
+			return;
+		if(type == 137 && len >= 24)
+		{
+			parse_mastering_display(&impl->hdr, rbsp + p);
+			impl->has_hdr = true;
+		}
+		else if(type == 144 && len >= 4)
+		{
+			impl->hdr.max_cll = be16(rbsp + p);
+			impl->hdr.max_fall = be16(rbsp + p + 2);
+			impl->has_hdr = true;
+		}
+		p += len;
+	}
+}
 
 static void handle_nal(const uint8_t *nal, size_t size, void *user)
 {
@@ -137,6 +257,10 @@ static void handle_nal(const uint8_t *nal, size_t size, void *user)
 	}
 	if(nal_is_dropped(ctx->d->codec, nal))
 		return;
+	if(nal_is_sei(ctx->d->codec, nal))
+		parse_sei(impl, nal, size, codec_is_hevc(ctx->d->codec) ? 2 : 1);
+	if(nal_is_idr(ctx->d->codec, nal))
+		ctx->idr = true;
 	size_t need = ctx->sample_size + 4 + size;
 	if(need > impl->sample_buf_cap)
 	{
@@ -205,42 +329,37 @@ static uint8_t cicp_matrix(CFTypeRef v)
 	return 2;
 }
 
-static uint32_t be32(const uint8_t *p) { return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3]; }
-static uint16_t be16(const uint8_t *p) { return (uint16_t)(((uint16_t)p[0] << 8) | p[1]); }
-
-static void fill_color(ChiakiVideoColor *c, CVPixelBufferRef pb)
+/*
+ * The colour of a decoded frame. CICP: the pixel buffer attachments (VideoToolbox sets them
+ * from the VUI), else the values of the format description in info. Range: the pixel format.
+ * HDR10: the attachments if VideoToolbox ever sets them, else the SEI values in info.
+ */
+static void fill_color(ChiakiVideoColor *c, CVPixelBufferRef pb, const VtSampleInfo *info)
 {
-	memset(c, 0, sizeof(*c));
+	*c = info->color;
 	CFTypeRef v;
+	uint8_t x;
 	v = CVBufferCopyAttachment(pb, kCVImageBufferColorPrimariesKey, NULL);
-	c->color_primaries = cicp_primaries(v);
+	if((x = cicp_primaries(v)) != 2)
+		c->color_primaries = x;
 	if(v) CFRelease(v);
 	v = CVBufferCopyAttachment(pb, kCVImageBufferTransferFunctionKey, NULL);
-	c->transfer_characteristics = cicp_transfer(v);
+	if((x = cicp_transfer(v)) != 2)
+		c->transfer_characteristics = x;
 	if(v) CFRelease(v);
 	v = CVBufferCopyAttachment(pb, kCVImageBufferYCbCrMatrixKey, NULL);
-	c->matrix_coefficients = cicp_matrix(v);
+	if((x = cicp_matrix(v)) != 2)
+		c->matrix_coefficients = x;
 	if(v) CFRelease(v);
 
 	OSType fmt = CVPixelBufferGetPixelFormatType(pb);
 	c->full_range = fmt == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
 		|| fmt == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange;
 
-	/* Mastering display: 24 bytes, big endian, in the order of the H.265 SEI (G, B, R). */
 	v = CVBufferCopyAttachment(pb, kCVImageBufferMasteringDisplayColorVolumeKey, NULL);
 	if(v && CFGetTypeID(v) == CFDataGetTypeID() && CFDataGetLength(v) == 24)
 	{
-		const uint8_t *p = CFDataGetBytePtr(v);
-		static const int sei_index_of_rgb[3] = { 2, 0, 1 }; /* R is SEI index 2, G 0, B 1 */
-		for(int i = 0; i < 3; i++)
-		{
-			c->hdr_metadata.display_primaries_x[i] = be16(p + sei_index_of_rgb[i] * 4);
-			c->hdr_metadata.display_primaries_y[i] = be16(p + sei_index_of_rgb[i] * 4 + 2);
-		}
-		c->hdr_metadata.white_point_x = be16(p + 12);
-		c->hdr_metadata.white_point_y = be16(p + 14);
-		c->hdr_metadata.max_display_mastering_luminance = be32(p + 16);
-		c->hdr_metadata.min_display_mastering_luminance = be32(p + 20);
+		parse_mastering_display(&c->hdr_metadata, CFDataGetBytePtr(v));
 		c->has_hdr_metadata = true;
 	}
 	if(v) CFRelease(v);
@@ -255,15 +374,28 @@ static void fill_color(ChiakiVideoColor *c, CVPixelBufferRef pb)
 	if(v) CFRelease(v);
 }
 
+/* CICP and range of a format description (the same strings as the CoreVideo attachments). */
+static void format_color(ChiakiVideoColor *c, CMVideoFormatDescriptionRef format)
+{
+	memset(c, 0, sizeof(*c));
+	c->color_primaries = cicp_primaries(CMFormatDescriptionGetExtension(format, kCMFormatDescriptionExtension_ColorPrimaries));
+	c->transfer_characteristics = cicp_transfer(CMFormatDescriptionGetExtension(format, kCMFormatDescriptionExtension_TransferFunction));
+	c->matrix_coefficients = cicp_matrix(CMFormatDescriptionGetExtension(format, kCMFormatDescriptionExtension_YCbCrMatrix));
+	CFTypeRef v = CMFormatDescriptionGetExtension(format, kCMFormatDescriptionExtension_FullRangeVideo);
+	c->full_range = v && CFGetTypeID(v) == CFBooleanGetTypeID() && CFBooleanGetValue(v);
+}
+
 static void output_cb(void *refcon, void *frame_refcon, OSStatus status, VTDecodeInfoFlags flags,
 	CVImageBufferRef image, CMTime pts, CMTime duration)
 {
 	ChiakiVtDecoder *d = refcon;
+	uint64_t index = (uint64_t)(uintptr_t)frame_refcon;
+	const VtSampleInfo *info = &d->impl->ring[index % VT_RING_SIZE];
 	if(status != noErr || !image)
 	{
 		atomic_fetch_add(&d->impl->decode_errors, 1);
-		CHIAKI_LOGW(d->log, "VideoToolbox decode failed: sample %lu, status %d, flags 0x%x, image %p",
-			(unsigned long)(uintptr_t)frame_refcon, (int)status, (unsigned)flags, (void *)image);
+		CHIAKI_LOGW(d->log, "VideoToolbox decode failed: sample %llu, status %d, flags 0x%x",
+			(unsigned long long)index, (int)status, (unsigned)flags);
 		return;
 	}
 	ChiakiVideoFrame frame;
@@ -271,7 +403,9 @@ static void output_cb(void *refcon, void *frame_refcon, OSStatus status, VTDecod
 	frame.pixel_buffer = (CVPixelBufferRef)CVPixelBufferRetain(image);
 	frame.pts = CMTIME_IS_VALID(pts) ? CMTimeGetSeconds(pts) : 0.0;
 	frame.duration = CMTIME_IS_VALID(duration) ? CMTimeGetSeconds(duration) : 0.0;
-	fill_color(&frame.color, image);
+	frame.frames_lost = info->frames_lost;
+	frame.recovered = info->recovered;
+	fill_color(&frame.color, image, info);
 	if(d->frame_cb)
 		d->frame_cb(&frame, d->frame_cb_user);
 	else
@@ -390,12 +524,82 @@ static bool update_session(ChiakiVtDecoder *d)
 	{
 		CFRelease(impl->format);
 		impl->format = format;
+		format_color(&impl->format_color, format);
 		CHIAKI_LOGI(d->log, "VideoToolbox session kept for the new PPS");
 		return true;
 	}
 	destroy_session(impl);
 	impl->format = format;
+	format_color(&impl->format_color, format);
 	return create_session(d);
+}
+
+static double default_frame_duration_us(unsigned int max_fps)
+{
+	double fps = max_fps > 0 ? (double)max_fps : 60.0;
+	return 1000000.0 / fps;
+}
+
+/*
+ * The synthetic clock of chiaki_ffmpeg_decoder_video_sample_cb: the frame duration follows
+ * the sample arrival time when it differs from the current one by 20 % or more for three
+ * samples in a row, clamped to [1/max_fps, 1/15] s. Lost frames move the pts forward.
+ * Returns the pts of this sample and sets *duration_us.
+ */
+static int64_t clock_next(ChiakiVtDecoder *d, int32_t frames_lost, int64_t *duration_us)
+{
+	ChiakiVtDecoderImpl *impl = d->impl;
+	uint64_t now = chiaki_time_now_monotonic_us();
+	if(impl->clock_last_sample_time_us)
+	{
+		double observed = (double)(now - impl->clock_last_sample_time_us);
+		int64_t delivered = (int64_t)frames_lost + 1;
+		double default_duration = default_frame_duration_us(d->max_fps);
+		if(delivered > 1)
+			observed /= (double)delivered;
+		if(observed < default_duration)
+			observed = default_duration;
+		else if(observed > 1000000.0 / 15.0)
+			observed = 1000000.0 / 15.0;
+
+		double candidate_diff = impl->clock_candidate_duration_us > 0.0
+			? fabs(observed - impl->clock_candidate_duration_us) / impl->clock_candidate_duration_us
+			: 1.0;
+		double current_diff = impl->clock_frame_duration_us > 0.0
+			? fabs(observed - impl->clock_frame_duration_us) / impl->clock_frame_duration_us
+			: 1.0;
+		if(current_diff >= 0.20)
+		{
+			if(candidate_diff <= 0.10)
+				impl->clock_candidate_count++;
+			else
+			{
+				impl->clock_candidate_duration_us = observed;
+				impl->clock_candidate_count = 1;
+			}
+			if(impl->clock_candidate_count >= 3)
+			{
+				impl->clock_frame_duration_us = impl->clock_candidate_duration_us;
+				impl->clock_candidate_count = 0;
+			}
+		}
+		else
+		{
+			impl->clock_candidate_duration_us = impl->clock_frame_duration_us;
+			impl->clock_candidate_count = 0;
+		}
+	}
+	impl->clock_last_sample_time_us = now;
+
+	int64_t duration = (int64_t)(impl->clock_frame_duration_us + 0.5);
+	if(duration < 1)
+		duration = 1;
+	if(frames_lost > 0)
+		impl->clock_pts_us += duration * (int64_t)frames_lost;
+	int64_t pts = impl->clock_pts_us;
+	impl->clock_pts_us += duration;
+	*duration_us = duration;
+	return pts;
 }
 
 CHIAKI_EXPORT ChiakiErrorCode chiaki_vt_decoder_init(ChiakiVtDecoder *d, ChiakiLog *log, ChiakiCodec codec,
@@ -411,6 +615,8 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_vt_decoder_init(ChiakiVtDecoder *d, ChiakiL
 	if(!d->impl)
 		return CHIAKI_ERR_MEMORY;
 	atomic_init(&d->impl->decode_errors, 0);
+	d->impl->clock_frame_duration_us = default_frame_duration_us(max_fps);
+	d->impl->clock_candidate_duration_us = d->impl->clock_frame_duration_us;
 	return CHIAKI_ERR_SUCCESS;
 }
 
@@ -427,14 +633,12 @@ CHIAKI_EXPORT void chiaki_vt_decoder_fini(ChiakiVtDecoder *d)
 CHIAKI_EXPORT bool chiaki_vt_decoder_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost,
 	bool frame_recovered, void *user)
 {
-	(void)frames_lost;
-	(void)frame_recovered;
 	ChiakiVtDecoder *d = user;
 	ChiakiVtDecoderImpl *impl = d->impl;
 	if(!impl)
 		return false;
 
-	NalCtx ctx = { d, 0, false };
+	NalCtx ctx = { d, 0, false, false };
 	for_each_nal(buf, buf_size, handle_nal, &ctx);
 	if(ctx.overflow)
 		return false;
@@ -459,14 +663,24 @@ CHIAKI_EXPORT bool chiaki_vt_decoder_video_sample_cb(uint8_t *buf, size_t buf_si
 		return false;
 	}
 
-	int32_t fps = d->max_fps > 0 ? (int32_t)d->max_fps : 60;
+	int64_t duration_us;
+	int64_t pts_us = clock_next(d, frames_lost, &duration_us);
 	CMSampleTimingInfo timing = {
-		.duration = CMTimeMake(1, fps),
-		.presentationTimeStamp = CMTimeMake((int64_t)impl->frame_index, fps),
+		.duration = CMTimeMake(duration_us, 1000000),
+		.presentationTimeStamp = CMTimeMake(pts_us, 1000000),
 		.decodeTimeStamp = kCMTimeInvalid
 	};
-	void *frame_refcon = (void *)(uintptr_t)impl->frame_index;
-	impl->frame_index++;
+
+	uint64_t index = impl->sample_index++;
+	VtSampleInfo *info = &impl->ring[index % VT_RING_SIZE];
+	info->frames_lost = frames_lost;
+	info->recovered = frame_recovered;
+	info->idr = ctx.idr;
+	info->color = impl->format_color;
+	info->color.has_hdr_metadata = impl->has_hdr;
+	if(impl->has_hdr)
+		info->color.hdr_metadata = impl->hdr;
+	void *frame_refcon = (void *)(uintptr_t)index;
 	CMSampleBufferRef sample = NULL;
 	size_t sample_size = ctx.sample_size;
 	st = CMSampleBufferCreateReady(NULL, block, impl->format, 1, 1, &timing, 1, &sample_size, &sample);
@@ -474,9 +688,9 @@ CHIAKI_EXPORT bool chiaki_vt_decoder_video_sample_cb(uint8_t *buf, size_t buf_si
 	if(st != noErr)
 		return false;
 
-	VTDecodeInfoFlags info = 0;
+	VTDecodeInfoFlags info_flags = 0;
 	st = VTDecompressionSessionDecodeFrame(impl->session, sample,
-		kVTDecodeFrame_EnableAsynchronousDecompression, frame_refcon, &info);
+		kVTDecodeFrame_EnableAsynchronousDecompression, frame_refcon, &info_flags);
 	CFRelease(sample);
 	if(st != noErr)
 	{
