@@ -91,7 +91,7 @@ Start after Step 5. Mostly a layout change of the iPadOS app.
 
 | Item | Why it matters |
 |---|---|
-| Code signing for the owner's own iPhone and iPad. | Step 5 needs a signed build on real hardware. Check the current signing options and certificate lifetimes before the spike starts, because they decide how often the owner must re-install the app. |
+| Code signing for the owner's own iPhone and iPad. | Decided 2026-12-04: free Apple ID for now (7-day installs). Revisit if weekly reinstalls get tiresome. |
 
 ## 7. Consequences of the hard fork
 

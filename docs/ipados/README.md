@@ -3,7 +3,7 @@
 Written 2026-12-04. Owner decisions: PLAN §4 ("Order", "iPadOS frontend", "iPad hardware",
 "iPad input", "Input and audio framework") and PLAN Step 5.
 
-Status: **draft, for the owner's review.**
+Status: **reviewed** (2026-12-04). The owner said go.
 
 The goal: the owner streams from the PS5 on an M-series iPad with a DualSense. The iPad app
 reuses the SwiftUI app in `macos/`. New UI design is out of scope.
@@ -150,7 +150,8 @@ K writes the exact Swift and CMake names. Wave 2 codes against K's version only.
 
 ## 7a. Owner decisions
 
-- D1. Signing: **open.** Free Apple ID or paid account. Needed before the owner installs S.
+- D1. Signing: **free Apple ID for now** (2026-12-04). The app runs 7 days per install. A paid
+  account can come later; nothing in the plan depends on it.
 
 ## 8. Later waves
 
