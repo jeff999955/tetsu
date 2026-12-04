@@ -4,9 +4,9 @@ Run each line with `native`. Compare with `placebo` on the same PS5 and screen.
 Mark a line `[x]` when it passes. Write a problem in `feedback.md` (not committed).
 
 ## 1. Start and stream
-- [ ] 1.1 1080p60 H.264 stream starts. Picture and sound are correct.
-- [ ] 1.2 4K HEVC stream starts.
-- [ ] 1.3 HDR game: the picture is HDR on the MacBook screen. No washed-out colours.
+- [x] 1.1 1080p60 H.264 stream starts. Picture and sound are correct. (2026-12-04: Native about equal to Placebo; both better than FFmpeg + Metal.)
+- [-] 1.2 4K HEVC stream starts. (Not applicable: the app and the PS5 offer at most 1080p60.)
+- [x] 1.3 HDR game: the picture is HDR on the MacBook screen. No washed-out colours. (2026-12-04: Native HDR, Metal EDR PQ, is much better than Placebo.)
 - [ ] 1.4 Window resize and full screen: no black frame, no stretch error.
 - [ ] 1.5 Render modes normal, zoom, stretch.
 
@@ -17,8 +17,15 @@ Mark a line `[x]` when it passes. Write a problem in `feedback.md` (not committe
 
 ## 3. Timing
 - [ ] 3.1 Latency in the stats overlay is the same or lower than `placebo`.
-- [ ] 3.2 No stutter in a 120 Hz game on a 120 Hz screen.
+- [-] 3.2 No stutter in a 120 Hz game on a 120 Hz screen. (Not applicable: at most 60 fps.)
 
 ## 4. Errors
 - [ ] 4.1 Packet loss: the picture recovers in under 1 s. No frozen frame.
 - [ ] 4.2 Stream end and a new stream: no crash, no leak in Activity Monitor.
+
+## Notes from the owner's test (2026-12-04)
+
+- Packet loss (4.1): without keyframe requests, Native shows broken pixels and Placebo (FFmpeg HEVC)
+  freezes ("Error constructing the frame RPS", about 420 skipped frames). With "Request IDR Frame on
+  FEC Failure" on, both recover fast. Error concealment is the owner's own work (README T-2).
+- The pipeline setting applies at the next stream. Metal renderer settings apply live.
