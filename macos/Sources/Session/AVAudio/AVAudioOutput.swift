@@ -121,7 +121,11 @@ extension Session {
 		private let bufferSize: Int
 		private let volume: Atomic<Int>
 
-		// Guarded by `lock`
+		// Guarded by `opLock`: every engine call (open, close, pause, start). `push` never
+		// takes it, so an engine start after a route change cannot stall the opus thread.
+		private let opLock = NSLock()
+
+		// Guarded by `lock`: only the references. Never held during an engine call.
 		private let lock = NSLock()
 		private var engine: AVAudioEngine?
 		private var stream: Stream?
@@ -151,7 +155,14 @@ extension Session {
 		/// default device), or nil on failure. On iOS, `deviceName` is ignored ("Auto" only).
 		@discardableResult
 		func open(channels: UInt32, rate: UInt32, deviceName: String) -> String? {
-			close()
+			opLock.withLock {
+				closeLocked()
+				return openLocked(channels: channels, rate: rate, deviceName: deviceName)
+			}
+		}
+
+		/// Under `opLock`.
+		private func openLocked(channels: UInt32, rate: UInt32, deviceName: String) -> String? {
 			guard (1...8).contains(channels), rate > 0,
 				let format = AVAudioFormat(standardFormatWithSampleRate: Double(rate), channels: AVAudioChannelCount(channels)) else {
 				AppLog.app.error("AVAudioOutput: unsupported format: \(channels) channels @ \(rate) Hz")
@@ -216,6 +227,11 @@ extension Session {
 
 		/// Stops the engine. Safe to call more than once.
 		func close() {
+			opLock.withLock { closeLocked() }
+		}
+
+		/// Under `opLock`.
+		private func closeLocked() {
 			let (engine, observer): (AVAudioEngine?, (any NSObjectProtocol)?) = lock.withLock {
 				let e = self.engine
 				let o = configObserver
@@ -240,7 +256,9 @@ extension Session {
 
 		/// An interruption began, or the route changes (`AudioSessionLink`).
 		private func pauseEngine() {
-			lock.withLock { engine?.pause() }
+			opLock.withLock {
+				lock.withLock { engine }?.pause()
+			}
 		}
 
 		/// An interruption ended, or the route changed (`AudioSessionLink`).
@@ -250,8 +268,8 @@ extension Session {
 
 		/// `AVAudioEngineConfigurationChange`, on any thread.
 		private func restartAfterConfigurationChange() {
-			lock.withLock {
-				guard let engine, !engine.isRunning else { return }
+			opLock.withLock {
+				guard let engine = lock.withLock({ self.engine }), !engine.isRunning else { return }
 				do {
 					try engine.start()
 					AppLog.app.info("AVAudioOutput: engine started again")
