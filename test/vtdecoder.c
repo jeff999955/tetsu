@@ -7,13 +7,11 @@
  * codes, parameter sets before each IDR, as lib/ delivers it), and decodes it with
  * chiaki_vt_decoder_*. No fixture files, no network.
  *
- * VideoToolbox does not work in a child that munit forks without exec (the session create
- * fails with -12903). So each test runs itself again in a fresh process
- * (posix_spawn of this binary with --no-fork and the test name), unless it is already that
- * process (CHIAKI_VT_TEST_CHILD is set).
+ * VideoToolbox does not work in a child that munit forks without exec, so test/main.c runs
+ * the suite with --no-fork on Apple (D-4).
  *
- * To see the measurements of the spike (task D, step 1):
- *   CHIAKI_VT_TEST_LOG=info chiaki-unit --show-stderr /chiaki/vtdecoder
+ * To see the decoder log and the measurements:
+ *   chiaki-unit --show-stderr --log-visible info /chiaki/vtdecoder
  */
 
 #include <munit.h>
@@ -25,66 +23,10 @@
 #include <CoreVideo/CoreVideo.h>
 #include <VideoToolbox/VideoToolbox.h>
 
-#include <fcntl.h>
-#include <limits.h>
-#include <mach-o/dyld.h>
 #include <pthread.h>
-#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/wait.h>
-#include <unistd.h>
-
-extern char **environ;
-
-#define CHILD_ENV "CHIAKI_VT_TEST_CHILD"
-
-/* ---------------------------------------------------------------------------------------- */
-/* Run a test body in a fresh process                                                        */
-/* ---------------------------------------------------------------------------------------- */
-
-static MunitResult run_isolated(const char *test_name, MunitResult (*body)(void))
-{
-	if(getenv(CHILD_ENV))
-		return body();
-
-	char path[PATH_MAX];
-	uint32_t path_size = sizeof(path);
-	munit_assert_int(_NSGetExecutablePath(path, &path_size), ==, 0);
-
-	size_t env_count = 0;
-	while(environ[env_count])
-		env_count++;
-	char **envp = calloc(env_count + 2, sizeof(char *));
-	munit_assert_not_null(envp);
-	memcpy(envp, environ, env_count * sizeof(char *));
-	envp[env_count] = CHILD_ENV "=1";
-
-	const char *log_level = getenv("CHIAKI_VT_TEST_LOG");
-	char *argv[] = { path, "--no-fork", "--log-visible", (char *)(log_level ? log_level : "warning"),
-		(char *)test_name, NULL, NULL };
-	if(log_level) /* munit hides the stderr of a passing test without this */
-	{
-		argv[5] = "--show-stderr";
-		argv[4] = argv[5];
-		argv[5] = (char *)test_name;
-	}
-	posix_spawn_file_actions_t actions;
-	posix_spawn_file_actions_init(&actions);
-	if(!log_level) /* keep the munit report of the child out of the parent's report */
-		posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
-	pid_t pid;
-	int r = posix_spawn(&pid, path, &actions, NULL, argv, envp);
-	posix_spawn_file_actions_destroy(&actions);
-	free(envp);
-	munit_assert_int(r, ==, 0);
-	int status = 0;
-	munit_assert_int(waitpid(pid, &status, 0), ==, pid);
-	munit_assert_true(WIFEXITED(status));
-	munit_assert_int(WEXITSTATUS(status), ==, 0);
-	return MUNIT_OK;
-}
 
 /* ---------------------------------------------------------------------------------------- */
 /* Encoder: VTCompressionSession to Annex B                                                  */
@@ -788,7 +730,7 @@ static MunitResult body_resolution_change(void)
 	{ \
 		(void)params; \
 		(void)user; \
-		return run_isolated("/chiaki/vtdecoder/" #name, body); \
+		return body(); \
 	}
 
 VT_TEST(decode_h264, body_h264)

@@ -49,7 +49,9 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_vt_decoder_init(ChiakiVtDecoder *d, ChiakiL
 	unsigned int max_fps, ChiakiVtFrameCallback cb, void *user);
 CHIAKI_EXPORT void chiaki_vt_decoder_fini(ChiakiVtDecoder *d);
 /* A ChiakiVideoSampleCallback (chiaki/session.h); user is the ChiakiVtDecoder.
- * Returns false to ask lib/ for an IDR frame. */
+ * Returns false when the frame is corrupt: the sample after a VideoToolbox decode error, and
+ * every sample until the next IDR frame. lib/ then does not use the frame as a reference and
+ * reports it to the PS5 as corrupt. It does not request an IDR frame directly. */
 CHIAKI_EXPORT bool chiaki_vt_decoder_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost,
 	bool frame_recovered, void *user);
 
