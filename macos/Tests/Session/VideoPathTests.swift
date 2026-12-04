@@ -18,6 +18,8 @@ enum VideoPathTests {
 		TestCase("adapter: VideoToolbox AVFrame to ChiakiVideoFrame", adapterVideoToolbox),
 		TestCase("adapter: other formats give nil", adapterOtherFormat),
 		TestCase("renderer slot: frames without a renderer are released", slotWithoutRenderer),
+		TestCase("video pipeline: ffmpeg-metal needs a hardware decoder", softwareDecoderRule),
+		TestCase("wiring: config pipeline, slot flag and sample callback", wiring),
 	]
 
 	typealias Pipeline = SettingsStore.VideoPipeline
@@ -272,5 +274,56 @@ enum VideoPathTests {
 			"no renderer: the AVFrame is freed")
 		let stats = slot.stats()
 		try expectEqual(stats.render_fps, 0)
+	}
+
+	static func softwareDecoderRule() throws {
+		var metalCalls = 0
+		var c = Session.resolveVideoPipeline(.ffmpegMetal, hardwareDecoder: false,
+			metalRendererWorks: { metalCalls += 1; return true }, vtDecoderWorks: { true })
+		try expectEqual(c.pipeline, .placebo)
+		try expectEqual(c.failure, .softwareDecoder)
+		try expectEqual(metalCalls, 0, "no renderer check after the decoder check failed")
+		// native does not use FFmpeg's frames, so the decoder setting does not matter
+		c = Session.resolveVideoPipeline(.native, hardwareDecoder: false,
+			metalRendererWorks: { true }, vtDecoderWorks: { true })
+		try expectEqual(c.pipeline, .native)
+	}
+
+	@MainActor
+	static func wiring() throws {
+		TestEnvironment.clearScratchSuite()
+		defer { TestEnvironment.clearScratchSuite() }
+		let settings = SettingsStore(suiteName: TestEnvironment.scratchSuite)
+		let info = StreamConnectInfo(target: CHIAKI_TARGET_PS5_1, host: "192.168.1.2", nickname: "Test",
+			registKey: Data(count: 16), morning: Data(count: 16))
+		try expectEqual(Session.Config(settings: settings, info: info).videoPipeline,
+			Session.requestedVideoPipeline(setting: .placebo))
+		settings.videoPipeline = .ffmpegMetal
+		var config = Session.Config(settings: settings, info: info)
+		try expectEqual(config.videoPipeline, Session.requestedVideoPipeline(setting: .ffmpegMetal))
+
+		let slot = Session.RendererSlot()
+		try expect(!slot.wantsMetal, "a new slot means placebo")
+		slot.setPipeline(.native)
+		try expect(slot.wantsMetal)
+		try expectEqual(slot.currentPipeline, .native)
+
+		let log = ChiakiLogBridge()
+		let user = UnsafeMutableRawPointer.allocate(byteCount: 8, alignment: 8)
+		defer { user.deallocate() }
+		// ffmpeg-metal with a working renderer: the slot asks the view for Metal
+		config.videoPipeline = .ffmpegMetal
+		var video = try Session.VideoDecoder(config: config, log: log, slot: slot, user: user,
+			metalRendererWorks: { true })
+		try expectEqual(video.choice.pipeline, .ffmpegMetal)
+		try expect(slot.wantsMetal)
+		try expect(video.sampleUser == UnsafeMutableRawPointer(video.decoder))
+		video.fini()
+		// a failed renderer check: the slot goes back to placebo
+		video = try Session.VideoDecoder(config: config, log: log, slot: slot, user: user,
+			metalRendererWorks: { false })
+		try expectEqual(video.choice.pipeline, .placebo)
+		try expect(!slot.wantsMetal)
+		video.fini()
 	}
 }
