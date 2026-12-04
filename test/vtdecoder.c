@@ -1,14 +1,811 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 /*
- * Tests of the VideoToolbox decoder (lib/src/vtdecoder.c). Task D adds them.
- * V0 leaves the suite empty, so the unit test count stays the same.
+ * Tests of the VideoToolbox decoder (lib/src/vtdecoder.c).
+ *
+ * Each test encodes its own stream with VTCompressionSession, converts it to Annex B (start
+ * codes, parameter sets before each IDR, as lib/ delivers it), and decodes it with
+ * chiaki_vt_decoder_*. No fixture files, no network.
+ *
+ * VideoToolbox does not work in a child that munit forks without exec (the session create
+ * fails with -12903). So each test runs itself again in a fresh process
+ * (posix_spawn of this binary with --no-fork and the test name), unless it is already that
+ * process (CHIAKI_VT_TEST_CHILD is set).
+ *
+ * To see the measurements of the spike (task D, step 1):
+ *   CHIAKI_VT_TEST_LOG=info chiaki-unit --show-stderr /chiaki/vtdecoder
  */
 
 #include <munit.h>
 
 #include <chiaki/vtdecoder.h>
 
+#include <CoreFoundation/CoreFoundation.h>
+#include <CoreMedia/CoreMedia.h>
+#include <CoreVideo/CoreVideo.h>
+#include <VideoToolbox/VideoToolbox.h>
+
+#include <fcntl.h>
+#include <limits.h>
+#include <mach-o/dyld.h>
+#include <pthread.h>
+#include <spawn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+extern char **environ;
+
+#define CHILD_ENV "CHIAKI_VT_TEST_CHILD"
+
+/* ---------------------------------------------------------------------------------------- */
+/* Run a test body in a fresh process                                                        */
+/* ---------------------------------------------------------------------------------------- */
+
+static MunitResult run_isolated(const char *test_name, MunitResult (*body)(void))
+{
+	if(getenv(CHILD_ENV))
+		return body();
+
+	char path[PATH_MAX];
+	uint32_t path_size = sizeof(path);
+	munit_assert_int(_NSGetExecutablePath(path, &path_size), ==, 0);
+
+	size_t env_count = 0;
+	while(environ[env_count])
+		env_count++;
+	char **envp = calloc(env_count + 2, sizeof(char *));
+	munit_assert_not_null(envp);
+	memcpy(envp, environ, env_count * sizeof(char *));
+	envp[env_count] = CHILD_ENV "=1";
+
+	const char *log_level = getenv("CHIAKI_VT_TEST_LOG");
+	char *argv[] = { path, "--no-fork", "--log-visible", (char *)(log_level ? log_level : "warning"),
+		(char *)test_name, NULL, NULL };
+	if(log_level) /* munit hides the stderr of a passing test without this */
+	{
+		argv[5] = "--show-stderr";
+		argv[4] = argv[5];
+		argv[5] = (char *)test_name;
+	}
+	posix_spawn_file_actions_t actions;
+	posix_spawn_file_actions_init(&actions);
+	if(!log_level) /* keep the munit report of the child out of the parent's report */
+		posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
+	pid_t pid;
+	int r = posix_spawn(&pid, path, &actions, NULL, argv, envp);
+	posix_spawn_file_actions_destroy(&actions);
+	free(envp);
+	munit_assert_int(r, ==, 0);
+	int status = 0;
+	munit_assert_int(waitpid(pid, &status, 0), ==, pid);
+	munit_assert_true(WIFEXITED(status));
+	munit_assert_int(WEXITSTATUS(status), ==, 0);
+	return MUNIT_OK;
+}
+
+/* ---------------------------------------------------------------------------------------- */
+/* Encoder: VTCompressionSession to Annex B                                                  */
+/* ---------------------------------------------------------------------------------------- */
+
+typedef struct encoded_frame_t
+{
+	uint8_t *data;
+	size_t size;
+	bool keyframe;
+} EncodedFrame;
+
+typedef struct stream_t
+{
+	EncodedFrame frames[256];
+	size_t count;
+	bool hevc;
+	OSStatus error;
+} Stream;
+
+static const uint8_t start_code[4] = { 0, 0, 0, 1 };
+
+static void append(uint8_t **buf, size_t *size, const void *data, size_t len)
+{
+	*buf = realloc(*buf, *size + len);
+	munit_assert_not_null(*buf);
+	memcpy(*buf + *size, data, len);
+	*size += len;
+}
+
+static void encode_cb(void *refcon, void *frame_refcon, OSStatus status, VTEncodeInfoFlags flags, CMSampleBufferRef sb)
+{
+	(void)frame_refcon;
+	(void)flags;
+	Stream *s = refcon;
+	if(status != noErr || !sb)
+	{
+		s->error = status ? status : -1;
+		return;
+	}
+	if(s->count >= sizeof(s->frames) / sizeof(s->frames[0]))
+		return;
+
+	bool keyframe = true;
+	CFArrayRef att = CMSampleBufferGetSampleAttachmentsArray(sb, false);
+	if(att && CFArrayGetCount(att) > 0)
+	{
+		CFDictionaryRef dict = CFArrayGetValueAtIndex(att, 0);
+		CFBooleanRef not_sync = CFDictionaryGetValue(dict, kCMSampleAttachmentKey_NotSync);
+		if(not_sync && CFBooleanGetValue(not_sync))
+			keyframe = false;
+	}
+
+	CMFormatDescriptionRef fd = CMSampleBufferGetFormatDescription(sb);
+	EncodedFrame *f = &s->frames[s->count++];
+	f->data = NULL;
+	f->size = 0;
+	f->keyframe = keyframe;
+
+	size_t ps_count = 0;
+	int nal_len_size = 4;
+	if(s->hevc)
+		CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(fd, 0, NULL, NULL, &ps_count, &nal_len_size);
+	else
+		CMVideoFormatDescriptionGetH264ParameterSetAtIndex(fd, 0, NULL, NULL, &ps_count, &nal_len_size);
+	if(keyframe)
+	{
+		for(size_t i = 0; i < ps_count; i++)
+		{
+			const uint8_t *ps;
+			size_t ps_size;
+			OSStatus st = s->hevc
+				? CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(fd, i, &ps, &ps_size, NULL, NULL)
+				: CMVideoFormatDescriptionGetH264ParameterSetAtIndex(fd, i, &ps, &ps_size, NULL, NULL);
+			munit_assert_int(st, ==, noErr);
+			append(&f->data, &f->size, start_code, 4);
+			append(&f->data, &f->size, ps, ps_size);
+		}
+	}
+
+	CMBlockBufferRef bb = CMSampleBufferGetDataBuffer(sb);
+	size_t total = CMBlockBufferGetDataLength(bb);
+	uint8_t *avcc = malloc(total);
+	munit_assert_not_null(avcc);
+	munit_assert_int(CMBlockBufferCopyDataBytes(bb, 0, total, avcc), ==, noErr);
+	size_t pos = 0;
+	while(pos + (size_t)nal_len_size <= total)
+	{
+		size_t len = 0;
+		for(int i = 0; i < nal_len_size; i++)
+			len = (len << 8) | avcc[pos + i];
+		pos += nal_len_size;
+		if(pos + len > total)
+			break;
+		append(&f->data, &f->size, start_code, 4);
+		append(&f->data, &f->size, avcc + pos, len);
+		pos += len;
+	}
+	free(avcc);
+}
+
+typedef struct encode_params_t
+{
+	CMVideoCodecType codec;
+	CFStringRef profile;
+	OSType pixel_format;
+	int width;
+	int height;
+	int frames;
+	int keyframe_interval;
+	bool hdr10;
+} EncodeParams;
+
+/* SMPTE ST 2086 in the order of the H.265 SEI: G, B, R, white point, max, min (big endian).
+ * P3 D65 primaries, 1000 cd/m² max, 0.005 cd/m² min. */
+static const uint8_t hdr_mastering[24] = {
+	0x33, 0xc2, 0x86, 0xc4, /* G 13250, 34500 */
+	0x1d, 0x4c, 0x0b, 0xb8, /* B 7500, 3000 */
+	0x84, 0xd0, 0x3e, 0x80, /* R 34000, 16000 */
+	0x3d, 0x13, 0x40, 0x42, /* white 15635, 16450 */
+	0x00, 0x98, 0x96, 0x80, /* max 10000000 */
+	0x00, 0x00, 0x00, 0x32  /* min 50 */
+};
+static const uint8_t hdr_cll[4] = { 0x03, 0xe8, 0x01, 0x90 }; /* MaxCLL 1000, MaxFALL 400 */
+
+static void set_prop(VTCompressionSessionRef s, CFStringRef key, CFTypeRef value)
+{
+	OSStatus st = VTSessionSetProperty(s, key, value);
+	if(st != noErr)
+	{
+		char name[128] = "?";
+		CFStringGetCString(key, name, sizeof(name), kCFStringEncodingUTF8);
+		munit_logf(MUNIT_LOG_INFO, "encoder property %s: %d", name, (int)st);
+	}
+}
+
+static void fill_picture(CVPixelBufferRef pb, int index, bool ten_bit)
+{
+	CVPixelBufferLockBaseAddress(pb, 0);
+	size_t w = CVPixelBufferGetWidthOfPlane(pb, 0);
+	size_t h = CVPixelBufferGetHeightOfPlane(pb, 0);
+	uint8_t *y = CVPixelBufferGetBaseAddressOfPlane(pb, 0);
+	size_t ys = CVPixelBufferGetBytesPerRowOfPlane(pb, 0);
+	for(size_t r = 0; r < h; r++)
+	{
+		for(size_t c = 0; c < w; c++)
+		{
+			unsigned v = 16 + (unsigned)((c + r + (size_t)index * 8) % 220);
+			if(ten_bit)
+				((uint16_t *)(y + r * ys))[c] = (uint16_t)((v << 2) << 6);
+			else
+				y[r * ys + c] = (uint8_t)v;
+		}
+	}
+	size_t cw = CVPixelBufferGetWidthOfPlane(pb, 1);
+	size_t ch = CVPixelBufferGetHeightOfPlane(pb, 1);
+	uint8_t *uv = CVPixelBufferGetBaseAddressOfPlane(pb, 1);
+	size_t uvs = CVPixelBufferGetBytesPerRowOfPlane(pb, 1);
+	for(size_t r = 0; r < ch; r++)
+	{
+		for(size_t c = 0; c < cw * 2; c++)
+		{
+			unsigned v = 112 + (unsigned)((r / 8 + (size_t)index) % 32);
+			if(ten_bit)
+				((uint16_t *)(uv + r * uvs))[c] = (uint16_t)((v << 2) << 6);
+			else
+				uv[r * uvs + c] = (uint8_t)v;
+		}
+	}
+	CVPixelBufferUnlockBaseAddress(pb, 0);
+}
+
+static void encode(Stream *s, const EncodeParams *p)
+{
+	memset(s, 0, sizeof(*s));
+	s->hevc = p->codec == kCMVideoCodecType_HEVC;
+
+	CFMutableDictionaryRef src = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	int32_t fmt = (int32_t)p->pixel_format, w = p->width, h = p->height;
+	CFNumberRef n;
+	n = CFNumberCreate(NULL, kCFNumberSInt32Type, &fmt); CFDictionarySetValue(src, kCVPixelBufferPixelFormatTypeKey, n); CFRelease(n);
+	n = CFNumberCreate(NULL, kCFNumberSInt32Type, &w); CFDictionarySetValue(src, kCVPixelBufferWidthKey, n); CFRelease(n);
+	n = CFNumberCreate(NULL, kCFNumberSInt32Type, &h); CFDictionarySetValue(src, kCVPixelBufferHeightKey, n); CFRelease(n);
+	CFDictionaryRef ios = CFDictionaryCreate(NULL, NULL, NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	CFDictionarySetValue(src, kCVPixelBufferIOSurfacePropertiesKey, ios);
+	CFRelease(ios);
+
+	VTCompressionSessionRef cs = NULL;
+	OSStatus st = VTCompressionSessionCreate(NULL, p->width, p->height, p->codec, NULL, src, NULL, encode_cb, s, &cs);
+	CFRelease(src);
+	munit_assert_int(st, ==, noErr);
+
+	set_prop(cs, kVTCompressionPropertyKey_RealTime, kCFBooleanTrue);
+	set_prop(cs, kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse);
+	set_prop(cs, kVTCompressionPropertyKey_ProfileLevel, p->profile);
+	int32_t ki = p->keyframe_interval;
+	n = CFNumberCreate(NULL, kCFNumberSInt32Type, &ki);
+	set_prop(cs, kVTCompressionPropertyKey_MaxKeyFrameInterval, n);
+	CFRelease(n);
+	if(p->hdr10)
+	{
+		set_prop(cs, kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_2020);
+		set_prop(cs, kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ);
+		set_prop(cs, kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_2020);
+		CFDataRef md = CFDataCreate(NULL, hdr_mastering, sizeof(hdr_mastering));
+		set_prop(cs, kVTCompressionPropertyKey_MasteringDisplayColorVolume, md);
+		CFRelease(md);
+		CFDataRef cll = CFDataCreate(NULL, hdr_cll, sizeof(hdr_cll));
+		set_prop(cs, kVTCompressionPropertyKey_ContentLightLevelInfo, cll);
+		CFRelease(cll);
+	}
+	VTCompressionSessionPrepareToEncodeFrames(cs);
+
+	CVPixelBufferPoolRef pool = VTCompressionSessionGetPixelBufferPool(cs);
+	munit_assert_not_null(pool);
+	bool ten_bit = p->pixel_format == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange;
+	for(int i = 0; i < p->frames; i++)
+	{
+		CVPixelBufferRef pb = NULL;
+		munit_assert_int(CVPixelBufferPoolCreatePixelBuffer(NULL, pool, &pb), ==, kCVReturnSuccess);
+		fill_picture(pb, i, ten_bit);
+		if(p->hdr10)
+		{
+			CVBufferSetAttachment(pb, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_2020, kCVAttachmentMode_ShouldPropagate);
+			CVBufferSetAttachment(pb, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ, kCVAttachmentMode_ShouldPropagate);
+			CVBufferSetAttachment(pb, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_2020, kCVAttachmentMode_ShouldPropagate);
+		}
+		CFDictionaryRef opts = NULL;
+		if(i == 0)
+		{
+			const void *k[] = { kVTEncodeFrameOptionKey_ForceKeyFrame };
+			const void *v[] = { kCFBooleanTrue };
+			opts = CFDictionaryCreate(NULL, k, v, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+		}
+		st = VTCompressionSessionEncodeFrame(cs, pb, CMTimeMake(i, 60), CMTimeMake(1, 60), opts, NULL, NULL);
+		if(opts)
+			CFRelease(opts);
+		CVPixelBufferRelease(pb);
+		munit_assert_int(st, ==, noErr);
+	}
+	munit_assert_int(VTCompressionSessionCompleteFrames(cs, kCMTimeInvalid), ==, noErr);
+	VTCompressionSessionInvalidate(cs);
+	CFRelease(cs);
+	munit_assert_int(s->error, ==, noErr);
+	munit_assert_size(s->count, ==, (size_t)p->frames);
+	munit_assert_true(s->frames[0].keyframe);
+}
+
+static void stream_free(Stream *s)
+{
+	for(size_t i = 0; i < s->count; i++)
+		free(s->frames[i].data);
+	s->count = 0;
+}
+
+/* NAL unit types of one Annex B buffer, as text, for the log. */
+static void nal_types(const Stream *s, const EncodedFrame *f, char *out, size_t out_size)
+{
+	out[0] = '\0';
+	size_t used = 0;
+	for(size_t i = 0; i + 4 < f->size; i++)
+	{
+		if(f->data[i] == 0 && f->data[i + 1] == 0 && f->data[i + 2] == 1)
+		{
+			uint8_t h = f->data[i + 3];
+			int t = s->hevc ? (h >> 1) & 0x3f : h & 0x1f;
+			used += (size_t)snprintf(out + used, out_size - used, "%d ", t);
+			if(used >= out_size)
+				break;
+			i += 2;
+		}
+	}
+}
+
+/* Lists the payload types of all SEI messages in the HEVC prefix SEI NAL units (type 39) of
+ * a frame, as text, and counts 137 (mastering display) and 144 (content light level). */
+static void hevc_sei_types(const EncodedFrame *f, char *out, size_t out_size, int *mastering, int *cll)
+{
+	size_t used = 0;
+	out[0] = '\0';
+	for(size_t i = 0; i + 5 < f->size; i++)
+	{
+		if(!(f->data[i] == 0 && f->data[i + 1] == 0 && f->data[i + 2] == 1 && ((f->data[i + 3] >> 1) & 0x3f) == 39))
+			continue;
+		/* RBSP of the NAL unit: up to the next start code, without emulation prevention. */
+		uint8_t rbsp[4096];
+		size_t n = 0, zeros = 0;
+		for(size_t j = i + 5; j < f->size && n < sizeof(rbsp); j++)
+		{
+			if(j + 2 < f->size && f->data[j] == 0 && f->data[j + 1] == 0 && f->data[j + 2] == 1)
+				break;
+			if(zeros >= 2 && f->data[j] == 3)
+			{
+				zeros = 0;
+				continue;
+			}
+			zeros = f->data[j] == 0 ? zeros + 1 : 0;
+			rbsp[n++] = f->data[j];
+		}
+		size_t p = 0;
+		while(p < n && rbsp[p] != 0x80)
+		{
+			unsigned pt = 0, ps = 0;
+			while(p < n && rbsp[p] == 0xff) { pt += 255; p++; }
+			if(p >= n) break;
+			pt += rbsp[p++];
+			while(p < n && rbsp[p] == 0xff) { ps += 255; p++; }
+			if(p >= n) break;
+			ps += rbsp[p++];
+			p += ps;
+			used += (size_t)snprintf(out + used, used < out_size ? out_size - used : 0, "%u ", pt);
+			if(pt == 137) (*mastering)++;
+			if(pt == 144) (*cll)++;
+		}
+		i += 4;
+	}
+}
+
+/* Writes an HEVC prefix SEI NAL unit (start code included) with the HDR10 messages
+ * (137 mastering display, 144 content light level), with emulation prevention. */
+static size_t build_hdr10_sei(uint8_t *out)
+{
+	uint8_t rbsp[64];
+	size_t n = 0;
+	rbsp[n++] = 137;
+	rbsp[n++] = sizeof(hdr_mastering);
+	memcpy(rbsp + n, hdr_mastering, sizeof(hdr_mastering));
+	n += sizeof(hdr_mastering);
+	rbsp[n++] = 144;
+	rbsp[n++] = sizeof(hdr_cll);
+	memcpy(rbsp + n, hdr_cll, sizeof(hdr_cll));
+	n += sizeof(hdr_cll);
+	rbsp[n++] = 0x80; /* rbsp_trailing_bits */
+
+	size_t o = 0;
+	out[o++] = 0; out[o++] = 0; out[o++] = 0; out[o++] = 1;
+	out[o++] = 39 << 1; /* prefix SEI, layer 0 */
+	out[o++] = 1;       /* temporal id 0 */
+	size_t zeros = 0;
+	for(size_t i = 0; i < n; i++)
+	{
+		if(zeros >= 2 && rbsp[i] <= 3)
+		{
+			out[o++] = 3;
+			zeros = 0;
+		}
+		out[o++] = rbsp[i];
+		zeros = rbsp[i] == 0 ? zeros + 1 : 0;
+	}
+	return o;
+}
+
+/* Puts the HDR10 SEI before the first slice of each keyframe (after the parameter sets). */
+static void inject_hdr10_sei(Stream *s)
+{
+	uint8_t sei[128];
+	size_t sei_size = build_hdr10_sei(sei);
+	for(size_t fi = 0; fi < s->count; fi++)
+	{
+		EncodedFrame *f = &s->frames[fi];
+		if(!f->keyframe)
+			continue;
+		size_t at = f->size;
+		for(size_t i = 0; i + 4 < f->size; i++)
+		{
+			if(f->data[i] == 0 && f->data[i + 1] == 0 && f->data[i + 2] == 1 && ((f->data[i + 3] >> 1) & 0x3f) < 32)
+			{
+				at = (i > 0 && f->data[i - 1] == 0) ? i - 1 : i;
+				break;
+			}
+		}
+		uint8_t *nd = malloc(f->size + sei_size);
+		munit_assert_not_null(nd);
+		memcpy(nd, f->data, at);
+		memcpy(nd + at, sei, sei_size);
+		memcpy(nd + at + sei_size, f->data + at, f->size - at);
+		free(f->data);
+		f->data = nd;
+		f->size += sei_size;
+	}
+}
+
+/* ---------------------------------------------------------------------------------------- */
+/* Decoder harness                                                                           */
+/* ---------------------------------------------------------------------------------------- */
+
+typedef struct decode_result_t
+{
+	pthread_mutex_t mutex;
+	int frames;
+	size_t first_width, first_height, last_width, last_height;
+	OSType pixel_format;
+	ChiakiVideoColor last_color;
+	double last_pts;
+	bool pts_monotonic;
+	int decode_failures; /* "decode failed" warnings of the decoder */
+} DecodeResult;
+
+static void frame_cb(ChiakiVideoFrame *frame, void *user)
+{
+	DecodeResult *r = user;
+	pthread_mutex_lock(&r->mutex);
+	size_t w = CVPixelBufferGetWidth(frame->pixel_buffer);
+	size_t h = CVPixelBufferGetHeight(frame->pixel_buffer);
+	if(r->frames == 0)
+	{
+		r->first_width = w;
+		r->first_height = h;
+		r->pixel_format = CVPixelBufferGetPixelFormatType(frame->pixel_buffer);
+		r->pts_monotonic = true;
+	}
+	else if(frame->pts <= r->last_pts)
+		r->pts_monotonic = false;
+	r->last_width = w;
+	r->last_height = h;
+	r->last_pts = frame->pts;
+	r->last_color = frame->color;
+	r->frames++;
+	pthread_mutex_unlock(&r->mutex);
+	chiaki_video_frame_release(frame);
+}
+
+static void log_cb(ChiakiLogLevel level, const char *msg, void *user)
+{
+	DecodeResult *r = user;
+	if(strstr(msg, "decode failed"))
+	{
+		pthread_mutex_lock(&r->mutex);
+		r->decode_failures++;
+		pthread_mutex_unlock(&r->mutex);
+	}
+	munit_logf(level == CHIAKI_LOG_ERROR ? MUNIT_LOG_WARNING : MUNIT_LOG_INFO, "[lib] %s", msg);
+}
+
+typedef struct decode_session_t
+{
+	DecodeResult result;
+	ChiakiLog log;
+	ChiakiVtDecoder decoder;
+	int false_returns;
+} DecodeSession;
+
+static void decode_begin(DecodeSession *s, ChiakiCodec codec)
+{
+	memset(s, 0, sizeof(*s));
+	pthread_mutex_init(&s->result.mutex, NULL);
+	chiaki_log_init(&s->log, CHIAKI_LOG_ALL & ~CHIAKI_LOG_VERBOSE, log_cb, &s->result);
+	munit_assert_int(chiaki_vt_decoder_init(&s->decoder, &s->log, codec, 60, frame_cb, &s->result), ==, CHIAKI_ERR_SUCCESS);
+}
+
+static void decode_push(DecodeSession *s, uint8_t *buf, size_t size)
+{
+	if(!chiaki_vt_decoder_video_sample_cb(buf, size, 0, false, &s->decoder))
+		s->false_returns++;
+}
+
+static void decode_end(DecodeSession *s)
+{
+	chiaki_vt_decoder_fini(&s->decoder); /* waits for the asynchronous frames */
+	pthread_mutex_destroy(&s->result.mutex);
+}
+
+static void decode_stream(DecodeSession *s, ChiakiCodec codec, Stream *st)
+{
+	decode_begin(s, codec);
+	for(size_t i = 0; i < st->count; i++)
+		decode_push(s, st->frames[i].data, st->frames[i].size);
+	decode_end(s);
+}
+
+/* ---------------------------------------------------------------------------------------- */
+/* Tests                                                                                     */
+/* ---------------------------------------------------------------------------------------- */
+
+static MunitResult basic_decode(const EncodeParams *p, ChiakiCodec codec, OSType expected_format)
+{
+	Stream st;
+	encode(&st, p);
+	char types[128];
+	nal_types(&st, &st.frames[0], types, sizeof(types));
+	munit_logf(MUNIT_LOG_INFO, "first frame NAL types: %s(%zu bytes)", types, st.frames[0].size);
+
+	DecodeSession s;
+	decode_stream(&s, codec, &st);
+	munit_logf(MUNIT_LOG_INFO, "decoded %d of %zu frames, %zux%zu, format '%c%c%c%c', colour %u/%u/%u",
+		s.result.frames, st.count, s.result.first_width, s.result.first_height,
+		(char)(s.result.pixel_format >> 24), (char)(s.result.pixel_format >> 16),
+		(char)(s.result.pixel_format >> 8), (char)s.result.pixel_format,
+		s.result.last_color.color_primaries, s.result.last_color.transfer_characteristics,
+		s.result.last_color.matrix_coefficients);
+	munit_assert_int(s.false_returns, ==, 0);
+	munit_assert_int(s.result.decode_failures, ==, 0);
+	munit_assert_int(s.result.frames, ==, (int)st.count);
+	munit_assert_size(s.result.first_width, ==, (size_t)p->width);
+	munit_assert_size(s.result.first_height, ==, (size_t)p->height);
+	munit_assert_uint32(s.result.pixel_format, ==, expected_format);
+	munit_assert_true(s.result.pts_monotonic);
+	stream_free(&st);
+	return MUNIT_OK;
+}
+
+static MunitResult body_h264(void)
+{
+	EncodeParams p = { kCMVideoCodecType_H264, kVTProfileLevel_H264_Main_AutoLevel,
+		kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, 1280, 720, 30, 15, false };
+	return basic_decode(&p, CHIAKI_CODEC_H264, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
+}
+
+static MunitResult body_hevc(void)
+{
+	EncodeParams p = { kCMVideoCodecType_HEVC, kVTProfileLevel_HEVC_Main_AutoLevel,
+		kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, 1280, 720, 30, 15, false };
+	return basic_decode(&p, CHIAKI_CODEC_H265, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
+}
+
+static MunitResult body_hevc_main10(void)
+{
+	EncodeParams p = { kCMVideoCodecType_HEVC, kVTProfileLevel_HEVC_Main10_AutoLevel,
+		kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, 1280, 720, 30, 15, false };
+	return basic_decode(&p, CHIAKI_CODEC_H265_HDR, kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange);
+}
+
+static void log_color(const char *what, const DecodeSession *s)
+{
+	const ChiakiVideoColor *c = &s->result.last_color;
+	munit_logf(MUNIT_LOG_INFO, "%s: %d frames, %d decode failures, CICP %u/%u/%u, full_range %d, has_hdr_metadata %d, "
+		"R %u,%u G %u,%u B %u,%u WP %u,%u max %u min %u MaxCLL %u MaxFALL %u",
+		what, s->result.frames, s->result.decode_failures, c->color_primaries, c->transfer_characteristics,
+		c->matrix_coefficients, c->full_range, c->has_hdr_metadata,
+		c->hdr_metadata.display_primaries_x[0], c->hdr_metadata.display_primaries_y[0],
+		c->hdr_metadata.display_primaries_x[1], c->hdr_metadata.display_primaries_y[1],
+		c->hdr_metadata.display_primaries_x[2], c->hdr_metadata.display_primaries_y[2],
+		c->hdr_metadata.white_point_x, c->hdr_metadata.white_point_y,
+		c->hdr_metadata.max_display_mastering_luminance, c->hdr_metadata.min_display_mastering_luminance,
+		c->hdr_metadata.max_cll, c->hdr_metadata.max_fall);
+}
+
+/* Spike measurement: does the HDR10 SEI reach the stream, and does VideoToolbox pass it on? */
+static MunitResult body_hdr10_probe(void)
+{
+	EncodeParams p = { kCMVideoCodecType_HEVC, kVTProfileLevel_HEVC_Main10_AutoLevel,
+		kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, 1280, 720, 10, 5, true };
+	Stream *st = malloc(sizeof(Stream));
+	munit_assert_not_null(st);
+	encode(st, &p);
+	char types[128], sei[128];
+	int mastering = 0, cll = 0;
+	nal_types(st, &st->frames[0], types, sizeof(types));
+	hevc_sei_types(&st->frames[0], sei, sizeof(sei), &mastering, &cll);
+	munit_logf(MUNIT_LOG_INFO, "encoder stream: first frame NAL types %s; SEI payload types %s; 137: %d, 144: %d",
+		types, sei, mastering, cll);
+
+	/* 1. The stream as the encoder wrote it. */
+	DecodeSession s;
+	decode_stream(&s, CHIAKI_CODEC_H265_HDR, st);
+	log_color("decode, encoder stream", &s);
+	munit_assert_int(s.result.frames, ==, (int)st->count);
+	munit_assert_uint32(s.result.pixel_format, ==, kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange);
+
+	/* 2. With an HDR10 prefix SEI (137 + 144) before each IDR slice, as a PS5 sends it. */
+	inject_hdr10_sei(st);
+	mastering = cll = 0;
+	nal_types(st, &st->frames[0], types, sizeof(types));
+	hevc_sei_types(&st->frames[0], sei, sizeof(sei), &mastering, &cll);
+	munit_logf(MUNIT_LOG_INFO, "injected stream: first frame NAL types %s; SEI payload types %s; 137: %d, 144: %d",
+		types, sei, mastering, cll);
+	munit_assert_int(mastering, ==, 1);
+	munit_assert_int(cll, ==, 1);
+	decode_stream(&s, CHIAKI_CODEC_H265_HDR, st);
+	log_color("decode, injected HDR10 SEI", &s);
+	munit_assert_int(s.result.decode_failures, ==, 0);
+	munit_assert_int(s.result.frames, ==, (int)st->count);
+	munit_assert_uint8(s.result.last_color.color_primaries, ==, 9);
+	munit_assert_uint8(s.result.last_color.transfer_characteristics, ==, 16);
+	munit_assert_uint8(s.result.last_color.matrix_coefficients, ==, 9);
+	stream_free(st);
+	free(st);
+	return MUNIT_OK;
+}
+
+/* Spike measurement: lost and cut frames. Asserts only "no crash" and that the frames after
+ * the next IDR decode. The log shows what VideoToolbox does. */
+static MunitResult loss_probe(ChiakiCodec codec, CMVideoCodecType vt_codec, CFStringRef profile, OSType fmt)
+{
+	EncodeParams p = { vt_codec, profile, fmt, 1280, 720, 30, 10, false };
+	Stream st;
+	encode(&st, &p);
+	char kf[64] = "";
+	for(size_t i = 0, used = 0; i < st.count && used < sizeof(kf) - 4; i++)
+		if(st.frames[i].keyframe)
+			used += (size_t)snprintf(kf + used, sizeof(kf) - used, "%zu ", i);
+	munit_logf(MUNIT_LOG_INFO, "keyframes at: %s", kf);
+	munit_assert_true(st.frames[10].keyframe);
+	munit_assert_true(st.frames[20].keyframe);
+
+	DecodeSession s;
+
+	/* Variant 1: drop frame 3 (a P-frame). */
+	decode_begin(&s, codec);
+	for(size_t i = 0; i < st.count; i++)
+		if(i != 3)
+			decode_push(&s, st.frames[i].data, st.frames[i].size);
+	decode_end(&s);
+	munit_logf(MUNIT_LOG_INFO, "lost P-frame 3: %d frames out of 29 pushed, %d decode failures, %d false returns",
+		s.result.frames, s.result.decode_failures, s.false_returns);
+	munit_assert_int(s.result.frames, >=, 20);
+
+	/* Variant 2: cut frame 13 (a P-frame) to half its size: the end of its slice is missing. */
+	decode_begin(&s, codec);
+	for(size_t i = 0; i < st.count; i++)
+		decode_push(&s, st.frames[i].data, i == 13 ? st.frames[i].size / 2 : st.frames[i].size);
+	decode_end(&s);
+	munit_logf(MUNIT_LOG_INFO, "cut P-frame 13 to half: %d frames out of 30 pushed, %d decode failures, %d false returns",
+		s.result.frames, s.result.decode_failures, s.false_returns);
+	munit_assert_int(s.result.frames, >=, 20);
+
+	/* Variant 3: cut the IDR frame 10 to half its size. */
+	decode_begin(&s, codec);
+	for(size_t i = 0; i < st.count; i++)
+		decode_push(&s, st.frames[i].data, i == 10 ? st.frames[i].size / 2 : st.frames[i].size);
+	decode_end(&s);
+	munit_logf(MUNIT_LOG_INFO, "cut IDR frame 10 to half: %d frames out of 30 pushed, %d decode failures, %d false returns",
+		s.result.frames, s.result.decode_failures, s.false_returns);
+	munit_assert_int(s.result.frames, >=, 10);
+
+	/* Variant 4: zero the middle of P-frame 13 (corrupt slice data, size unchanged). */
+	uint8_t *copy = malloc(st.frames[13].size);
+	munit_assert_not_null(copy);
+	memcpy(copy, st.frames[13].data, st.frames[13].size);
+	for(size_t i = st.frames[13].size / 3; i < st.frames[13].size * 2 / 3; i++)
+		copy[i] = 0x55;
+	decode_begin(&s, codec);
+	for(size_t i = 0; i < st.count; i++)
+		decode_push(&s, i == 13 ? copy : st.frames[i].data, st.frames[i].size);
+	decode_end(&s);
+	free(copy);
+	munit_logf(MUNIT_LOG_INFO, "garbage in P-frame 13: %d frames out of 30 pushed, %d decode failures, %d false returns",
+		s.result.frames, s.result.decode_failures, s.false_returns);
+	munit_assert_int(s.result.frames, >=, 20);
+
+	/* Variant 5: start in the middle of a GOP (no parameter sets yet), as after a lost IDR. */
+	decode_begin(&s, codec);
+	for(size_t i = 5; i < st.count; i++)
+		decode_push(&s, st.frames[i].data, st.frames[i].size);
+	decode_end(&s);
+	munit_logf(MUNIT_LOG_INFO, "start at P-frame 5: %d frames out of 25 pushed, %d decode failures, %d false returns",
+		s.result.frames, s.result.decode_failures, s.false_returns);
+	munit_assert_int(s.result.frames, >=, 20);
+
+	stream_free(&st);
+	return MUNIT_OK;
+}
+
+static MunitResult body_loss_h264(void)
+{
+	return loss_probe(CHIAKI_CODEC_H264, kCMVideoCodecType_H264, kVTProfileLevel_H264_Main_AutoLevel,
+		kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
+}
+
+static MunitResult body_loss_hevc(void)
+{
+	return loss_probe(CHIAKI_CODEC_H265_HDR, kCMVideoCodecType_HEVC, kVTProfileLevel_HEVC_Main10_AutoLevel,
+		kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange);
+}
+
+/* Spike measurement: a new resolution in mid-stream (new parameter sets before an IDR). */
+static MunitResult body_resolution_change(void)
+{
+	EncodeParams p1 = { kCMVideoCodecType_HEVC, kVTProfileLevel_HEVC_Main_AutoLevel,
+		kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, 1280, 720, 10, 10, false };
+	EncodeParams p2 = p1;
+	p2.width = 1920;
+	p2.height = 1080;
+	Stream *a = malloc(sizeof(Stream)), *b = malloc(sizeof(Stream));
+	munit_assert_not_null(a);
+	munit_assert_not_null(b);
+	encode(a, &p1);
+	encode(b, &p2);
+	DecodeSession s;
+	decode_begin(&s, CHIAKI_CODEC_H265);
+	for(size_t i = 0; i < a->count; i++)
+		decode_push(&s, a->frames[i].data, a->frames[i].size);
+	for(size_t i = 0; i < b->count; i++)
+		decode_push(&s, b->frames[i].data, b->frames[i].size);
+	decode_end(&s);
+	munit_logf(MUNIT_LOG_INFO, "resolution change: %d frames, first %zux%zu, last %zux%zu",
+		s.result.frames, s.result.first_width, s.result.first_height, s.result.last_width, s.result.last_height);
+	munit_assert_int(s.result.frames, ==, 20);
+	munit_assert_size(s.result.first_width, ==, 1280);
+	munit_assert_size(s.result.last_width, ==, 1920);
+	munit_assert_size(s.result.last_height, ==, 1080);
+	stream_free(a);
+	stream_free(b);
+	free(a);
+	free(b);
+	return MUNIT_OK;
+}
+
+#define VT_TEST(name, body) \
+	static MunitResult test_##name(const MunitParameter params[], void *user) \
+	{ \
+		(void)params; \
+		(void)user; \
+		return run_isolated("/chiaki/vtdecoder/" #name, body); \
+	}
+
+VT_TEST(decode_h264, body_h264)
+VT_TEST(decode_hevc8, body_hevc)
+VT_TEST(decode_hevc_main10, body_hevc_main10)
+VT_TEST(probe_hdr10, body_hdr10_probe)
+VT_TEST(probe_loss_h264, body_loss_h264)
+VT_TEST(probe_loss_hevc10, body_loss_hevc)
+VT_TEST(probe_resolution_change, body_resolution_change)
+
 MunitTest tests_vtdecoder[] = {
+	{ "/decode_h264", test_decode_h264, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/decode_hevc8", test_decode_hevc8, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/decode_hevc_main10", test_decode_hevc_main10, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/probe_hdr10", test_probe_hdr10, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/probe_loss_h264", test_probe_loss_h264, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/probe_loss_hevc10", test_probe_loss_hevc10, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/probe_resolution_change", test_probe_resolution_change, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ NULL, NULL, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL }
 };
