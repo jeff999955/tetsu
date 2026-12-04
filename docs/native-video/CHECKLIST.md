@@ -13,7 +13,7 @@ Mark a line `[x]` when it passes. Write a problem in `feedback.md` (not committe
 ## 2. Picture
 - [x] 2.1 Sharpness with MetalFX is as good as `ewa_lanczossharp`. (2026-12-04: MetalFX is better than Placebo.)
 - [x] 2.2 Deband removes banding in dark gradients. (2026-12-04: looks good.)
-- [ ] 2.3 Colour adjustment works. (2026-12-04: works, but the sliders change too much: the ranges are the API ranges, not perceptual ranges. Task F.)
+- [x] 2.3 Colour adjustment works. (2026-12-04: the first ranges changed too much. Task F gave perceptual ranges and the double-click reset. The owner tested F: passes.)
 
 ## 3. Timing
 - [x] 3.1 Latency in the stats overlay is the same or lower than `placebo`. (2026-12-04: equal to Placebo.)

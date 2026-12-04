@@ -28,12 +28,11 @@ The pipeline setting applies at the next stream. Metal renderer settings apply l
 
 ## 2. Next steps
 
-1. Owner: check task F. Checklist line 2.3 (new sliders), the double-click reset on a
-   slider and on its value text, and "Reset to Neutral".
-2. Start task T. Then the owner streams and compares with Sony's Remote Play app.
+1. Done (2026-12-04): the owner tested task F. Checklist line 2.3 passes.
+2. Start task T (running, parallel with X: the file sets are disjoint). Then the owner streams and compares with Sony's Remote Play app.
 3. Owner: test "Wi-Fi packet loss" (`settings.packet_loss_reported_max`) at 100 %. If it helps,
    plan a default change.
-4. Start task X when the checklist passes.
+4. Start task X (running: the checklist passes).
 5. Owner: one last stream (SDR, HDR, reconnect).
 6. Coordinator: update README §6 counts, this file, and `PLAN.md` (Steps 4b and 4c done).
 7. Ask the owner, then push the branch and open one PR to `apple-fork`.
