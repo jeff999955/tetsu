@@ -37,7 +37,7 @@ Line counts are from `wc -l` on this branch. The `macos/` counts are from 2026-1
 | `lib/` helpers | 354 FFmpeg, 218 opus | Optional decoders. |
 | `macos/Sources/` Swift | 11,936 | The app `ChiakiMac.app`: screens, settings, session, input. |
 | `macos/Render/` C | 2,467 | The renderer `CChiakiRender`: libplacebo on Vulkan through MoltenVK. |
-| `macos/Tests/` Swift | 1,807 | `chiaki-macos-tests`: the tests over the app code. Step 4b expects 66 of 66. |
+| `macos/Tests/` Swift | 1,807 | `chiaki-macos-tests`: the tests over the app code. Step 4b expects 70 of 70. |
 | `cli/` | 399 | `chiaki-cli`: discover and wake from the terminal. |
 | `test/` | 2,522 | Unit tests over `lib/`: 113 runs, the baseline oracle. |
 
