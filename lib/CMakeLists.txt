@@ -96,7 +96,7 @@ if(APPLE)
 	list(APPEND HEADER_FILES
 		include/chiaki/videoframe.h
 		include/chiaki/vtdecoder.h)
-	list(APPEND SOURCE_FILES src/videoframe.c)
+	list(APPEND SOURCE_FILES src/videoframe.c src/vtdecoder.c)
 	file(GLOB CHIAKI_LIB_VT_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/vt_*.c")
 	list(APPEND SOURCE_FILES ${CHIAKI_LIB_VT_SOURCES})
 endif()
