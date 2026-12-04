@@ -8,15 +8,13 @@
 // ChiakiLog type, not two.
 //
 // <chiaki/config.h> is not listed. It resolves through the search path, where the build
-// folder's generated lib/include comes first (macos/CMakeLists.txt checks the order, and
-// CChiaki.h stops on the stale tracked file).
+// folder's generated lib/include comes first (macos/CMakeLists.txt checks the order).
 
 module CChiaki {
 	header "CChiaki.h"
 	header "../../lib/include/chiaki/session.h"
 	header "../../lib/include/chiaki/discoveryservice.h"
 	header "../../lib/include/chiaki/regist.h"
-	header "../../lib/include/chiaki/ffmpegdecoder.h"
 	header "../../lib/include/chiaki/controller.h"
 	header "../../lib/include/chiaki/log.h"
 	header "../../lib/include/chiaki/random.h"

@@ -9,9 +9,6 @@
 #   ChiakiMac           the app bundle ChiakiMac.app, Sources/App
 #   chiaki-macos-tests  test runner, Tests/**
 
-if(NOT CHIAKI_ENABLE_FFMPEG_DECODER)
-	message(FATAL_ERROR "The macOS app requires CHIAKI_ENABLE_FFMPEG_DECODER=ON")
-endif()
 if(NOT CHIAKI_ENABLE_SPEEX)
 	message(FATAL_ERROR "The macOS app requires speexdsp (brew install speexdsp)")
 endif()
@@ -34,12 +31,6 @@ set(CHIAKI_MAC_LIB_SOURCE_INCLUDE "${CMAKE_SOURCE_DIR}/lib/include")
 if(NOT EXISTS "${CHIAKI_MAC_LIB_GENERATED_INCLUDE}/chiaki/config.h")
 	message(FATAL_ERROR "Generated ${CHIAKI_MAC_LIB_GENERATED_INCLUDE}/chiaki/config.h is missing. "
 		"lib/ must be added before macos/.")
-endif()
-file(STRINGS "${CHIAKI_MAC_LIB_GENERATED_INCLUDE}/chiaki/config.h" _chiaki_mac_cfg
-	REGEX "CHIAKI_LIB_ENABLE_FFMPEG_DECODER")
-if(NOT _chiaki_mac_cfg)
-	message(FATAL_ERROR "${CHIAKI_MAC_LIB_GENERATED_INCLUDE}/chiaki/config.h does not define "
-		"CHIAKI_LIB_ENABLE_FFMPEG_DECODER: it is not the generated config.h")
 endif()
 # chiaki-lib must list its generated include folder before its source include folder, or
 # <chiaki/config.h> resolves to the stale tracked file.
@@ -111,8 +102,7 @@ target_link_libraries(ChiakiMacCore PUBLIC
 	chiaki-lib
 	CChiakiMetalRender
 	chiaki-mac-sdl2
-	PkgConfig::SpeexDSP
-	FFMPEG::avcodec FFMPEG::avutil)
+	PkgConfig::SpeexDSP)
 
 # ---------------------------------------------------------------------------------------
 # ChiakiMac.app
