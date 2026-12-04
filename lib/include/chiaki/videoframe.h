@@ -4,9 +4,9 @@
  * The decoded video frame of the native video path (contract C1 of
  * docs/native-video/README.md).
  *
- * Producers: the VideoToolbox decoder (chiaki/vtdecoder.h) and the FFmpeg adapter in
- * macos/Sources/Session/VideoPath.swift. Consumer: the Metal renderer
- * (macos/RenderMetal/include/chiaki_metal_render.h).
+ * Producer: the VideoToolbox decoder (chiaki/vtdecoder.h). Consumer: the Metal renderer
+ * (macos/RenderMetal/include/chiaki_metal_render.h), through
+ * macos/Sources/Session/VideoPath.swift.
  *
  * Ownership: the consumer owns the frame and calls chiaki_video_frame_release() once.
  */
@@ -48,7 +48,7 @@ typedef struct chiaki_video_hdr_metadata_t
 
 /*
  * Colour description of a frame. The three CICP values are the numbers of ITU-T H.273
- * (the same numbers as FFmpeg's AVCOL_PRI_*, AVCOL_TRC_* and AVCOL_SPC_*).
+ * (the colour_primaries, transfer_characteristics and matrix_coeffs of the VUI).
  * 2 means "unspecified".
  */
 typedef struct chiaki_video_color_t

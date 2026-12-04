@@ -11,7 +11,7 @@ enum VideoPathTests {
 	static let all: [TestCase] = [
 		TestCase("video decoder: VideoToolbox init, sample callback and fini", videoDecoder),
 		TestCase("renderer slot: frames without a renderer are released", slotWithoutRenderer),
-		TestCase("wiring: config pipeline and log line are native", wiring),
+		TestCase("wiring: log line is native; old pipeline key unused", wiring),
 	]
 
 	@MainActor
@@ -67,10 +67,10 @@ enum VideoPathTests {
 		TestEnvironment.clearScratchSuite()
 		defer { TestEnvironment.clearScratchSuite() }
 		let settings = SettingsStore(suiteName: TestEnvironment.scratchSuite)
-		try expectEqual(makeConfig(settings).videoPipeline, .native)
 		// An old stored value of the removed switch changes nothing (VD9)
 		settings.setRawValue("old-value", "settings.video_pipeline")
-		try expectEqual(makeConfig(settings).videoPipeline, .native)
+		_ = makeConfig(settings)
+		try expectEqual(settings.rawValue("settings.video_pipeline") as? String, "old-value")
 		try expectEqual(Session.videoPipelineLogLine, "Video pipeline: native")
 	}
 }

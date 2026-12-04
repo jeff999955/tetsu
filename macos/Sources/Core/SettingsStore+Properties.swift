@@ -54,7 +54,7 @@ extension SettingsStore {
 		"settings.audio_volume",
 		"settings.audio_in_device",
 		"settings.audio_out_device",
-		"settings.hw_decoder",
+		"settings.hw_decoder", // no property: kept so the import copies old values (VD9)
 		"settings.window_type",
 		"settings.custom_resolution_width",
 		"settings.custom_resolution_length",
@@ -269,13 +269,6 @@ extension SettingsStore {
 	public var audioOutDevice: String {
 		get { readString("settings.audio_out_device", default: "") }
 		set { write(newValue, "settings.audio_out_device") }
-	}
-
-	/// The old hardware decoder name. Only `Session.Config` (ConnectConfig.swift) still reads
-	/// it; the VideoToolbox decoder does not use it.
-	public var decoder: String {
-		get { readString("settings.hw_decoder", default: "auto") }
-		set { write(newValue, "settings.hw_decoder") }
 	}
 
 	public var windowType: WindowType {

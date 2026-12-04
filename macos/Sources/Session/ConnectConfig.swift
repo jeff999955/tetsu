@@ -66,33 +66,11 @@ extension Session {
 		return profile
 	}
 
-	/// The hardware decoder name for `chiaki_ffmpeg_decoder_init` (qmlbackend.cpp:678-727).
-	/// A stored name that is not in `available` means "auto", as in Qt. "auto" means
-	/// videotoolbox if it is available. "vulkan" needs a Vulkan device context that the
-	/// renderer API (contract C4) does not give, so it also means videotoolbox. "none" or an
-	/// empty value means the software decoder (nil).
-	static func hardwareDecoderName(_ setting: String,
-		available: [String] = SettingsStore.availableDecoders) -> String? {
-		var name = setting
-		if !name.isEmpty && name != "auto" && name != "none" && !available.contains(name) {
-			name = "auto"
-		}
-		switch name {
-		case "", "none": return nil
-		case "auto", "vulkan": return available.contains("videotoolbox") ? "videotoolbox" : nil
-		default: return name
-		}
-	}
-
 	/// Everything a run needs from SettingsStore.
 	struct Config: Sendable {
 		var videoProfile: ChiakiConnectVideoProfile
 		/// The codec of the decoder: the profile's codec on PS5, always H264 on PS4.
 		var decoderCodec: ChiakiCodec
-		var hardwareDecoder: String?
-		/// The requested video path: `settings.video_pipeline` or `CHIAKI_MAC_VIDEO_PIPELINE`
-		/// (docs/native-video/README.md, C5). `VideoDecoder` checks it and may fall back.
-		var videoPipeline: SettingsStore.VideoPipeline
 		var enableIDROnFECFailure: Bool
 		var enableDualSense: Bool
 		var packetLossMax: Double
@@ -115,8 +93,6 @@ extension Session {
 			let local = Session.isLocalAddress(info.host)
 			videoProfile = Session.videoProfile(settings: settings, isPS5: info.isPS5, local: local)
 			decoderCodec = info.isPS5 ? videoProfile.codec : CHIAKI_CODEC_H264
-			hardwareDecoder = Session.hardwareDecoderName(settings.decoder)
-			videoPipeline = Session.requestedVideoPipeline(settings: settings)
 			enableIDROnFECFailure = settings.iDROnFECFailureEnabled
 			enableDualSense = true
 			packetLossMax = settings.packetLossReportedMax

@@ -63,12 +63,6 @@ public final class SettingsStore {
 			.appendingPathComponent("log", isDirectory: true)
 	}
 
-	// MARK: Decoders
-
-	/// The old hardware decoder choices. Only `Session.hardwareDecoderName` (ConnectConfig.swift)
-	/// still reads them; the VideoToolbox decoder does not use them.
-	public nonisolated static let availableDecoders: [String] = ["none", "videotoolbox", "auto"]
-
 	// MARK: Keys and scopes
 
 	/// The prefix of the per-profile keys of a profile.

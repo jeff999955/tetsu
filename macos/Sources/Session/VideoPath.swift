@@ -14,14 +14,8 @@ import CChiakiMetalRender
 // MARK: - Pipeline name
 
 extension Session {
-	/// The pipeline of a run. Only `native` is left; `Session.Config` still records it.
-	@MainActor
-	static func requestedVideoPipeline(settings: SettingsStore) -> SettingsStore.VideoPipeline {
-		.native
-	}
-
-	/// The log line of each stream (task F): the pipeline that runs.
-	static let videoPipelineLogLine = "Video pipeline: \(SettingsStore.VideoPipeline.native.rawValue)"
+	/// The log line of each stream (task F): the pipeline that runs. Only one is left.
+	static let videoPipelineLogLine = "Video pipeline: native"
 }
 
 // MARK: - Renderer slot and decoder

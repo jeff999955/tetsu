@@ -270,7 +270,6 @@ extension SettingsUI {
 	/// with the same keys in the dot form of SettingsStore.
 	enum SettingsTransfer {
 		static let thisProfileKey = "settings.this_profile"
-		static let decoderKey = "settings.hw_decoder"
 
 		/// The key families of a profile (SettingsStore). Other keys of the domain, such as
 		/// AppKit's "NSWindow Frame …" and panel paths in the app's own domain, are not
@@ -305,12 +304,10 @@ extension SettingsUI {
 		}
 
 		/// `Settings::ExportSettings`: the current profile's keys (hosts and controller mappings
-		/// included), `hw_decoder` set to "auto", and `this_profile`.
+		/// included) and `this_profile`.
 		@MainActor
 		static func exportProfile(_ settings: SettingsStore) -> [String: Any] {
 			var out = currentProfileValues(settings)
-			// a platform-specific decoder could crash on another platform (settings.cpp)
-			out[decoderKey] = "auto"
 			out[thisProfileKey] = settings.currentProfile
 			return out
 		}
