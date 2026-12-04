@@ -27,3 +27,9 @@ add_executable(chiaki-unit ${CHIAKI_UNIT_SOURCES})
 add_test(NAME unit COMMAND chiaki-unit)
 
 target_link_libraries(chiaki-unit chiaki-lib munit)
+
+if(IOS)
+	# A plain executable, not an app bundle (the iOS default): the Simulator runs it with
+	# `xcrun simctl spawn <device> chiaki-unit --no-fork` (scripts/build-ipados.sh -u).
+	set_target_properties(chiaki-unit PROPERTIES MACOSX_BUNDLE OFF)
+endif()
