@@ -1,6 +1,7 @@
 // Tests of task U: the value rules of the settings screens.
 
 import Foundation
+import SwiftUI
 import CChiaki
 @testable import ChiakiMacCore
 
@@ -19,6 +20,8 @@ enum SettingsUITests {
 		TestCase("key map: set, default, reset", keyMap),
 		TestCase("stream: resolution resets bitrate; slider values", streamValues),
 		TestCase("display: peak and contrast modes", displayValues),
+		TestCase("video pipeline: each choice writes settings.video_pipeline", videoPipelineChoices),
+		TestCase("video pipeline: placebo rows only for placebo", videoPipelinePlaceboRows),
 	]
 
 	// MARK: Helpers
@@ -372,5 +375,37 @@ enum SettingsUITests {
 		try expectEqual(SettingsUI.DisplayValues.contrastValue(for: .numeric), 1000)
 		try expectEqual(SettingsUI.DisplayValues.primaries.count, 18)
 		try expectEqual(SettingsUI.DisplayValues.transfers.count, 17)
+	}
+
+	// MARK: Video pipeline (task U of docs/native-video)
+
+	@MainActor
+	static func videoPipelineChoices() throws {
+		try withScratchStore { s in
+			let choices = SettingsUI.VideoPipelineValues.choices
+			try expectEqual(choices.map(\.value), SettingsStore.VideoPipeline.allCases)
+			try expectEqual(Set(choices.map(\.label)).count, choices.count)
+			let binding = Bindable(s).videoPipeline
+			try expectEqual(binding.wrappedValue, .placebo)
+			let raw = ["ffmpeg-metal", "native", "placebo"]
+			for (value, expected) in zip([SettingsStore.VideoPipeline.ffmpegMetal, .native, .placebo], raw) {
+				binding.wrappedValue = value
+				try expectEqual(s.rawValue("settings.video_pipeline") as? String, expected)
+				try expectEqual(s.videoPipeline, value)
+			}
+		}
+	}
+
+	@MainActor
+	static func videoPipelinePlaceboRows() throws {
+		try withScratchStore { s in
+			try expect(SettingsUI.VideoPipelineValues.showsPlaceboRows(s), "placebo rows hidden by default")
+			s.videoPipeline = .ffmpegMetal
+			try expect(!SettingsUI.VideoPipelineValues.showsPlaceboRows(s), "placebo rows shown for ffmpeg-metal")
+			s.videoPipeline = .native
+			try expect(!SettingsUI.VideoPipelineValues.showsPlaceboRows(s), "placebo rows shown for native")
+			s.videoPipeline = .placebo
+			try expect(SettingsUI.VideoPipelineValues.showsPlaceboRows(s), "placebo rows hidden for placebo")
+		}
 	}
 }
