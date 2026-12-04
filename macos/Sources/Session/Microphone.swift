@@ -1,9 +1,10 @@
 // The microphone: the port of InitMic, QueueMicData, DrainMicRingBuffer, ProcessMicFrame and
-// ReadMic (gui/src/streamsession.cpp:1102-1426). SDL2 capture, speexdsp noise and echo
-// suppression, and the opus encoder of lib/.
+// ReadMic (gui/src/streamsession.cpp:1102-1426). The capture device of the platform
+// (`MicrophoneCaptureBackend`, made by `Backends.makeMicrophoneCapture`: SDL2 on macOS,
+// AVAudioEngine on iOS), speexdsp noise and echo suppression, and the opus encoder of lib/.
 //
-// SDL calls the capture callback on its audio thread. The data goes into a ring buffer and a
-// private serial queue encodes it. Audio never goes through the main actor (contract C6).
+// The backend calls the capture closure on its audio thread. The data goes into a ring buffer
+// and a private serial queue encodes it. Audio never goes through the main actor (contract C6).
 
 import AVFoundation
 import Foundation
@@ -65,10 +66,11 @@ extension Session {
 		private var echoState: OpaquePointer?
 		private var preprocessState: OpaquePointer?
 		private let encodeQueue = DispatchQueue(label: "chiaki.mic.encode", qos: .userInteractive)
+		/// The capture device (`Backends.makeMicrophoneCapture`).
+		private let capture: any MicrophoneCaptureBackend
 
 		// Guarded by `lock`
 		private let lock = NSLock()
-		private var device: SDL_AudioDeviceID = 0
 		private var active = false
 		private var muted = true
 		private var ring = ByteRing()
@@ -87,6 +89,7 @@ extension Session {
 			speechProcessing = config.speechProcessing
 			deviceName = config.audioInDevice
 			bufferSize = config.audioBufferSize
+			capture = Backends.makeMicrophoneCapture()
 			encoder = .allocate(capacity: 1)
 			chiaki_opus_encoder_init(encoder, log.pointer)
 			var header = ChiakiAudioHeader()
@@ -111,7 +114,7 @@ extension Session {
 
 		/// The mic sample rate (`opus_encoder.audio_header.rate`).
 		var rate: UInt32 { encoder.pointee.audio_header.rate }
-		var isOpen: Bool { lock.withLock { device != 0 } }
+		var isOpen: Bool { capture.isOpen }
 
 		/// Call after the session is joined.
 		func fini() {
@@ -143,67 +146,30 @@ extension Session {
 				echoQueue.removeAll()
 			}
 
-			var spec = SDL_AudioSpec()
-			spec.freq = Int32(rate)
-			spec.channels = UInt8(channels)
-			spec.format = SDL_AudioFormat(AUDIO_S16SYS)
-			spec.samples = UInt16(truncatingIfNeeded: bufferSize / 4)
-			spec.callback = microphoneCaptureCallback
-			spec.userdata = CallbackBox.userPointer(self)
-
-			var obtained = SDL_AudioSpec()
-			var name = deviceName
-			var dev = Self.openDevice(name, &spec, &obtained)
-			if dev == 0 {
-				AppLog.app.error("Failed to open Microphone '\(name, privacy: .public)': \(String(cString: SDL_GetError()), privacy: .public)")
-				if name.isEmpty { return false }
-				name = ""
-				dev = Self.openDevice(nil, &spec, &obtained)
-				if dev == 0 {
-					AppLog.app.error("Failed to open default Microphone: \(String(cString: SDL_GetError()), privacy: .public)")
-					return false
-				}
+			// The closure holds the microphone until `close` drops it (`capture.close()`).
+			let opened = capture.open(rate: rate, channels: channels, bufferSize: bufferSize,
+				deviceName: deviceName) { [self] data in
+				queueCaptured(data)
 			}
-			if name.isEmpty { name = "Auto" }
-			lock.withLock {
-				device = dev
-				active = true
-			}
-			AppLog.app.info("Microphone '\(name, privacy: .public)' opened with \(obtained.channels) channels @ \(obtained.freq) Hz, buffer size \(obtained.size)")
+			guard opened else { return false }
+			lock.withLock { active = true }
 			return true
-		}
-
-		private static func openDevice(_ name: String?, _ spec: inout SDL_AudioSpec, _ obtained: inout SDL_AudioSpec) -> SDL_AudioDeviceID {
-			if let name, !name.isEmpty {
-				return name.withCString { SDL_OpenAudioDevice($0, 1, &spec, &obtained, 0) }
-			}
-			return SDL_OpenAudioDevice(nil, 1, &spec, &obtained, 0)
 		}
 
 		/// Pauses the capture while muted.
 		func setMuted(_ muted: Bool) {
-			let dev: SDL_AudioDeviceID = lock.withLock {
-				self.muted = muted
-				return device
-			}
-			if dev != 0 {
-				SDL_PauseAudioDevice(dev, muted ? 1 : 0)
-			}
+			lock.withLock { self.muted = muted }
+			capture.setMuted(muted)
 		}
 
 		/// Closes the device (`mic_active = false`). Safe to call more than once.
 		func close() {
-			let dev: SDL_AudioDeviceID = lock.withLock {
+			lock.withLock {
 				active = false
-				let d = device
-				device = 0
 				ring.clear()
 				echoQueue.removeAll()
-				return d
 			}
-			if dev != 0 {
-				SDL_CloseAudioDevice(dev)
-			}
+			capture.close()
 		}
 
 		/// The echo reference from the audio output (`PushAudioFrame`, speex part): stereo
@@ -225,8 +191,8 @@ extension Session {
 			}
 		}
 
-		/// `QueueMicData`: on SDL's audio thread.
-		fileprivate func queueCaptured(_ data: UnsafeRawBufferPointer) {
+		/// `QueueMicData`: on the capture backend's audio thread.
+		private func queueCaptured(_ data: UnsafeRawBufferPointer) {
 			var scheduleDrain = false
 			var logOverflow = false
 			lock.withLock {
@@ -315,10 +281,4 @@ extension Session {
 			return true
 		}
 	}
-}
-
-/// The SDL capture callback (`spec.callback` of InitMic), on SDL's audio thread.
-private let microphoneCaptureCallback: SDL_AudioCallback = { user, stream, len in
-	guard let stream, len > 0, let mic = CallbackBox.object(user, as: Session.Microphone.self) else { return }
-	mic.queueCaptured(UnsafeRawBufferPointer(start: stream, count: Int(len)))
 }
