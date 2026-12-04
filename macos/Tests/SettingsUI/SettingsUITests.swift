@@ -22,6 +22,10 @@ enum SettingsUITests {
 		TestCase("display: peak and contrast modes", displayValues),
 		TestCase("video pipeline: each choice writes settings.video_pipeline", videoPipelineChoices),
 		TestCase("video pipeline: placebo rows only for placebo", videoPipelinePlaceboRows),
+		TestCase("metal screen: the controls cover every metal key", metalControlKeys),
+		TestCase("metal screen: each picker and toggle writes its key", metalPickersAndToggles),
+		TestCase("metal screen: each slider writes its key", metalSliders),
+		TestCase("metal screen: deband and colour rows show by rule", metalVisibility),
 	]
 
 	// MARK: Helpers
@@ -406,6 +410,97 @@ enum SettingsUITests {
 			try expect(!SettingsUI.VideoPipelineValues.showsPlaceboRows(s), "placebo rows shown for native")
 			s.videoPipeline = .placebo
 			try expect(SettingsUI.VideoPipelineValues.showsPlaceboRows(s), "placebo rows hidden for placebo")
+		}
+	}
+
+	// MARK: Metal renderer screen (task U of docs/native-video)
+
+	@MainActor
+	static func metalControlKeys() throws {
+		let keys = SettingsUI.MetalValues.controlKeys
+		try expectEqual(keys.count, Set(keys).count)
+		try expectEqual(Set(keys), Set(SettingsStore.metalSettingKeys))
+		try expectEqual(SettingsUI.MetalValues.upscalers.map(\.value), SettingsStore.MetalUpscaler.allCases)
+		try expectEqual(SettingsUI.MetalValues.downscalers.map(\.value), SettingsStore.MetalDownscaler.allCases)
+		try expectEqual(SettingsUI.MetalValues.debandPresets.map(\.value), SettingsStore.MetalDebandPreset.allCases)
+	}
+
+	@MainActor
+	static func metalPickersAndToggles() throws {
+		try withScratchStore { s in
+			let b = Bindable(s)
+			for choice in SettingsUI.MetalValues.upscalers.reversed() {
+				b.metalUpscaler.wrappedValue = choice.value
+				try expectEqual(s.rawValue("metal_settings.upscaler") as? String, choice.value.rawValue)
+			}
+			for choice in SettingsUI.MetalValues.downscalers.reversed() {
+				b.metalDownscaler.wrappedValue = choice.value
+				try expectEqual(s.rawValue("metal_settings.downscaler") as? String, choice.value.rawValue)
+			}
+			for choice in SettingsUI.MetalValues.debandPresets.reversed() {
+				b.metalDebandPreset.wrappedValue = choice.value
+				try expectEqual(s.rawValue("metal_settings.deband_preset") as? String, choice.value.rawValue)
+			}
+			try expectEqual(s.rawValue("metal_settings.upscaler") as? String, "metalfx")
+			try expectEqual(s.rawValue("metal_settings.deband_preset") as? String, "none")
+			b.metalDebandEnabled.wrappedValue = false
+			try expectEqual(s.rawValue("metal_settings.deband") as? Bool, false)
+			b.metalColorAdjustmentEnabled.wrappedValue = false
+			try expectEqual(s.rawValue("metal_settings.color_adjustment") as? Bool, false)
+			// The Metal controls leave the placebo keys alone (C6).
+			try expect(!s.dictionaryRepresentation().keys.contains { $0.hasPrefix("placebo_settings.") },
+				"a metal control wrote a placebo key")
+		}
+	}
+
+	@MainActor
+	static func metalSliders() throws {
+		try withScratchStore { s in
+			for spec in SettingsUI.MetalValues.debandSliders + SettingsUI.MetalValues.colorSliders {
+				try expect(spec.range.lowerBound < spec.range.upperBound, "\(spec.key): empty range")
+				let binding = spec.binding(s)
+				let value = spec.range.upperBound
+				binding.wrappedValue = value
+				if spec.key == "metal_settings.deband_iterations" {
+					try expectEqual(s.rawValue(spec.key) as? Int, 16)
+					binding.wrappedValue = 2.6
+					try expectEqual(s.rawValue(spec.key) as? Int, 3)
+					try expectEqual(s.metalDebandIterations, 3)
+				} else {
+					try expectEqual(s.rawValue(spec.key) as? Double, value)
+					try expectEqual(binding.wrappedValue, value)
+				}
+			}
+			let p = s.metalRenderParams()
+			try expectEqual(p.deband_threshold, 1000)
+			try expectEqual(p.brightness, 1)
+			try expectEqual(p.temperature, Float(5.286))
+		}
+	}
+
+	@MainActor
+	static func metalVisibility() throws {
+		try withScratchStore { s in
+			try expect(SettingsUI.MetalValues.debandDetails(s), "deband sliders hidden by default")
+			try expect(SettingsUI.MetalValues.colorDetails(s), "colour sliders hidden by default")
+			s.metalDebandPreset = .default
+			try expect(!SettingsUI.MetalValues.debandDetails(s), "deband sliders shown for the Default preset")
+			s.metalDebandPreset = .none
+			s.metalDebandEnabled = false
+			try expect(!SettingsUI.MetalValues.debandDetails(s), "deband sliders shown while debanding is off")
+			s.metalColorAdjustmentEnabled = false
+			try expect(!SettingsUI.MetalValues.colorDetails(s), "colour sliders shown while adjustment is off")
+
+			try expect(!SettingsUI.VideoPipelineValues.showsMetalRows(s), "metal row shown for placebo")
+			s.videoPipeline = .native
+			try expect(SettingsUI.VideoPipelineValues.showsMetalRows(s), "metal row hidden for native")
+			try expect(!SettingsUI.VideoPipelineValues.needsHardwareDecoder(s), "decoder note shown for native")
+			s.videoPipeline = .ffmpegMetal
+			try expect(SettingsUI.VideoPipelineValues.showsMetalRows(s), "metal row hidden for ffmpeg-metal")
+			s.decoder = ""
+			try expect(SettingsUI.VideoPipelineValues.needsHardwareDecoder(s), "decoder note hidden for none")
+			s.decoder = "auto"
+			try expect(!SettingsUI.VideoPipelineValues.needsHardwareDecoder(s), "decoder note shown for auto")
 		}
 	}
 }

@@ -8,6 +8,7 @@ extension SettingsUI {
 		@Bindable var settings: SettingsStore
 		@State private var showPlacebo = false
 		@State private var showDisplay = false
+		@State private var showMetal = false
 
 		// No window mode picker: the stream starts in a normal window (D14)
 		var body: some View {
@@ -44,8 +45,16 @@ extension SettingsUI {
 				if VideoPipelineValues.showsPlaceboRows(settings) {
 					placeboSection
 				}
+				if VideoPipelineValues.showsMetalRows(settings) {
+					metalSection
+				}
 			}
 			.formStyle(.grouped)
+			.sheet(isPresented: $showMetal) {
+				SheetFrame(title: "Metal Renderer Settings", isPresented: $showMetal) {
+					MetalSettingsView(settings: settings)
+				}
+			}
 			.sheet(isPresented: $showPlacebo) {
 				SheetFrame(title: "Placebo Renderer Settings", isPresented: $showPlacebo) {
 					PlaceboSettingsView(settings: settings)
@@ -54,6 +63,21 @@ extension SettingsUI {
 			.sheet(isPresented: $showDisplay) {
 				SheetFrame(title: "Display Settings", isPresented: $showDisplay) {
 					DisplaySettingsView(settings: settings)
+				}
+			}
+		}
+
+		/// The Metal renderer row. Only the ffmpeg-metal and native pipelines use it (VD8).
+		private var metalSection: some View {
+			Section {
+				Row("Metal Renderer Settings") {
+					Button("Open") { showMetal = true }
+				}
+			} footer: {
+				if VideoPipelineValues.needsHardwareDecoder(settings) {
+					Text("FFmpeg + Metal needs a hardware decoder. With \"none\", the stream uses Placebo.")
+						.font(.caption)
+						.foregroundStyle(.secondary)
 				}
 			}
 		}
@@ -132,6 +156,16 @@ extension SettingsUI {
 		/// swap, custom renderer settings, display settings) show only for placebo.
 		@MainActor static func showsPlaceboRows(_ s: SettingsStore) -> Bool {
 			s.videoPipeline == .placebo
+		}
+
+		/// The "Metal Renderer Settings: Open" row shows for ffmpeg-metal and native.
+		@MainActor static func showsMetalRows(_ s: SettingsStore) -> Bool {
+			s.videoPipeline != .placebo
+		}
+
+		/// ffmpeg-metal with the software decoder ("none") falls back to placebo (C4).
+		@MainActor static func needsHardwareDecoder(_ s: SettingsStore) -> Bool {
+			s.videoPipeline == .ffmpegMetal && Session.hardwareDecoderName(s.decoder) == nil
 		}
 	}
 
