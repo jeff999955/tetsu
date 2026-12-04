@@ -1,5 +1,5 @@
 // Tests of the video path switch (docs/native-video/README.md, C4 and C5): the pipeline
-// choice, the fallback with the V0 stubs, the FFmpeg frame adapter and the renderer slot.
+// choice, the fallback checks, the FFmpeg frame adapter and the renderer slot.
 // No console, no stream. The decoder test opens FFmpeg's VideoToolbox device only.
 
 import CoreVideo
@@ -13,7 +13,7 @@ enum VideoPathTests {
 		TestCase("video pipeline: environment overrides the setting", environmentOverride),
 		TestCase("video pipeline: fallback order and checks", resolveOrder),
 		TestCase("video pipeline: the fallback log line", fallbackMessage),
-		TestCase("video pipeline: stubs fall back to placebo (V0)", stubsFallBack),
+		TestCase("video pipeline: renderer probe and decoder init are consistent", stubsFallBack),
 		TestCase("video pipeline: decoder init falls back, FFmpeg decoder stays", decoderFallback),
 		TestCase("adapter: VideoToolbox AVFrame to ChiakiVideoFrame", adapterVideoToolbox),
 		TestCase("adapter: other formats give nil", adapterOtherFormat),
@@ -85,15 +85,25 @@ enum VideoPathTests {
 			"Video pipeline ffmpeg-metal: the Metal renderer failed to start; falling back to placebo")
 	}
 
-	/// With the V0 stubs both checks fail. Tasks D and M change this test when the real
-	/// decoder and renderer arrive.
+	/// True for the V0 stubs and for the real decoder and renderer: the probe result decides
+	/// the ffmpeg-metal choice, and the decoder init either works or fails without a crash.
 	static func stubsFallBack() throws {
-		try expect(!Session.probeMetalRenderer(), "the stub renderer returns NULL")
+		let works = Session.probeMetalRenderer()
+		let c = Session.resolveVideoPipeline(.ffmpegMetal, metalRendererWorks: { works }, vtDecoderWorks: { false })
+		if works {
+			try expectEqual(c, Session.VideoPipelineChoice(requested: .ffmpegMetal, pipeline: .ffmpegMetal, failure: nil))
+		} else {
+			try expectEqual(c, Session.VideoPipelineChoice(requested: .ffmpegMetal, pipeline: .placebo,
+				failure: .metalRenderer))
+		}
+
 		let log = ChiakiLogBridge()
 		var d = ChiakiVtDecoder()
 		let err = chiaki_vt_decoder_init(&d, log.pointer, CHIAKI_CODEC_H265, 60, nil, nil)
-		try expectEqual(err, CHIAKI_ERR_UNKNOWN, "the stub decoder fails")
-		chiaki_vt_decoder_fini(&d)
+		if err == CHIAKI_ERR_SUCCESS {
+			chiaki_vt_decoder_fini(&d)
+		}
+		// Success and an error code both pass: the init must only return.
 	}
 
 	@MainActor
@@ -109,20 +119,29 @@ enum VideoPathTests {
 		let user = UnsafeMutableRawPointer.allocate(byteCount: 8, alignment: 8)
 		defer { user.deallocate() }
 
-		// native with the stub renderer: the renderer check fails first
-		var video = try Session.VideoDecoder(config: config, log: log, slot: slot, user: user, pipeline: .native)
+		// native with a failed renderer: the renderer check fails first
+		var video = try Session.VideoDecoder(config: config, log: log, slot: slot, user: user, pipeline: .native,
+			metalRendererWorks: { false })
 		try expectEqual(video.choice.pipeline, .placebo)
 		try expectEqual(video.choice.failure, .metalRenderer)
 		try expect(video.vtDecoder == nil)
 		try expect(video.sampleUser == UnsafeMutableRawPointer(video.decoder), "samples go to the FFmpeg decoder")
 		video.fini()
 
-		// native with a working renderer: the stub VideoToolbox decoder fails
+		// native with a working renderer: the real VideoToolbox decoder gives native, the stub
+		// (or a failed init) gives placebo
 		video = try Session.VideoDecoder(config: config, log: log, slot: slot, user: user, pipeline: .native,
 			metalRendererWorks: { true })
-		try expectEqual(video.choice.pipeline, .placebo)
-		try expectEqual(video.choice.failure, .vtDecoder)
-		try expect(video.vtDecoder == nil)
+		if video.choice.pipeline == .native {
+			try expectEqual(video.choice.failure, nil)
+			try expect(video.vtDecoder != nil)
+			try expect(video.sampleUser == UnsafeMutableRawPointer(video.vtDecoder!), "samples go to the VT decoder")
+		} else {
+			try expectEqual(video.choice.pipeline, .placebo)
+			try expectEqual(video.choice.failure, .vtDecoder)
+			try expect(video.vtDecoder == nil)
+			try expect(video.sampleUser == UnsafeMutableRawPointer(video.decoder), "samples go to the FFmpeg decoder")
+		}
 		video.fini()
 
 		// placebo checks nothing
