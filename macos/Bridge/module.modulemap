@@ -38,3 +38,10 @@ module CChiakiRender {
 	header "../Render/include/chiaki_render.h"
 	export *
 }
+
+// The Metal renderer (docs/native-video/README.md, C3). Its includes of the lib/ headers and
+// of chiaki_render_common.h become imports of CChiaki and CChiakiRenderCommon.
+module CChiakiMetalRender {
+	header "../RenderMetal/include/chiaki_metal_render.h"
+	export *
+}
