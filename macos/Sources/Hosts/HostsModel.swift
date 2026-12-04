@@ -193,11 +193,16 @@ extension Hosts {
 
 		/// The registered manual hosts get their own discovery service.
 		func syncManualServices() {
+			#if os(macOS)
 			let registered = settings.registeredHosts
 			let addresses = settings.manualHosts.filter { host in
 				host.registered && registered.contains { $0.serverMac == host.registeredMac }
 			}.map(\.host)
 			discovery.setManualAddresses(Set(addresses))
+			#else
+			// C6: every manual host gets a unicast probe, registered or not (no broadcast)
+			discovery.setManualAddresses(Set(Hosts.unicastProbeAddresses(manual: settings.manualHosts)))
+			#endif
 		}
 
 		@ObservationIgnored private var loggedHostIds = Set<String>()

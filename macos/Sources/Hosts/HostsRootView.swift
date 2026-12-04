@@ -147,8 +147,13 @@ extension Hosts {
 			HStack(spacing: 8) {
 				Image(systemName: "exclamationmark.triangle.fill")
 					.foregroundStyle(.yellow)
+				#if os(macOS)
 				Text("ChiakiMac cannot reach the local network. Allow ChiakiMac in System Settings > Privacy & Security > Local Network.")
 					.font(.callout)
+				#else
+				Text("ChiakiPad cannot reach the local network. Allow ChiakiPad in Settings > Privacy & Security > Local Network.")
+					.font(.callout)
+				#endif
 				Spacer()
 				Button("Open Settings") {
 					#if os(macOS)
