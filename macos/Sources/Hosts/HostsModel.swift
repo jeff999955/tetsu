@@ -173,6 +173,13 @@ extension Hosts {
 		/// The view appeared: run discovery if it is enabled and no stream runs.
 		func start(navigator: (any AppNavigating)?) {
 			self.navigator = navigator
+			#if os(iOS)
+			// C7: a profile that the owner copied into Documents; once per launch, then deleted
+			let outcomes = SettingsUI.PadProfileFiles.importFromDocumentsOnLaunch(into: settings)
+			if let text = SettingsUI.PadProfileFiles.message(for: outcomes) {
+				message = Message(title: text.title, text: text.text)
+			}
+			#endif
 			discovery.setLogLevel(ChiakiLogBridge.levelMask(verbose: settings.logVerbose))
 			syncManualServices()
 			let streaming = navigator?.isStreaming ?? false
