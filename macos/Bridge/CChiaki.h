@@ -27,6 +27,10 @@
 #include <chiaki/videoframe.h>
 #include <chiaki/vtdecoder.h>
 
+/* AVMasteringDisplayMetadata and AVContentLightMetadata, for the frame adapter in
+ * Sources/Session/VideoPath.swift (docs/native-video/README.md, C4) */
+#include <libavutil/mastering_display_metadata.h>
+
 #include <SDL.h>
 
 #include <speex/speex_echo.h>
