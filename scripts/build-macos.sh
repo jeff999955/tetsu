@@ -18,8 +18,8 @@
 # runs chiaki-unit and chiaki-macos-tests. cli/ stays off: argp.h is missing on macOS.
 #
 # Prerequisites (once):
-#   brew install cmake ninja pkg-config ffmpeg openssl@3 opus \
-#       sdl2 libplacebo little-cms2 speexdsp protobuf protobuf@29 nasm
+#   brew install cmake ninja pkg-config openssl@3 opus \
+#       sdl2 speexdsp protobuf protobuf@29 nasm
 #   git submodule update --init --recursive
 # The script creates .venv with Python protobuf matched to protoc (see BASELINE.md §8).
 #
@@ -146,7 +146,7 @@ EOF
 fi
 
 echo "==> Building"
-CPATH="$P/opt/ffmpeg/include${CPATH:+:$CPATH}" cmake --build "$build_dir"
+cmake --build "$build_dir"
 
 if (( run_tests )); then
 	echo "==> Running tests (expected: 113 of 113)"

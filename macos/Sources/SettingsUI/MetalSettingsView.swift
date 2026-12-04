@@ -1,9 +1,8 @@
 // The "Metal Renderer Settings" screen: the settings that VD8 keeps for the Metal path
-// (docs/native-video/README.md, C6 and VD8). The Video tab opens it for the ffmpeg-metal and
-// native pipelines.
+// (docs/native-video/README.md, C6 and VD8). The Video tab opens it.
 //
 // The sliders show perceptual units (task F): %, ×, degrees and K. The stored values stay the
-// libplacebo API values that the renderer reads, so the keys need no migration.
+// values of `ChiakiMtlRenderParams` that the renderer reads, so the keys need no migration.
 //
 // The other kept settings already have a control, so this screen does not repeat them:
 // vertical sync (Video tab), display mode and zoom factor (stream menu), stream stats
@@ -114,7 +113,7 @@ extension SettingsUI {
 		}
 
 		/// One slider: its stored key (without the profile prefix), its range in the shown unit
-		/// and the mapping between the shown value and the stored (libplacebo API) value.
+		/// and the mapping between the shown value and the stored (`ChiakiMtlRenderParams`) value.
 		struct Slider: Sendable {
 			let title: String
 			let key: String
@@ -177,7 +176,7 @@ extension SettingsUI {
 			stored > 0 ? log2(stored) : -.infinity
 		}
 
-		/// Degrees in −180 … 180 of a stored hue in radians. The placebo-range slider stored
+		/// Degrees in −180 … 180 of a stored hue in radians. The slider before task F stored
 		/// 0 … 2π, so 6.0 rad shows as −16°. `post.c` uses cos and sin, so the stored angle
 		/// may be negative.
 		static func hueDegrees(_ stored: Double) -> Double {
@@ -200,7 +199,7 @@ extension SettingsUI {
 			Choice(value: .lanczos, label: "Lanczos"),
 			Choice(value: .bilinear, label: "Bilinear"),
 		]
-		/// "Custom" uses the four deband sliders, "Default" uses libplacebo's values.
+		/// "Custom" uses the four deband sliders, "Default" uses the renderer's built-in values.
 		static let debandPresets: [Choice<SettingsStore.MetalDebandPreset>] = [
 			Choice(value: .none, label: "Custom"),
 			Choice(value: .default, label: "Default"),
@@ -222,7 +221,7 @@ extension SettingsUI {
 				toStored: { $0 }, fromStored: { $0 }) { Bindable($0).metalDebandGrain },
 		]
 
-		/// Perceptual ranges (task F). The stored values stay the libplacebo API values.
+		/// Perceptual ranges (task F). The stored values stay the `ChiakiMtlRenderParams` values.
 		static let colorSliders: [Slider] = [
 			Slider(title: "Brightness:", key: "metal_settings.color_adjustment_brightness", range: -25...25, step: 1,
 				neutral: 0, snaps: true, defaultText: "(0 %)", text: { signed($0, " %") },
@@ -256,10 +255,9 @@ extension SettingsUI {
 			s.metalTemperature = 0
 		}
 
-		/// The keys that the controls of this screen and the Video tab's pipeline picker write.
+		/// The keys that the controls of this screen write.
 		/// The tests compare it with `SettingsStore.metalSettingKeys`.
 		static let controlKeys: [String] = [
-			"settings.video_pipeline",
 			"metal_settings.upscaler",
 			"metal_settings.downscaler",
 			"metal_settings.deband",

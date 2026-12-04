@@ -4,32 +4,22 @@
 #ifndef CHIAKI_MAC_CCHIAKI_H
 #define CHIAKI_MAC_CCHIAKI_H
 
-/* Must be the generated file from the build folder. The stale tracked
- * lib/include/chiaki/config.h (AGENTS.md section 5) lacks this macro. */
+/* Must be the generated file from the build folder, not the stale tracked
+ * lib/include/chiaki/config.h (AGENTS.md section 5). macos/CMakeLists.txt checks the
+ * include order. */
 #include <chiaki/config.h>
-#if !defined(CHIAKI_LIB_ENABLE_FFMPEG_DECODER)
-#error "Stale lib/include/chiaki/config.h found first. The build folder's lib/include must come first."
-#endif
-#if !CHIAKI_LIB_ENABLE_FFMPEG_DECODER
-#error "The macOS app needs lib/ built with CHIAKI_ENABLE_FFMPEG_DECODER=ON"
-#endif
 
 #include <chiaki/common.h>
 #include <chiaki/log.h>
 #include <chiaki/session.h>
 #include <chiaki/discoveryservice.h>
 #include <chiaki/regist.h>
-#include <chiaki/ffmpegdecoder.h>
 #include <chiaki/controller.h>
 #include <chiaki/random.h>
 #include <chiaki/opusdecoder.h>
 #include <chiaki/opusencoder.h>
 #include <chiaki/videoframe.h>
 #include <chiaki/vtdecoder.h>
-
-/* AVMasteringDisplayMetadata and AVContentLightMetadata, for the frame adapter in
- * Sources/Session/VideoPath.swift (docs/native-video/README.md, C4) */
-#include <libavutil/mastering_display_metadata.h>
 
 #include <SDL.h>
 

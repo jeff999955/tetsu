@@ -1,22 +1,20 @@
 // Clang modules for the Swift code (contract C1, step W0.4).
 //
 // The Swift targets get macos/Bridge on their search path, so `import CChiaki` and
-// `import CChiakiRender` find this file. Paths are relative to this folder.
+// `import CChiakiMetalRender` find this file. Paths are relative to this folder.
 //
-// The lib/ headers are members of CChiaki. chiaki_render.h includes some of them, so in
-// CChiakiRender those includes become imports of CChiaki, and Swift sees one ChiakiLog
-// type, not two.
+// The lib/ headers are members of CChiaki. chiaki_metal_render.h includes some of them, so
+// in CChiakiMetalRender those includes become imports of CChiaki, and Swift sees one
+// ChiakiLog type, not two.
 //
 // <chiaki/config.h> is not listed. It resolves through the search path, where the build
-// folder's generated lib/include comes first (macos/CMakeLists.txt checks the order, and
-// CChiaki.h stops on the stale tracked file).
+// folder's generated lib/include comes first (macos/CMakeLists.txt checks the order).
 
 module CChiaki {
 	header "CChiaki.h"
 	header "../../lib/include/chiaki/session.h"
 	header "../../lib/include/chiaki/discoveryservice.h"
 	header "../../lib/include/chiaki/regist.h"
-	header "../../lib/include/chiaki/ffmpegdecoder.h"
 	header "../../lib/include/chiaki/controller.h"
 	header "../../lib/include/chiaki/log.h"
 	header "../../lib/include/chiaki/random.h"
@@ -27,15 +25,9 @@ module CChiaki {
 	export *
 }
 
-// The types that both renderers share (docs/native-video/README.md, C3). A module of its
-// own, so CChiakiRender and CChiakiMetalRender import one ChiakiRenderMode, not two.
+// The renderer types (docs/native-video/README.md, C3): ChiakiRenderMode and ChiakiRenderStats.
 module CChiakiRenderCommon {
 	header "../RenderMetal/include/chiaki_render_common.h"
-	export *
-}
-
-module CChiakiRender {
-	header "../Render/include/chiaki_render.h"
 	export *
 }
 

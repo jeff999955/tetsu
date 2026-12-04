@@ -1,13 +1,13 @@
 // Settings of the native video path (docs/native-video/README.md, C5 and C6).
 //
-// - `videoPipeline` (key `settings.video_pipeline`) chooses the video path. Session reads it
-//   (macos/Sources/Session/VideoPath.swift); `CHIAKI_MAC_VIDEO_PIPELINE` overrides it there.
+// - One video path is left (task X): `VideoPipeline` has the value `native` only. The old
+//   key `settings.video_pipeline` stays in the domain, unused (VD9).
 // - The Metal renderer settings are the ones that VD8 keeps. Their keys have the prefix
 //   `metal_settings.` and belong to the current profile. The app writes them, Qt never did,
 //   so the values use plain plist types: strings for the enums, Bool, Int and Double.
 // - vsync and the zoom factor are not new settings: the Metal path reads the existing
 //   `vSyncEnabled` (`settings.vsync`) and `sZoomFactor` (`settings.zoom_factor`).
-// - The placebo keys stay untouched (task X decides in wave 3).
+// - The keys of the old renderer stay in the domain, unused (VD9).
 
 import Foundation
 import CChiakiMetalRender
@@ -15,12 +15,9 @@ import CChiakiMetalRender
 extension SettingsStore {
 	// MARK: Types
 
-	/// The video path (C5).
+	/// The video path. Task X removed the switch (C5); the VideoToolbox decoder and the Metal
+	/// renderer are the only path.
 	public enum VideoPipeline: String, CaseIterable, Sendable {
-		/// FFmpeg + libplacebo (Vulkan, MoltenVK). The default until CHECKLIST passes.
-		case placebo
-		/// FFmpeg + the frame adapter + the Metal renderer.
-		case ffmpegMetal = "ffmpeg-metal"
 		/// The VideoToolbox decoder + the Metal renderer.
 		case native
 	}
@@ -50,7 +47,7 @@ extension SettingsStore {
 		}
 	}
 
-	/// `ChiakiMtlDebandPreset`: none uses the four deband values, default uses libplacebo's.
+	/// `ChiakiMtlDebandPreset`: none uses the four deband values, default uses the renderer's built-in values.
 	public enum MetalDebandPreset: String, CaseIterable, Sendable {
 		case none, `default`
 
@@ -66,7 +63,6 @@ extension SettingsStore {
 
 	/// Every key of this file, without the profile prefix (for tests).
 	public nonisolated static let metalSettingKeys: [String] = [
-		"settings.video_pipeline",
 		"metal_settings.upscaler",
 		"metal_settings.downscaler",
 		"metal_settings.deband",
@@ -83,14 +79,6 @@ extension SettingsStore {
 		"metal_settings.color_adjustment_gamma",
 		"metal_settings.color_adjustment_temperature",
 	]
-
-	// MARK: Path switch (C5)
-
-	/// The stored video path. An unknown value gives `.placebo`.
-	public var videoPipeline: VideoPipeline {
-		get { readEnum("settings.video_pipeline", default: VideoPipeline.placebo) }
-		set { writeEnum(newValue, "settings.video_pipeline") }
-	}
 
 	// MARK: Scalers
 

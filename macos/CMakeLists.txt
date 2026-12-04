@@ -4,29 +4,24 @@
 # (CONFIGURE_DEPENDS) and a new file is picked up.
 #
 # Targets:
-#   CChiakiRender       static C library, Render/ (owned by task R after W0)
 #   CChiakiMetalRender  static C/Objective-C library, RenderMetal/ (docs/native-video/, C3)
 #   ChiakiMacCore       static Swift library, Sources/{Core,Session,Input,Hosts,SettingsUI}
 #   ChiakiMac           the app bundle ChiakiMac.app, Sources/App
 #   chiaki-macos-tests  test runner, Tests/**
 
-if(NOT CHIAKI_ENABLE_FFMPEG_DECODER)
-	message(FATAL_ERROR "The macOS app requires CHIAKI_ENABLE_FFMPEG_DECODER=ON")
-endif()
 if(NOT CHIAKI_ENABLE_SPEEX)
 	message(FATAL_ERROR "The macOS app requires speexdsp (brew install speexdsp)")
 endif()
 
 # The root CMakeLists.txt adds -DCHIAKI_VERSION="x.y.z" and similar for every target.
 # swiftc rejects -D with a value, so the Swift targets in this folder start without them.
-# The C library in Render/ does not need them either.
+# The C library in RenderMetal/ does not need them either.
 set_property(DIRECTORY PROPERTY COMPILE_DEFINITIONS "")
 
-add_subdirectory(Render)
 add_subdirectory(RenderMetal)
 
 # ---------------------------------------------------------------------------------------
-# The CChiaki, CChiakiRender and CChiakiMetalRender Clang modules (Bridge/module.modulemap)
+# The CChiaki and CChiakiMetalRender Clang modules (Bridge/module.modulemap)
 # ---------------------------------------------------------------------------------------
 
 # lib/ generates chiaki/config.h into its build folder. The tracked file in
@@ -36,12 +31,6 @@ set(CHIAKI_MAC_LIB_SOURCE_INCLUDE "${CMAKE_SOURCE_DIR}/lib/include")
 if(NOT EXISTS "${CHIAKI_MAC_LIB_GENERATED_INCLUDE}/chiaki/config.h")
 	message(FATAL_ERROR "Generated ${CHIAKI_MAC_LIB_GENERATED_INCLUDE}/chiaki/config.h is missing. "
 		"lib/ must be added before macos/.")
-endif()
-file(STRINGS "${CHIAKI_MAC_LIB_GENERATED_INCLUDE}/chiaki/config.h" _chiaki_mac_cfg
-	REGEX "CHIAKI_LIB_ENABLE_FFMPEG_DECODER")
-if(NOT _chiaki_mac_cfg)
-	message(FATAL_ERROR "${CHIAKI_MAC_LIB_GENERATED_INCLUDE}/chiaki/config.h does not define "
-		"CHIAKI_LIB_ENABLE_FFMPEG_DECODER: it is not the generated config.h")
 endif()
 # chiaki-lib must list its generated include folder before its source include folder, or
 # <chiaki/config.h> resolves to the stale tracked file.
@@ -111,12 +100,9 @@ target_include_directories(ChiakiMacCore PUBLIC
 
 target_link_libraries(ChiakiMacCore PUBLIC
 	chiaki-lib
-	CChiakiRender
 	CChiakiMetalRender
 	chiaki-mac-sdl2
-	PkgConfig::SpeexDSP
-	FFMPEG::avcodec FFMPEG::avutil
-	PkgConfig::LIBPLACEBO)
+	PkgConfig::SpeexDSP)
 
 # ---------------------------------------------------------------------------------------
 # ChiakiMac.app
@@ -137,35 +123,6 @@ set_target_properties(ChiakiMac PROPERTIES
 	MACOSX_BUNDLE_GUI_IDENTIFIER com.chiaki.ChiakiMac
 	MACOSX_BUNDLE_BUNDLE_VERSION ${CHIAKI_VERSION}
 	MACOSX_BUNDLE_SHORT_VERSION_STRING ${CHIAKI_VERSION})
-
-# The renderer's shaders go to Contents/Resources/shaders (contract C4). Task R adds them.
-file(GLOB CHIAKI_MAC_SHADERS CONFIGURE_DEPENDS
-	"${CMAKE_CURRENT_SOURCE_DIR}/Render/shaders/*.glsl")
-if(CMAKE_GENERATOR STREQUAL "Xcode")
-	# Xcode puts the bundle in a per-configuration folder, such as Release/ChiakiMac.app.
-	# Its own Resources phase copies the shaders there.
-	target_sources(ChiakiMac PRIVATE ${CHIAKI_MAC_SHADERS})
-	set_source_files_properties(${CHIAKI_MAC_SHADERS} PROPERTIES
-		MACOSX_PACKAGE_LOCATION "Resources/shaders")
-else()
-	# MACOSX_PACKAGE_LOCATION does not work with Ninja: with a Swift target, CMake writes the
-	# copy rule but nothing depends on it. So an explicit copy target does the job.
-	set(CHIAKI_MAC_SHADER_DIR "${CMAKE_CURRENT_BINARY_DIR}/ChiakiMac.app/Contents/Resources/shaders")
-	set(CHIAKI_MAC_SHADER_OUTPUTS "")
-	foreach(shader ${CHIAKI_MAC_SHADERS})
-		get_filename_component(shader_name "${shader}" NAME)
-		add_custom_command(
-			OUTPUT "${CHIAKI_MAC_SHADER_DIR}/${shader_name}"
-			COMMAND "${CMAKE_COMMAND}" -E make_directory "${CHIAKI_MAC_SHADER_DIR}"
-			COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${shader}" "${CHIAKI_MAC_SHADER_DIR}/${shader_name}"
-			DEPENDS "${shader}"
-			COMMENT "Copying shader ${shader_name} into ChiakiMac.app"
-			VERBATIM)
-		list(APPEND CHIAKI_MAC_SHADER_OUTPUTS "${CHIAKI_MAC_SHADER_DIR}/${shader_name}")
-	endforeach()
-	add_custom_target(chiaki-mac-shaders ALL DEPENDS ${CHIAKI_MAC_SHADER_OUTPUTS})
-	add_dependencies(ChiakiMac chiaki-mac-shaders)
-endif()
 
 # The Metal renderer's shaders (a .metallib, or .metal sources without the Metal Toolchain)
 # go to Contents/Resources/metal. RenderMetal/CMakeLists.txt lists them in

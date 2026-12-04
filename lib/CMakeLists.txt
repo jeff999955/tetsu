@@ -83,13 +83,6 @@ set(SOURCE_FILES
 		src/orientation.c
 		src/bitstream.c)
 
-if(CHIAKI_ENABLE_FFMPEG_DECODER)
-	list(APPEND HEADER_FILES include/chiaki/ffmpegdecoder.h)
-	list(APPEND SOURCE_FILES src/ffmpegdecoder.c)
-endif()
-set(CHIAKI_LIB_ENABLE_FFMPEG_DECODER "${CHIAKI_ENABLE_FFMPEG_DECODER}")
-set(CHIAKI_LIB_ENABLE_PI_DECODER "${CHIAKI_ENABLE_FFMPEG_DECODER}")
-
 # Native video path (docs/native-video/): the frame type and the VideoToolbox decoder.
 # Task D adds lib/src/vt_*.c files; the glob picks them up without an edit here.
 if(APPLE)
@@ -100,12 +93,6 @@ if(APPLE)
 	file(GLOB CHIAKI_LIB_VT_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/vt_*.c")
 	list(APPEND SOURCE_FILES ${CHIAKI_LIB_VT_SOURCES})
 endif()
-
-if(CHIAKI_ENABLE_PI_DECODER)
-	list(APPEND HEADER_FILES include/chiaki/pidecoder.h)
-	list(APPEND SOURCE_FILES src/pidecoder.c)
-endif()
-set(CHIAKI_LIB_ENABLE_PI_DECODER "${CHIAKI_ENABLE_PI_DECODER}")
 
 add_subdirectory(protobuf)
 set_source_files_properties(${CHIAKI_LIB_PROTO_SOURCE_FILES} ${CHIAKI_LIB_PROTO_HEADER_FILES} PROPERTIES GENERATED TRUE)
@@ -173,14 +160,6 @@ endif()
 
 target_link_libraries(chiaki-lib Nanopb::nanopb)
 target_link_libraries(chiaki-lib Jerasure::Jerasure)
-
-if(CHIAKI_ENABLE_FFMPEG_DECODER)
-	target_link_libraries(chiaki-lib FFMPEG::avcodec FFMPEG::avutil)
-endif()
-
-if(CHIAKI_ENABLE_PI_DECODER)
-	target_link_libraries(chiaki-lib ILClient::ILClient)
-endif()
 
 if(CHIAKI_LIB_ENABLE_OPUS)
 	if(TARGET Opus::opus)
