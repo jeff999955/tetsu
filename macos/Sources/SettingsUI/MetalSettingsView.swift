@@ -256,10 +256,9 @@ extension SettingsUI {
 			s.metalTemperature = 0
 		}
 
-		/// The keys that the controls of this screen and the Video tab's pipeline picker write.
+		/// The keys that the controls of this screen write.
 		/// The tests compare it with `SettingsStore.metalSettingKeys`.
 		static let controlKeys: [String] = [
-			"settings.video_pipeline",
 			"metal_settings.upscaler",
 			"metal_settings.downscaler",
 			"metal_settings.deband",

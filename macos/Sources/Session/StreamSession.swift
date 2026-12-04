@@ -43,7 +43,7 @@ extension Session {
 			case .invalidMorning: "Morning invalid"
 			case .sessionInit(let e): "Chiaki Session Init failed: \(String(cString: chiaki_error_string(e)))"
 			case .sessionStart(let e): "Chiaki Session Start failed: \(String(cString: chiaki_error_string(e)))"
-			case .decoderInit(let e): "Failed to initialize FFMPEG Decoder: \(String(cString: chiaki_error_string(e)))"
+			case .decoderInit(let e): "Failed to initialize the VideoToolbox decoder: \(String(cString: chiaki_error_string(e)))"
 			}
 		}
 	}
@@ -574,9 +574,9 @@ extension Session {
 			// The decoder comes first, as in the Qt constructor (streamsession.cpp:198).
 			let video = try VideoDecoder(config: config, log: log, slot: renderer, user: user)
 			self.video = video
-			// One line per stream with the pipeline after the fallback checks. os.Logger lines
-			// do not reach the terminal, so the line also goes to stderr.
-			let pipelineLine = "Video pipeline: \(video.choice.pipeline.rawValue)"
+			// One line per stream with the pipeline. os.Logger lines do not reach the
+			// terminal, so the line also goes to stderr.
+			let pipelineLine = Session.videoPipelineLogLine
 			AppLog.app.notice("\(pipelineLine, privacy: .public)")
 			FileHandle.standardError.write(Data("[ChiakiMac] [I] \(pipelineLine)\n".utf8))
 
@@ -597,7 +597,7 @@ extension Session {
 				sink.frame_cb = sessionHapticsCallback
 				chiaki_session_set_haptics_sink(session, &sink)
 			}
-			// The decoder of the chosen pipeline (docs/native-video/README.md, C5)
+			// The VideoToolbox decoder (docs/native-video/README.md, C2)
 			chiaki_session_set_video_sample_cb(session, video.sampleCallback, video.sampleUser)
 			chiaki_opus_decoder_set_cb(opusDecoder, sessionAudioSettingsCallback, sessionAudioFrameCallback, user)
 			var audioSink = ChiakiAudioSink()

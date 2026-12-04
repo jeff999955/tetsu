@@ -10,7 +10,7 @@ enum MetalSettingsTests {
 		TestCase("metal settings: defaults of every key (VD8)", defaults),
 		TestCase("metal settings: metalRenderParams() defaults", renderParamsDefaults),
 		TestCase("metal settings: written values reach metalRenderParams()", renderParamsValues),
-		TestCase("metal settings: video pipeline values and unknown value", pipelineValues),
+		TestCase("metal settings: native is the only pipeline; unknown values", pipelineValues),
 		TestCase("metal settings: keys belong to the current profile", profileScope),
 	]
 
@@ -26,7 +26,6 @@ enum MetalSettingsTests {
 	@MainActor
 	static func defaults() throws {
 		try withScratchStore { s in
-			try expectEqual(s.videoPipeline, .placebo)
 			try expectEqual(s.metalUpscaler, .metalfx)
 			try expectEqual(s.metalDownscaler, .lanczos)
 			try expectEqual(s.metalDebandEnabled, true)
@@ -43,10 +42,9 @@ enum MetalSettingsTests {
 			try expectEqual(s.metalGamma, 1.0)
 			try expectEqual(s.metalTemperature, 0.0)
 			try expect(s.dictionaryRepresentation().isEmpty, "a getter wrote a key")
-			try expectEqual(SettingsStore.metalSettingKeys.count, 16)
-			try expect(SettingsStore.metalSettingKeys.allSatisfy {
-				$0 == "settings.video_pipeline" || $0.hasPrefix("metal_settings.")
-			}, "a key without the metal_settings. prefix")
+			try expectEqual(SettingsStore.metalSettingKeys.count, 15)
+			try expect(SettingsStore.metalSettingKeys.allSatisfy { $0.hasPrefix("metal_settings.") },
+				"a key without the metal_settings. prefix")
 		}
 	}
 
@@ -121,14 +119,11 @@ enum MetalSettingsTests {
 	@MainActor
 	static func pipelineValues() throws {
 		try withScratchStore { s in
-			try expectEqual(SettingsStore.VideoPipeline.allCases.map(\.rawValue), ["placebo", "ffmpeg-metal", "native"])
-			s.videoPipeline = .native
-			try expectEqual(s.rawValue("settings.video_pipeline") as? String, "native")
-			try expectEqual(s.videoPipeline, .native)
-			s.videoPipeline = .ffmpegMetal
-			try expectEqual(s.rawValue("settings.video_pipeline") as? String, "ffmpeg-metal")
-			s.setRawValue("vulkan", "settings.video_pipeline")
-			try expectEqual(s.videoPipeline, .placebo)
+			try expectEqual(SettingsStore.VideoPipeline.allCases.map(\.rawValue), ["native"])
+			// An old stored pipeline value stays in the domain (VD9) and changes nothing
+			s.setRawValue("old-value", "settings.video_pipeline")
+			try expectEqual(Session.requestedVideoPipeline(settings: s), .native)
+			try expectEqual(s.rawValue("settings.video_pipeline") as? String, "old-value")
 			s.setRawValue("warp", "metal_settings.upscaler")
 			try expectEqual(s.metalUpscaler, .metalfx)
 		}
@@ -139,13 +134,10 @@ enum MetalSettingsTests {
 		try withScratchStore { s in
 			s.currentProfile = "Couch"
 			s.metalUpscaler = .lanczos
-			s.videoPipeline = .native
 			let keys = s.dictionaryRepresentation().keys
 			try expect(keys.contains("profile_data.Couch.metal_settings.upscaler"), "keys: \(keys.sorted())")
-			try expect(keys.contains("profile_data.Couch.settings.video_pipeline"), "keys: \(keys.sorted())")
 			s.currentProfile = ""
 			try expectEqual(s.metalUpscaler, .metalfx)
-			try expectEqual(s.videoPipeline, .placebo)
 		}
 	}
 }

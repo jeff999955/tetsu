@@ -20,9 +20,6 @@ enum SettingsUITests {
 		TestCase("key map: set, default, reset", keyMap),
 		TestCase("stream: resolution resets bitrate; slider values", streamValues),
 		TestCase("display: peak and contrast modes", displayValues),
-		TestCase("video pipeline: each choice writes settings.video_pipeline", videoPipelineChoices),
-		TestCase("video pipeline: placebo rows only for placebo", videoPipelinePlaceboRows),
-		TestCase("video pipeline: hardware decoder row hidden for native", videoPipelineDecoderRow),
 		TestCase("metal screen: the controls cover every metal key", metalControlKeys),
 		TestCase("metal screen: each picker and toggle writes its key", metalPickersAndToggles),
 		TestCase("metal screen: each slider writes its key", metalSliders),
@@ -394,51 +391,6 @@ enum SettingsUITests {
 		try expectEqual(SettingsUI.DisplayValues.transfers.count, 17)
 	}
 
-	// MARK: Video pipeline (task U of docs/native-video)
-
-	@MainActor
-	static func videoPipelineChoices() throws {
-		try withScratchStore { s in
-			let choices = SettingsUI.VideoPipelineValues.choices
-			try expectEqual(choices.map(\.value), SettingsStore.VideoPipeline.allCases)
-			try expectEqual(Set(choices.map(\.label)).count, choices.count)
-			let binding = Bindable(s).videoPipeline
-			try expectEqual(binding.wrappedValue, .placebo)
-			let raw = ["ffmpeg-metal", "native", "placebo"]
-			for (value, expected) in zip([SettingsStore.VideoPipeline.ffmpegMetal, .native, .placebo], raw) {
-				binding.wrappedValue = value
-				try expectEqual(s.rawValue("settings.video_pipeline") as? String, expected)
-				try expectEqual(s.videoPipeline, value)
-			}
-		}
-	}
-
-	@MainActor
-	static func videoPipelinePlaceboRows() throws {
-		try withScratchStore { s in
-			try expect(SettingsUI.VideoPipelineValues.showsPlaceboRows(s), "placebo rows hidden by default")
-			s.videoPipeline = .ffmpegMetal
-			try expect(!SettingsUI.VideoPipelineValues.showsPlaceboRows(s), "placebo rows shown for ffmpeg-metal")
-			s.videoPipeline = .native
-			try expect(!SettingsUI.VideoPipelineValues.showsPlaceboRows(s), "placebo rows shown for native")
-			s.videoPipeline = .placebo
-			try expect(SettingsUI.VideoPipelineValues.showsPlaceboRows(s), "placebo rows hidden for placebo")
-		}
-	}
-
-	@MainActor
-	static func videoPipelineDecoderRow() throws {
-		try withScratchStore { s in
-			try expect(SettingsUI.VideoPipelineValues.showsHardwareDecoder(s), "decoder row hidden for placebo")
-			s.videoPipeline = .ffmpegMetal
-			try expect(SettingsUI.VideoPipelineValues.showsHardwareDecoder(s), "decoder row hidden for ffmpeg-metal")
-			s.videoPipeline = .native
-			try expect(!SettingsUI.VideoPipelineValues.showsHardwareDecoder(s), "decoder row shown for native")
-			// The zero-copy setting stays (task X removes it with FFmpeg)
-			try expectEqual(s.useZeroCopy, true)
-		}
-	}
-
 	// MARK: Metal renderer screen (task U of docs/native-video)
 
 	@MainActor
@@ -670,17 +622,6 @@ enum SettingsUITests {
 			try expect(!SettingsUI.MetalValues.debandDetails(s), "deband sliders shown while debanding is off")
 			s.metalColorAdjustmentEnabled = false
 			try expect(!SettingsUI.MetalValues.colorDetails(s), "colour sliders shown while adjustment is off")
-
-			try expect(!SettingsUI.VideoPipelineValues.showsMetalRows(s), "metal row shown for placebo")
-			s.videoPipeline = .native
-			try expect(SettingsUI.VideoPipelineValues.showsMetalRows(s), "metal row hidden for native")
-			try expect(!SettingsUI.VideoPipelineValues.needsHardwareDecoder(s), "decoder note shown for native")
-			s.videoPipeline = .ffmpegMetal
-			try expect(SettingsUI.VideoPipelineValues.showsMetalRows(s), "metal row hidden for ffmpeg-metal")
-			s.decoder = ""
-			try expect(SettingsUI.VideoPipelineValues.needsHardwareDecoder(s), "decoder note hidden for none")
-			s.decoder = "auto"
-			try expect(!SettingsUI.VideoPipelineValues.needsHardwareDecoder(s), "decoder note shown for auto")
 		}
 	}
 }
