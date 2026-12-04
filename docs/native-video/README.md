@@ -203,6 +203,13 @@ VD7: MetalFX and MPS both count as "Metal"; the owner confirmed the recommendati
 | D-3 | Threads | Asynchronous decode, as C2 says. An error that VideoToolbox reports late makes the **next** sample return `false` (atomic flag). |
 | D-4 | munit fork | D owns `test/main.c` and `test/CMakeLists.txt` and runs the VT suite with `--no-fork`. The `posix_spawn` workaround goes. |
 
+### Decisions after the owner's first A/B test (2026-12-04)
+
+| # | Topic | Owner's choice |
+|---|---|---|
+| T-1 | Result | Native is about equal to Placebo. Both are better than FFmpeg + Metal. |
+| T-2 | Broken pixels after packet loss | Cause: `lib/` repairs a lost reference ("Missing reference frame … changed to …"), VideoToolbox decodes the repaired frame without an error, and nothing requests an IDR. **Error concealment (hole filling) is the owner's own work, after this plan.** No task implements concealment or frame holding. Tasks keep the loss data (`frames_lost`, `recovered`) available to it. |
+
 ### VD8: the placebo settings, keep or drop (decided)
 
 | Group | Placebo values | Metal path |
