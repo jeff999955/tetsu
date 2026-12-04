@@ -25,6 +25,18 @@ enum SettingsUITests {
 		TestCase("metal screen: the controls cover every metal key", metalControlKeys),
 		TestCase("metal screen: each picker and toggle writes its key", metalPickersAndToggles),
 		TestCase("metal screen: each slider writes its key", metalSliders),
+		TestCase("metal slider: brightness % maps to value / 100", sliderBrightness),
+		TestCase("metal slider: contrast log2 maps to 2^x", sliderContrast),
+		TestCase("metal slider: saturation % maps to value / 100", sliderSaturation),
+		TestCase("metal slider: hue degrees map to radians", sliderHue),
+		TestCase("metal slider: gamma log2 maps to 2^x", sliderGamma),
+		TestCase("metal slider: temperature K maps to (K - 6500) / 3500", sliderTemperature),
+		TestCase("metal slider: deband threshold as is", sliderDebandThreshold),
+		TestCase("metal slider: deband radius as is", sliderDebandRadius),
+		TestCase("metal slider: deband grain as is", sliderDebandGrain),
+		TestCase("metal slider: deband iterations as is", sliderDebandIterations),
+		TestCase("metal slider: colour sliders snap to neutral", sliderSnap),
+		TestCase("metal screen: Reset to Neutral writes the neutral values", resetColorToNeutral),
 		TestCase("metal screen: deband and colour rows show by rule", metalVisibility),
 	]
 
@@ -458,23 +470,177 @@ enum SettingsUITests {
 		try withScratchStore { s in
 			for spec in SettingsUI.MetalValues.debandSliders + SettingsUI.MetalValues.colorSliders {
 				try expect(spec.range.lowerBound < spec.range.upperBound, "\(spec.key): empty range")
-				let binding = spec.binding(s)
-				let value = spec.range.upperBound
-				binding.wrappedValue = value
-				if spec.key == "metal_settings.deband_iterations" {
-					try expectEqual(s.rawValue(spec.key) as? Int, 16)
-					binding.wrappedValue = 2.6
-					try expectEqual(s.rawValue(spec.key) as? Int, 3)
-					try expectEqual(s.metalDebandIterations, 3)
-				} else {
-					try expectEqual(s.rawValue(spec.key) as? Double, value)
-					try expectEqual(binding.wrappedValue, value)
-				}
+				try expect(spec.range.contains(spec.neutral), "\(spec.key): neutral outside the range")
+				let binding = spec.uiBinding(s)
+				binding.wrappedValue = spec.range.upperBound
+				try expect(s.rawValue(spec.key) != nil, "\(spec.key): not written")
+				try expectClose(binding.wrappedValue, spec.range.upperBound, "\(spec.key)")
 			}
 			let p = s.metalRenderParams()
-			try expectEqual(p.deband_threshold, 1000)
-			try expectEqual(p.brightness, 1)
-			try expectEqual(p.temperature, Float(5.286))
+			try expectEqual(p.deband_threshold, 20)
+			try expectEqual(p.deband_radius, 64)
+			try expectEqual(p.brightness, Float(0.25))
+			try expectEqual(p.saturation, 2)
+			try expectClose(Double(p.hue), .pi / 6, "hue", tolerance: 1e-6)
+			try expectEqual(p.temperature, Float(0.8))
+		}
+	}
+
+	static func expectClose(_ a: Double, _ b: Double, _ what: String, tolerance: Double = 1e-9) throws {
+		try expect(abs(a - b) <= tolerance, "\(what): \(a) is not \(b)")
+	}
+
+	static func slider(_ key: String) throws -> SettingsUI.MetalValues.Slider {
+		let all = SettingsUI.MetalValues.debandSliders + SettingsUI.MetalValues.colorSliders
+		guard let spec = all.first(where: { $0.key == "metal_settings.\(key)" }) else {
+			throw TestFailure(description: "no slider for \(key)")
+		}
+		return spec
+	}
+
+	/// The checks of one slider mapping:
+	/// - each (UI, stored) pair: UI → stored → UI round trip;
+	/// - the stored neutral (or default) shows as the UI neutral;
+	/// - the UI neutral stores the stored neutral;
+	/// - each (stored, UI) out-of-range pair shows clamped and the stored value stays.
+	@MainActor
+	static func checkSlider(_ key: String, storedNeutral: Double, pairs: [(ui: Double, stored: Double)],
+		clamped: [(stored: Double, ui: Double)], texts: [(ui: Double, text: String)]) throws {
+		let spec = try slider(key)
+		try withScratchStore { s in
+			let binding = spec.uiBinding(s)
+			try expectClose(binding.wrappedValue, spec.neutral, "\(key): default does not show as neutral")
+			try expectClose(spec.toStored(spec.neutral), storedNeutral, "\(key): neutral does not store neutral")
+			for (ui, stored) in pairs {
+				binding.wrappedValue = ui
+				let raw = s.rawValue(spec.key)
+				let value = (raw as? Double) ?? (raw as? Int).map(Double.init) ?? .nan
+				try expectClose(value, stored, "\(key): UI \(ui) stored")
+				try expectClose(binding.wrappedValue, ui, "\(key): stored \(stored) shows")
+			}
+			for (stored, ui) in clamped {
+				s.setRawValue(stored, spec.key)
+				try expectClose(binding.wrappedValue, ui, "\(key): stored \(stored) shows")
+				try expectEqual(s.rawValue(spec.key) as? Double, stored)
+			}
+			for (ui, text) in texts {
+				try expectEqual(spec.text(ui), text)
+			}
+		}
+	}
+
+	@MainActor
+	static func sliderBrightness() throws {
+		try checkSlider("color_adjustment_brightness", storedNeutral: 0,
+			pairs: [(5, 0.05), (-25, -0.25), (25, 0.25), (0, 0)],
+			clamped: [(1.0, 25), (-0.5, -25)],
+			texts: [(5, "+5 %"), (-10, "\u{2212}10 %"), (0, "0 %")])
+	}
+
+	@MainActor
+	static func sliderContrast() throws {
+		try checkSlider("color_adjustment_contrast", storedNeutral: 1,
+			pairs: [(1, 2), (-1, 0.5), (0.5, 2.0.squareRoot()), (0, 1)],
+			clamped: [(100.0, 1), (0.0, -1), (0.1, -1)],
+			texts: [(log2(1.25), "1.25\u{00D7}"), (0, "1.00\u{00D7}")])
+	}
+
+	@MainActor
+	static func sliderSaturation() throws {
+		try checkSlider("color_adjustment_saturation", storedNeutral: 1,
+			pairs: [(150, 1.5), (0, 0), (200, 2), (100, 1)],
+			clamped: [(100.0, 200)],
+			texts: [(150, "150 %")])
+	}
+
+	@MainActor
+	static func sliderHue() throws {
+		try checkSlider("color_adjustment_hue", storedNeutral: 0,
+			pairs: [(-10, -10 * .pi / 180), (30, .pi / 6), (-30, -.pi / 6), (0, 0)],
+			// the old 0 … 2π range: 6.0 rad is −16.2°, π is outside ±30°
+			clamped: [(6.0, (6.0 - 2 * .pi) * 180 / .pi), (3.14, 30)],
+			texts: [(-10, "\u{2212}10\u{00B0}"), (12, "+12\u{00B0}")])
+	}
+
+	@MainActor
+	static func sliderGamma() throws {
+		try checkSlider("color_adjustment_gamma", storedNeutral: 1,
+			pairs: [(1, 2), (-1, 0.5), (-0.5, 0.5.squareRoot()), (0, 1)],
+			clamped: [(100.0, 1), (0.0, -1)],
+			texts: [(1, "2.00\u{00D7}")])
+	}
+
+	@MainActor
+	static func sliderTemperature() throws {
+		try checkSlider("color_adjustment_temperature", storedNeutral: 0,
+			pairs: [(7200, 0.2), (4500, -2000.0 / 3500), (9300, 0.8), (6500, 0)],
+			clamped: [(5.286, 9300), (-1.143, 4500)],
+			texts: [(7200, "7200 K")])
+	}
+
+	@MainActor
+	static func sliderDebandThreshold() throws {
+		try checkSlider("deband_threshold", storedNeutral: 3,
+			pairs: [(7.5, 7.5), (0, 0), (20, 20)],
+			clamped: [(1000.0, 20)], texts: [(7.5, "7.5")])
+	}
+
+	@MainActor
+	static func sliderDebandRadius() throws {
+		try checkSlider("deband_radius", storedNeutral: 16,
+			pairs: [(32, 32), (0, 0), (64, 64)],
+			clamped: [(1000.0, 64)], texts: [(32, "32 px")])
+	}
+
+	@MainActor
+	static func sliderDebandGrain() throws {
+		try checkSlider("deband_grain", storedNeutral: 4,
+			pairs: [(8, 8), (0, 0), (32, 32)],
+			clamped: [(1000.0, 32)], texts: [(8, "8.0")])
+	}
+
+	@MainActor
+	static func sliderDebandIterations() throws {
+		try checkSlider("deband_iterations", storedNeutral: 1,
+			pairs: [(3, 3), (0, 0), (16, 16)],
+			clamped: [], texts: [(3, "3")])
+	}
+
+	@MainActor
+	static func sliderSnap() throws {
+		try withScratchStore { s in
+			for spec in SettingsUI.MetalValues.colorSliders {
+				try expect(spec.snaps, "\(spec.key) does not snap")
+				let band = 0.02 * (spec.range.upperBound - spec.range.lowerBound)
+				let binding = spec.uiBinding(s)
+				binding.wrappedValue = spec.neutral + band * 0.9
+				try expectClose(binding.wrappedValue, spec.neutral, "\(spec.key): no snap inside the band")
+				let outside = spec.neutral - band * 1.5
+				binding.wrappedValue = outside
+				try expectClose(binding.wrappedValue, outside, "\(spec.key): snap outside the band", tolerance: 1e-6)
+			}
+			for spec in SettingsUI.MetalValues.debandSliders {
+				try expect(!spec.snaps, "\(spec.key) snaps")
+			}
+		}
+	}
+
+	@MainActor
+	static func resetColorToNeutral() throws {
+		try withScratchStore { s in
+			for spec in SettingsUI.MetalValues.colorSliders {
+				spec.uiBinding(s).wrappedValue = spec.range.upperBound
+			}
+			SettingsUI.MetalValues.resetColorToNeutral(s)
+			try expectEqual(s.rawValue("metal_settings.color_adjustment_brightness") as? Double, 0)
+			try expectEqual(s.rawValue("metal_settings.color_adjustment_contrast") as? Double, 1)
+			try expectEqual(s.rawValue("metal_settings.color_adjustment_saturation") as? Double, 1)
+			try expectEqual(s.rawValue("metal_settings.color_adjustment_hue") as? Double, 0)
+			try expectEqual(s.rawValue("metal_settings.color_adjustment_gamma") as? Double, 1)
+			try expectEqual(s.rawValue("metal_settings.color_adjustment_temperature") as? Double, 0)
+			for spec in SettingsUI.MetalValues.colorSliders {
+				try expectClose(spec.uiBinding(s).wrappedValue, spec.neutral, "\(spec.key) after reset")
+			}
 		}
 	}
 
