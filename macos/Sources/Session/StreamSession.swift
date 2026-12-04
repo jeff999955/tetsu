@@ -574,6 +574,11 @@ extension Session {
 			// The decoder comes first, as in the Qt constructor (streamsession.cpp:198).
 			let video = try VideoDecoder(config: config, log: log, slot: renderer, user: user)
 			self.video = video
+			// One line per stream with the pipeline after the fallback checks. os.Logger lines
+			// do not reach the terminal, so the line also goes to stderr.
+			let pipelineLine = "Video pipeline: \(video.choice.pipeline.rawValue)"
+			AppLog.app.notice("\(pipelineLine, privacy: .public)")
+			FileHandle.standardError.write(Data("[ChiakiMac] [I] \(pipelineLine)\n".utf8))
 
 			let err = chiaki_session_init(session, &ci, log.pointer)
 			guard err == CHIAKI_ERR_SUCCESS else {
