@@ -80,7 +80,9 @@ extension SettingsUI {
 		}
 	}
 
-	/// A slider in the shown unit. A double-click resets it to its neutral value.
+	/// A slider in the shown unit. A double-click resets it to its neutral value. The value
+	/// text takes the double-click too: NSSlider tracks the mouse itself and may keep the
+	/// gesture from the slider.
 	struct MetalSliderRow: View {
 		let spec: MetalValues.Slider
 		@Binding var value: Double
@@ -89,11 +91,18 @@ extension SettingsUI {
 			Row(spec.title, default: spec.defaultText) {
 				Slider(value: $value, in: spec.range, step: spec.step)
 					.frame(minWidth: 200, maxWidth: 260)
-					.simultaneousGesture(TapGesture(count: 2).onEnded { value = spec.neutral })
+					.simultaneousGesture(TapGesture(count: 2).onEnded { reset() })
 				Text(spec.text(value))
 					.monospacedDigit()
 					.frame(minWidth: 110, alignment: .leading)
+					.contentShape(Rectangle())
+					.onTapGesture(count: 2) { reset() }
+					.help("Double-click to reset")
 			}
+		}
+
+		private func reset() {
+			value = spec.neutral
 		}
 	}
 
