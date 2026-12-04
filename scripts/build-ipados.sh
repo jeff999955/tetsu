@@ -11,6 +11,10 @@
 #   -x        configure only: make the Xcode project, do not build
 #   -u DEV    after the build, run chiaki-unit and chiaki-macos-tests in the Simulator
 #             device DEV (a name or a UDID; it is booted if needed). Needs -s.
+#   -d DEV    build ChiakiPad for the connected iPad DEV (a UDID, or the name that
+#             `xcrun xctrace list devices` shows) with xcodebuild -destination id=<UDID>
+#             -allowProvisioningDeviceRegistration. This registers a new iPad with the team
+#             (fixes "Your team has no devices"). Needs CHIAKI_IOS_TEAM; not with -s.
 #   -h        help
 #
 # Signing:
@@ -21,6 +25,8 @@
 #     CHIAKI_IOS_TEAM=ABCDE12345 scripts/build-ipados.sh -b build-ipados
 #   The team ID is in Xcode > Settings > Accounts, or in the generated project's
 #   Signing & Capabilities tab. Simulator builds are never signed for a team.
+#   A new iPad: connect it, then build once for it (after that, Xcode or -d both work):
+#     CHIAKI_IOS_TEAM=ABCDE12345 scripts/build-ipados.sh -b build-ipados -d "My iPad"
 #
 # Output (Release shown):
 #   <dir>/macos/Release-iphoneos/ChiakiPad.app                   (device)
@@ -44,8 +50,9 @@ clean=0
 sim=0
 configure_only=0
 test_device=""
+pad_device=""
 
-while getopts "b:st:cxu:h" opt; do
+while getopts "b:st:cxu:d:h" opt; do
 	case "$opt" in
 		b) build_dir="$OPTARG" ;;
 		s) sim=1 ;;
@@ -53,7 +60,8 @@ while getopts "b:st:cxu:h" opt; do
 		c) clean=1 ;;
 		x) configure_only=1 ;;
 		u) test_device="$OPTARG" ;;
-		h) sed -n '2,37p' "$0"; exit 0 ;;
+		d) pad_device="$OPTARG" ;;
+		h) sed -n '2,43p' "$0"; exit 0 ;;
 		*) exit 2 ;;
 	esac
 done
@@ -65,6 +73,11 @@ if [[ -z "$build_dir" ]]; then
 fi
 [[ "$build_dir" = /* ]] || build_dir="$root/$build_dir"
 [[ -z "$test_device" ]] || (( sim )) || die "-u needs -s (tests run in the Simulator)"
+if [[ -n "$pad_device" ]]; then
+	(( ! sim )) || die "-d builds for an iPad, not for the Simulator: remove -s"
+	[[ -n "${CHIAKI_IOS_TEAM:-}" ]] || die "-d needs CHIAKI_IOS_TEAM=<team id> (device registration needs a team)"
+	(( ! configure_only )) || die "-d builds: remove -x"
+fi
 
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || die "this script runs on an Apple Silicon Mac"
 for tool in cmake protoc xcodebuild xcrun; do
@@ -150,8 +163,23 @@ EOF
 	exit 0
 fi
 
-echo "==> Building ($build_type)"
-cmake --build "$build_dir" --config "$build_type" -- -quiet "${build_args[@]}"
+if [[ -n "$pad_device" ]]; then
+	# A UDID as given, or the UDID of the device with this name ("Name (27.2) (UDID)")
+	if [[ "$pad_device" =~ ^[0-9A-Fa-f-]{20,}$ ]]; then
+		pad_id="$pad_device"
+	else
+		pad_id="$(xcrun xctrace list devices 2>/dev/null | grep -F "$pad_device (" \
+			| grep -oE '\([0-9A-Fa-f-]{20,}\)$' | head -1 | tr -d '()' || true)"
+		[[ -n "$pad_id" ]] || die "device $pad_device not found: connect it and check xcrun xctrace list devices"
+	fi
+	echo "==> Building ChiakiPad ($build_type) for device $pad_id; registers it with team $team if needed"
+	xcodebuild -project "$project" -scheme ChiakiPad -configuration "$build_type" \
+		-destination "id=$pad_id" -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
+		-quiet build
+else
+	echo "==> Building ($build_type)"
+	cmake --build "$build_dir" --config "$build_type" -- -quiet "${build_args[@]}"
+fi
 
 app="$build_dir/ipados/spike/$build_type-$sdk/ChiakiSpike.app"
 pad_app="$build_dir/macos/$build_type-$sdk/ChiakiPad.app"

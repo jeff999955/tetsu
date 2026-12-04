@@ -55,6 +55,10 @@ extension Hosts {
 		private var canRegister: Bool {
 			let trimmedHost = host.trimmingCharacters(in: .whitespaces)
 			let id = (target.usesOnlineId ? onlineId : accountId).trimmingCharacters(in: .whitespaces)
+			#if os(iOS)
+			// C6: registration sends to the console's address; broadcast needs an entitlement
+			guard Hosts.isUnicastRegistHost(trimmedHost) else { return false }
+			#endif
 			return !trimmedHost.isEmpty && !id.isEmpty
 				&& Hosts.isValidRegistPin(pin.trimmingCharacters(in: .whitespaces))
 				&& Hosts.isValidOptionalConsolePin(consolePin.trimmingCharacters(in: .whitespaces))
@@ -65,7 +69,11 @@ extension Hosts {
 			Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
 				GridRow {
 					Text("Host:").gridColumnAlignment(.trailing)
+					#if os(macOS)
 					SecretField(text: $host, secret: streamerMode).frame(width: 400)
+					#else
+					SecretField(text: $host, secret: streamerMode, prompt: "console address, for example 192.168.1.20").frame(width: 400)
+					#endif
 				}
 				if target.usesOnlineId {
 					GridRow {

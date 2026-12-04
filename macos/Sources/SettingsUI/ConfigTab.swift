@@ -13,6 +13,11 @@ extension SettingsUI {
 		@State private var showProfiles = false
 		@State private var showAbout = false
 		@State private var transferError: String?
+		#if os(iOS)
+		@State private var showImporter = false
+		@State private var exportDocument: ProfileDocument?
+		@State private var showExporter = false
+		#endif
 
 		var body: some View {
 			Form {
@@ -50,6 +55,27 @@ extension SettingsUI {
 			} message: {
 				Text(transferError ?? "")
 			}
+			#if os(iOS)
+			.fileImporter(isPresented: $showImporter, allowedContentTypes: [.propertyList]) { result in
+				switch result {
+				case .success(let url):
+					do {
+						try PadProfileFiles.importProfile(from: url, into: settings)
+					} catch {
+						transferError = "Import failed: \(error.localizedDescription)"
+					}
+				case .failure(let error):
+					transferError = "Import failed: \(error.localizedDescription)"
+				}
+			}
+			.fileExporter(isPresented: $showExporter, document: exportDocument, contentType: .propertyList,
+				defaultFilename: "chiaki-ng-\(settings.currentProfile.isEmpty ? "Default" : settings.currentProfile).plist") { result in
+				exportDocument = nil
+				if case .failure(let error) = result {
+					transferError = "Export failed: \(error.localizedDescription)"
+				}
+			}
+			#endif
 		}
 
 		/// `QmlSettings::exportSettings`: a save panel, then `Settings::ExportSettings`.
@@ -68,8 +94,12 @@ extension SettingsUI {
 				transferError = "Export failed: \(error.localizedDescription)"
 			}
 			#else
-			// The iPad's file export and import are task H's (SettingsTransfer is shared)
-			AppLog.app.error("ConfigTab export (iOS): not implemented")
+			do {
+				exportDocument = try ProfileDocument(values: SettingsTransfer.exportProfile(settings))
+				showExporter = true
+			} catch {
+				transferError = "Export failed: \(error.localizedDescription)"
+			}
 			#endif
 		}
 
@@ -87,7 +117,7 @@ extension SettingsUI {
 				transferError = "Import failed: \(error.localizedDescription)"
 			}
 			#else
-			AppLog.app.error("ConfigTab import (iOS): not implemented")
+			showImporter = true
 			#endif
 		}
 	}

@@ -173,6 +173,17 @@ extension Hosts {
 		/// The view appeared: run discovery if it is enabled and no stream runs.
 		func start(navigator: (any AppNavigating)?) {
 			self.navigator = navigator
+			#if os(iOS)
+			// C7: a profile that the owner copied into Documents; once per launch, then deleted
+			let outcomes = SettingsUI.PadProfileFiles.importFromDocumentsOnLaunch(into: settings)
+			if let text = SettingsUI.PadProfileFiles.message(for: outcomes) {
+				// An alert in the window's first frame is lost or misplaced: show it a bit later
+				Task { @MainActor [weak self] in
+					try? await Task.sleep(for: .seconds(1))
+					self?.message = Message(title: text.title, text: text.text)
+				}
+			}
+			#endif
 			discovery.setLogLevel(ChiakiLogBridge.levelMask(verbose: settings.logVerbose))
 			syncManualServices()
 			let streaming = navigator?.isStreaming ?? false
@@ -193,11 +204,16 @@ extension Hosts {
 
 		/// The registered manual hosts get their own discovery service.
 		func syncManualServices() {
+			#if os(macOS)
 			let registered = settings.registeredHosts
 			let addresses = settings.manualHosts.filter { host in
 				host.registered && registered.contains { $0.serverMac == host.registeredMac }
 			}.map(\.host)
 			discovery.setManualAddresses(Set(addresses))
+			#else
+			// C6: every manual host gets a unicast probe, registered or not (no broadcast)
+			discovery.setManualAddresses(Set(Hosts.unicastProbeAddresses(manual: settings.manualHosts)))
+			#endif
 		}
 
 		@ObservationIgnored private var loggedHostIds = Set<String>()
