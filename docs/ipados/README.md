@@ -89,44 +89,119 @@ gives nothing now.
 
 ## 5. Interface contract
 
-K writes the exact Swift and CMake names. Wave 2 codes against K's version only.
+K wrote the real names below (2026-12-04, branch `ipados/skeleton`). Wave 2 codes against
+this version only. A change to a name here is a contract change: stop and report.
 
 - **C1. Build.** `scripts/build-ipados.sh -b build-<name>` configures CMake with the Xcode
   generator, `CMAKE_SYSTEM_NAME=iOS`, `CMAKE_OSX_ARCHITECTURES=arm64`,
   `CMAKE_OSX_DEPLOYMENT_TARGET=27.0`. Option `-s` builds for the Simulator. Without a team it
   builds with `CODE_SIGNING_ALLOWED=NO`. With `CHIAKI_IOS_TEAM=<id>` it builds a signed app.
+  `-u <device>` (with `-s`) runs `chiaki-unit` and `chiaki-macos-tests` in that Simulator.
   `scripts/build-macos.sh` is unchanged for the Mac.
+  - Root option `CHIAKI_ENABLE_IPADOS_APP` (iOS only, ON) adds `macos/` to the iOS build.
+    `CHIAKI_ENABLE_IPADOS_SPIKE` stays ON beside it.
+  - `macos/CMakeLists.txt` builds, on both platforms: `CChiakiMetalRender`, `ChiakiMacCore`,
+    `chiaki-macos-tests`. Only on macOS: `ChiakiMac` (ChiakiMac.app). Only on iOS: `ChiakiPad`
+    (ChiakiPad.app). Every target globs its folders: a new file needs no CMake edit.
+  - Outputs: `<dir>/macos/Release-iphoneos/ChiakiPad.app`,
+    `<dir>/macos/Release-iphonesimulator/{ChiakiPad.app,chiaki-macos-tests}`.
+  - Shaders on iOS: `macos/CMakeLists.txt` compiles `RenderMetal/shaders/*.metal` with the
+    iOS SDK into `ChiakiPad.app/metal/chiaki_metal.metallib` (an iOS bundle is flat: no
+    `Contents/Resources`).
+  - **Renderer stub (V).** `RenderMetal/src/metal_render.m` does not build for iOS:
+    `CAMetalLayer.displaySyncEnabled` is macOS only, and the Simulator SDK has no MetalFX.
+    While `macos/Sources/Platform/iOS/Stream/RenderStub/chiaki_metal_render_stub.c` exists,
+    `macos/CMakeLists.txt` builds it instead of `metal_render.m` on iOS. Its
+    `chiaki_mtl_renderer_create` returns NULL. V adds the iOS branch to `metal_render.m`
+    (guard MetalFX with `__has_include(<MetalFX/MetalFX.h>)`) and deletes the stub. On the
+    Simulator, `macos/CMakeLists.txt` always removes `-framework MetalFX` from the link.
+    `chiaki-metal-render-test` is not built on iOS.
 - **C2. Libraries for iOS.**
   - OpenSSL 3.x, a pinned release with SHA-256, built by `scripts/build-openssl-ios.sh` into
     `~/.cache/chiaki-deps/openssl-<version>-<iphoneos|iphonesimulator>`.
   - speexdsp: pinned, through CPM (`cmake/Dependencies.cmake`), compiled from its sources.
+    `ChiakiMacCore` links `SpeexDSP::SpeexDSP` on iOS and `PkgConfig::SpeexDSP` on macOS.
   - opus: CPM, as today. jerasure, gf-complete, nanopb: `third-party/`, as today.
+  - SDL2: macOS only. `Bridge/CChiaki.h` includes `<SDL.h>` only when `TARGET_OS_OSX`.
   - The Mac keeps Homebrew's OpenSSL and speexdsp. No vcpkg (PLAN §4).
-- **C3. Identity.** `ChiakiPad.app`, bundle id `com.chiaki.ChiakiPad`, iPad only
-  (`UIDeviceFamily` 2), landscape. Info.plist: `NSLocalNetworkUsageDescription`,
-  `NSMicrophoneUsageDescription`, `UIFileSharingEnabled` (the owner copies files in with Finder).
+- **C3. Identity.** `ChiakiPad.app`, bundle id `com.chiaki.ChiakiPad` (CMake cache variable
+  `CHIAKI_PAD_BUNDLE_ID`), iPad only (`XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY 2`; no
+  `UIDeviceFamily` key in the plist), landscape. `ipados/Info.plist.in`:
+  `NSLocalNetworkUsageDescription`, `NSMicrophoneUsageDescription`, `UIFileSharingEnabled`,
+  `LSSupportsOpeningDocumentsInPlace` (the owner copies files in with Finder or Files).
 - **C4. Platform split.** `Sources/Platform/macOS/**` and `Sources/App/` build only on macOS.
-  `Sources/Platform/iOS/**` and `Sources/AppPad/` build only on iOS. Shared folders use
-  `#if os(macOS)` only for a few lines; a whole file that differs goes to `Platform/`.
-- **C5. Protocols.**
-  - `ControllerStateSource`: the `handle(_ event: NSEvent, …)` member moves to a macOS-only
-    protocol. The rest stays.
-  - `ControllerFeedbackSink`: unchanged. G implements both for GameController.
-  - New: an audio output protocol and a microphone protocol, with the shape of today's
-    `AudioOutput` and `Microphone` (open, push or pull PCM, close, volume, mute). The SDL
-    classes become the macOS implementation. A implements them with AVAudioEngine.
-  - A backend is chosen at one place (K names it). Wave 3 flips it on the Mac.
+  `Sources/Platform/iOS/**` and `Sources/AppPad/` build only on iOS. `Input/GameController/`
+  and `Session/AVAudio/` are shared folders: they build on both (wave 3 uses them on the Mac).
+  Shared folders use `#if os(macOS)` only for a few lines; a whole file that differs goes to
+  `Platform/`.
+  - Moved to `Platform/macOS/`: `Core/SDLRuntime.swift`; `Input/{InputManager,
+    KeyboardMouseEvents,ControllerManager,ControllerFeedback,ConnectedControllersView,
+    ControllerMappingModel,ControllerMappingView}.swift`; `Session/{MetalStreamView,SleepWake,
+    SDLAudioOutput,SDLMicrophoneCapture}.swift`; `Hosts/PSNLoginView.swift`;
+    `SettingsUI/{KeysTab,ControllersTab}.swift`.
+  - Shared parts that stayed: `Input.Log`, `Input.merge`, `Input.idleState`,
+    `Input.controllerTouchpadMaxX/Y` (`Input/Input.swift`); `Input.KeyMap`,
+    `KeyboardMouseState`, `TouchScreenState`, `DpadTouch` (`Input/KeyboardMouse.swift`);
+    `Session.ByteRing` (`Session/AudioOutput.swift`); `Session.DisplayMode` and
+    `Session.hidesCursor` (`Session/StreamDisplayMode.swift`).
+  - On iOS, `#if` branches log instead of acting (H replaces them): the quit alert
+    (`Session.QuitAlert.show`), the settings export and import panels (`ConfigTab`), the
+    PSN login button (`RegistView`). The Keys and Controllers tabs show "Not available on
+    iPadOS". The Audio/Wifi device pickers show only "Auto".
+- **C5. Protocols** (`Sources/Core/Contracts.swift`).
+  - `ControllerStateSource` (both): `onStateChanged`, `feedback`, `streamMenuRequested`,
+    `setStreaming(_:isPS5:)`.
+  - `KeyboardMouseEventHandling` (macOS only): `handle(_ event: NSEvent, in viewSize: CGSize)
+    -> Bool`. `Input.Manager` conforms. The macOS stream view asks with `as?`.
+  - `ControllerFeedbackSink`: unchanged. G implements both protocols in
+    `Input/GameController/`: `Input.GameControllerSource` (`init(settings:)`) and
+    `Input.GameControllerFeedback` (`init()`). K's stubs log "not implemented".
+  - `AudioOutputBackend: AnyObject, Sendable`: `isOpen`, `setVolume(_ volume: Int)` (0 to
+    128), `open(channels: UInt32, rate: UInt32, deviceName: String) -> String?`,
+    `push(_ samples: UnsafePointer<Int16>, frames: Int, echo: (UnsafeRawBufferPointer) ->
+    Void)` (on the opus thread; call `echo` with the volume-adjusted bytes), `close()`.
+    macOS: `Session.SDLAudioOutput`. iOS: `Session.AVAudioOutput(bufferSize:volume:)` in
+    `Session/AVAudio/` (A; K's stub).
+  - `MicrophoneCaptureBackend: AnyObject, Sendable`: `isOpen`, `open(rate: UInt32, channels:
+    Int, bufferSize: Int, deviceName: String, capture: @escaping @Sendable
+    (UnsafeRawBufferPointer) -> Void) -> Bool` (starts paused; S16 interleaved PCM on the
+    backend's thread), `setMuted(_:)`, `close()` (drops `capture`). It only captures:
+    `Session.Microphone` keeps speex and opus on both platforms. macOS:
+    `Session.SDLMicrophoneCapture`. iOS: `Session.AVAudioMicrophoneCapture()` in
+    `Session/AVAudio/` (A; K's stub).
+  - **The one place that picks a backend: `enum Backends`** in `Contracts.swift`:
+    `Backends.makeInput(settings:)` (`@MainActor`), `Backends.makeAudioOutput(bufferSize:
+    volume:)`, `Backends.makeMicrophoneCapture()`. Each has one `#if os(macOS)` branch.
+    Wave 3 (W) flips the macOS branches. ChiakiMac.app's `AppModel` still calls
+    `makeInput(settings:sdl:)` (macOS only) after it starts SDL; W moves it to `Backends`.
+  - Stream view: `Session.MetalStreamView` with the same memberwise initializer on both
+    platforms (`slot`, `input`, `metalParams`, `mode`, `hideCursor`, `fullscreenDoubleClick`,
+    `startFullscreen`). macOS: `Platform/macOS/Session/MetalStreamView.swift`. iOS:
+    `Platform/iOS/Stream/MetalStreamView.swift` (V; K's stub shows black). The shared
+    `StreamRootView` uses it on both.
+  - iPad app: `Sources/AppPad/`: `ChiakiPadApp` (`@main`), `PadAppModel` (implements
+    `AppNavigating`; `openSettings()` is a stub), `PadRootView` (`HostsRootView` when idle,
+    `StreamRootView` while streaming). H fills them.
 - **C6. Discovery and registration on iPadOS.** No broadcast. Discovery sends a unicast probe
   to each manual host's address. Registration goes to the address the owner enters. On macOS,
-  nothing changes.
-- **C7. Settings.** The iPad uses `UserDefaults.standard` of `com.chiaki.ChiakiPad`, with the
+  nothing changes. (K changed nothing here: H owns it, in `Platform/iOS/Hosts/`. In the
+  Simulator, broadcast discovery still works, because the Simulator uses the Mac's network.)
+- **C7. Settings.** The iPad uses `UserDefaults.standard` of `com.chiaki.ChiakiPad`
+  (`SettingsStore(suiteName: Bundle.main.bundleIdentifier)` gives `.standard`), with the
   same key names as the Mac (AGENTS.md §5). No legacy import on iOS. The profile import
   (a `.plist` exported by the Mac app) works on iOS: it is how the owner moves a registered
-  host to the iPad without a new PIN.
+  host to the iPad without a new PIN. `SettingsUI.SettingsTransfer.read` and
+  `importProfile(_:into:)` are shared; H adds the iOS file picker.
 - **C8. Threads.** As C6 of `docs/native-macos-ui/README.md`: frames never go through the main
   actor.
-- **C9. Tests.** `chiaki-macos-tests` keeps running on the Mac. K builds the same runner for
-  the iOS Simulator and runs it with `xcrun simctl`. It prints `N of N iPadOS tests passed`.
+- **C9. Tests.** `chiaki-macos-tests` keeps running on the Mac (`N of N macOS tests passed`).
+  On iOS it is a plain executable (`MACOSX_BUNDLE OFF`):
+  `xcrun simctl spawn <device> <dir>/macos/Release-iphonesimulator/chiaki-macos-tests
+  <repo>/macos/Tests/Fixtures`. It prints `N of N iPadOS tests passed`. A test that cannot
+  run on iOS throws `TestSkipped(reason:)` under `#if os(macOS) … #else … #endif`; the runner
+  lists it as `skip` and prints `M tests skipped on iPadOS`. K's counts: Mac 85 of 85;
+  iPadOS 75 of 75, 10 skipped. `chiaki-unit` in the Simulator: 116 of 116, 5 skipped
+  (`test/vtdecoder.c`, `TARGET_OS_SIMULATOR`).
 
 ## 6. Merge order and integration checks
 
