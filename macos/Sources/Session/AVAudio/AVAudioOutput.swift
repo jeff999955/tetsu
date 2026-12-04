@@ -72,6 +72,29 @@ extension Session {
 				return UnsafeRawBufferPointer(start: pushBuffer, count: count * MemoryLayout<Int16>.size)
 			}
 
+			/// Producer: `AVAudioOutput.push`. Scales the samples, gives the scaled bytes to
+			/// `echo` and writes the same bytes into the ring.
+			func push(_ samples: UnsafePointer<Int16>, frames: Int, volume: Int, echo: (UnsafeRawBufferPointer) -> Void) {
+				// As the SDL output: no sound and no echo reference at volume 0
+				guard frames > 0, volume > 0 else { return }
+				let bytes = scale(samples, frames: frames, volume: volume)
+				echo(bytes)
+				let written = ring.write(bytes)
+				if written < bytes.count {
+					if !overflowLogged {
+						overflowLogged = true
+						AppLog.app.warning("Audio output ring overflow, dropping new audio")
+					}
+				} else {
+					overflowLogged = false
+				}
+				let trims = trimEvents.load(ordering: .relaxed)
+				if trims != loggedTrimEvents {
+					loggedTrimEvents = trims
+					AppLog.app.warning("Audio queue exceeded latency threshold, clearing queued audio")
+				}
+			}
+
 			/// Render thread. Fills `frames` frames of every buffer of `buffers` (one
 			/// non-interleaved float buffer per channel) from the ring. Returns the frames that
 			/// came from the ring.
@@ -211,26 +234,8 @@ extension Session {
 		/// On the opus decoder's thread. Never blocks on the audio thread: the ring is
 		/// lock-free and the lock only guards the open state.
 		func push(_ samples: UnsafePointer<Int16>, frames: Int, echo: (UnsafeRawBufferPointer) -> Void) {
-			guard frames > 0, let stream = lock.withLock({ self.stream }) else { return }
-			// As the SDL output: no sound and no echo reference at volume 0
-			let volume = volume.load(ordering: .relaxed)
-			guard volume > 0 else { return }
-			let bytes = stream.scale(samples, frames: frames, volume: volume)
-			echo(bytes)
-			let written = stream.ring.write(bytes)
-			if written < bytes.count {
-				if !stream.overflowLogged {
-					stream.overflowLogged = true
-					AppLog.app.warning("Audio output ring overflow, dropping new audio")
-				}
-			} else {
-				stream.overflowLogged = false
-			}
-			let trims = stream.trimEvents.load(ordering: .relaxed)
-			if trims != stream.loggedTrimEvents {
-				stream.loggedTrimEvents = trims
-				AppLog.app.warning("Audio queue exceeded latency threshold, clearing queued audio")
-			}
+			guard let stream = lock.withLock({ self.stream }) else { return }
+			stream.push(samples, frames: frames, volume: volume.load(ordering: .relaxed), echo: echo)
 		}
 
 		/// An interruption began, or the route changes (`AudioSessionLink`).
