@@ -10,11 +10,42 @@ coordinator merges back. One PR to `apple-fork` at the end.
 | S (spike) | Done, merged. Owner accepted: 1920x1080 HEVC, about 60 fps, lost 0, on iPad Pro 11-inch M4. |
 | K (skeleton) | Done, merged. |
 | Empty wave 2 test suites | Done (`7d002cd8`). |
-| **V, G, A, H** (wave 2) | Stopped by the owner's request before any commit (2026-12-04). wsV, wsG, wsA are clean. wsH has one uncommitted, unreviewed file (keep or discard after a look). Simulator `chiaki-wsA` was left behind: delete it with `xcrun simctl delete chiaki-wsA`. Worktrees `../chiaki-ng-ws{V,G,A,H}`, branches `ipados/{stream-view,gamecontroller,avaudio,app-flows}`. If an agent stopped, check `git log plan/ipados..HEAD` and `git status` in its worktree, and resume from the task file. |
+| **V, G, A, H** (wave 2) | Done, merged (2026-12-04): G `0e5b30b0`, V `92bb4966`, A `6520c93b`, H `7e07a874`. Every file set was in its Owns row. |
+| Owner test | Next. Xcode project `build-ipados/chiaki.xcodeproj` (team `QWCUV5PRFR`), scheme `ChiakiPad`. Checklist `CHECKLIST.md`. |
 | W (Mac switch, SDL2 out) | Not written. After the owner's iPad checklist. |
 
-Counts at `b69a6918`: Mac `121 of 121`, `85 of 85 macOS tests passed`; Simulator
-`chiaki-unit` `116 of 116` (5 skipped), app tests `75 of 75 iPadOS tests passed` (10 skipped).
+Counts at `7e07a874` (all four merged). Coordinator builds: `build-ipad-mac`, `build-ipad-sim` with Simulator `chiaki-int`, `build-ipad-ios`.
+- Mac app tests: `103 of 103 macOS tests passed`, `7 tests skipped on macOS` (V 2, H 5: iOS only).
+- Simulator: `chiaki-unit` `116 of 116` (5 skipped); app tests `100 of 100 iPadOS tests passed`
+  (10 skipped).
+- Unsigned device build: passes.
+- **Mac `chiaki-unit`: `119 of 121`.** `takion/video_burst_late_packet` and
+  `takion/video_drop_counters` fail on every binary now, also on binaries that gave 121 earlier
+  (wsK). No branch changed `lib/` or `test/`. Cause found: one loopback UDP `sendto` takes
+  65 to 100 us on this Mac now (normal: a few us). 512 sends take 33 ms; the tests need them
+  in less than the 16 ms reorder timeout. The kernel drop counter does not grow. Likely
+  source: the Tailscale network extension or the running Discord call. Open point O6.
+
+## 1a. Open points from wave 2 (the owner decides; then D2, D3, …)
+
+- O1. CHECKLIST 3.6 expects a controller combination for the stream menu. The Mac app has none
+  (native-macos-ui D4). The iPad opens the menu with a two-finger tap. Drop 3.6, or add one?
+- O2. Light bar: the PS5 sends `CHIAKI_EVENT_LED_COLOR`; `StreamSession` drops it, because
+  `ControllerFeedbackSink` has no method for it. Fix = contract change + `StreamSession` edit.
+- O3. HDR on iOS (V): the output kind stays frame-only, as on the Mac. iOS only logs the
+  screen's EDR headroom (`chiaki_mtl_output_describe`). Confirm.
+- O4. No effect on iOS: vsync, hide cursor, double-click full screen, start full screen. The
+  stream view always fills the screen.
+- O5. Contract drift to record in C5: A's microphone blocks are `bufferSize/4` frames (as SDL);
+  at volume 0 the output writes nothing and calls no `echo` (as SDL). H's iOS helpers
+  `PadLifecycle.swift`, `ProfileFiles.swift` live in `Platform/iOS/Hosts/`. H uses
+  `UIRequiresFullScreen` (deprecated) to get landscape.
+- O6. The two Mac takion tests depend on loopback send speed. Rerun with Tailscale off and no
+  call. If they still fail: a small task makes them independent of send speed.
+- Owner risks to watch: no GameController keys (`GCSupportedGameControllers`) in `Info.plist` (check 3.1);
+  no audio prebuffer (crackle on Wi-Fi jitter); sound and mic are two engines in one session;
+  motion axes copied from SDL's GameController driver, not checked on hardware; trigger effects
+  Bow, Galloping, Machine are not mapped (trigger off, one log line).
 
 ## 2. How to resume a wave 2 task (any agent)
 
