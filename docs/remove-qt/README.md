@@ -77,7 +77,7 @@ lib/  cli/  test/  macos/  cmake/  scripts/  third-party/ (nanopb, jerasure, gf-
 
 1. Merge Q1, Q2 and Q3 in any order into `plan/qt-and-native-video`.
 2. Fresh build on a Mac **without Qt in the prefix path**: `scripts/build-macos.sh -b build-noqt`.
-3. Expect `113 of 113 (100%) tests successful` and `66 of 66` macOS tests.
+3. Expect `113 of 113 (100%) tests successful` and `70 of 70` macOS tests.
 4. `ctest` in the build folder: `chiaki-render-test` passes.
 5. `ChiakiMac.app` starts on a test settings domain and finds the PS5.
 6. Native-video task X starts only after Q1 is merged, because X edits the same root files.

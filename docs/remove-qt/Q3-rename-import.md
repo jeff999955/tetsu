@@ -29,7 +29,7 @@ Keep the stored key `imported_from_qt` and the two source domain names. Do not c
 - `grep -rn -E 'importFromQt|importedFromQt|QtValue|QtSettingsSource' macos` prints nothing.
 - `grep -rn 'imported_from_qt' macos/Sources` still finds the key.
 - Fresh build `scripts/build-macos.sh -m -b build-wsQ3`: `113 of 113 (100%) tests successful` and
-  `66 of 66` macOS tests (the same count: renamed, not new).
+  `70 of 70` macOS tests (the same count: renamed, not new).
 - The app starts on a test settings domain. No error. Delete the domain after.
 
 Not your check: the import on the owner's real domain.
