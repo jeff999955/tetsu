@@ -71,6 +71,8 @@ for macOS, iOS and iPadOS. Read these first:
 - **Test oracle:** the unit tests print `N of N (100%) tests successful`.
   - Baseline: **125 of 125** (61 functions).
   - After the remote-play removal: **113 of 113** (49 functions).
+  - After Steps 4b and 4c (Qt and FFmpeg removed, 2026-12-04): **121 of 121**, and
+    **85 of 85 macOS tests passed**.
   - The macOS app tests (`chiaki-macos-tests`) print `N of N macOS tests passed`.
   - A task file states the count its branch must reach. A different count is a failure to
     investigate, not to explain away.

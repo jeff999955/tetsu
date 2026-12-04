@@ -63,6 +63,7 @@ Status: **reviewed** (2026-12-04). The owner accepted every recommendation in §
 | 2 | **P: post-processing** | [P-post-processing.md](P-post-processing.md) | `native-video/post-processing` | `macos/RenderMetal/src/**`, `macos/RenderMetal/shaders/**`, `macos/RenderMetal/tests/**` |
 | 2 | **F: owner feedback** | written after the owner's A/B test | `native-video/owner-feedback` | per the findings |
 | 3 | **X: remove the old path** | [X-remove-old-path.md](X-remove-old-path.md) | `native-video/remove-old` | see the task file |
+| 4 | **Y: clean up after X** | [Y-cleanup.md](Y-cleanup.md) | `native-video/cleanup` | see the task file |
 
 P owns the same folder as M, so P starts after M is merged.
 

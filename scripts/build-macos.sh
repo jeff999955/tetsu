@@ -149,7 +149,7 @@ echo "==> Building"
 cmake --build "$build_dir"
 
 if (( run_tests )); then
-	echo "==> Running tests (expected: 113 of 113)"
+	echo "==> Running tests"
 	"$build_dir/test/chiaki-unit" --no-fork
 	if [[ -x "$build_dir/macos/chiaki-macos-tests" ]]; then
 		echo "==> Running macOS app tests"

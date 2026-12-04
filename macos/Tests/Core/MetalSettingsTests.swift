@@ -10,7 +10,7 @@ enum MetalSettingsTests {
 		TestCase("metal settings: defaults of every key (VD8)", defaults),
 		TestCase("metal settings: metalRenderParams() defaults", renderParamsDefaults),
 		TestCase("metal settings: written values reach metalRenderParams()", renderParamsValues),
-		TestCase("metal settings: native is the only pipeline; unknown values", pipelineValues),
+		TestCase("metal settings: old pipeline key unused; unknown values", pipelineValues),
 		TestCase("metal settings: keys belong to the current profile", profileScope),
 	]
 
@@ -119,10 +119,9 @@ enum MetalSettingsTests {
 	@MainActor
 	static func pipelineValues() throws {
 		try withScratchStore { s in
-			try expectEqual(SettingsStore.VideoPipeline.allCases.map(\.rawValue), ["native"])
 			// An old stored pipeline value stays in the domain (VD9) and changes nothing
 			s.setRawValue("old-value", "settings.video_pipeline")
-			try expectEqual(Session.requestedVideoPipeline(settings: s), .native)
+			try expectEqual(Session.videoPipelineLogLine, "Video pipeline: native")
 			try expectEqual(s.rawValue("settings.video_pipeline") as? String, "old-value")
 			s.setRawValue("warp", "metal_settings.upscaler")
 			try expectEqual(s.metalUpscaler, .metalfx)
