@@ -113,7 +113,8 @@ if [[ -n "$team" ]]; then
 		-DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY="Apple Development"
 		-DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=YES
 	)
-	build_args=(-allowProvisioningUpdates)
+	# A free team has no registered device: let xcodebuild register the connected iPad.
+	build_args=(-allowProvisioningUpdates -allowProvisioningDeviceRegistration)
 	signing="signed for team $team"
 else
 	sign_args=(
