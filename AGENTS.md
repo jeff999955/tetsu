@@ -57,7 +57,7 @@ for macOS, iOS and iPadOS. Read these first:
 
 | Command | Use |
 |---|---|
-| `scripts/build-macos.sh -b build-<name>` | Full build of `lib/`, `cli/` and `macos/`, then the unit tests. |
+| `scripts/build-macos.sh -b build-<name>` | Full build of `lib/` and `macos/`, then the unit tests. `cli/` stays off: this Mac has no `argp.h`. |
 | `scripts/build-macos.sh -l -b build-<name>` | `lib/` and the tests only, no app. |
 | `-n` | Skip the tests (for fast intermediate builds). |
 | `-x` | Make an Xcode project of `lib/` and `macos/`. No build and no tests. |

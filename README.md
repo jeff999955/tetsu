@@ -8,7 +8,7 @@ An open source PlayStation remote play project serving as the next-generation of
 ## This fork
 This is a private fork for macOS on Apple Silicon. The app is `ChiakiMac.app`, in SwiftUI.
 
-- Build `lib/`, `cli/` and the app, then run the tests: `scripts/build-macos.sh -b build`.
+- Build `lib/` and the app, then run the tests: `scripts/build-macos.sh -b build`.
 - Show the options and the Homebrew prerequisites: `scripts/build-macos.sh -h`.
 - Start the app on a test settings domain:
   ```sh
