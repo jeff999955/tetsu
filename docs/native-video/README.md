@@ -209,6 +209,7 @@ VD7: MetalFX and MPS both count as "Metal"; the owner confirmed the recommendati
 |---|---|---|
 | T-1 | Result | Native is about equal to Placebo. Both are better than FFmpeg + Metal. |
 | T-2 | Broken pixels after packet loss | Cause: `lib/` repairs a lost reference ("Missing reference frame … changed to …"), VideoToolbox decodes the repaired frame without an error, and nothing requests an IDR. **Error concealment (hole filling) is the owner's own work, after this plan.** No task implements concealment or frame holding. Tasks keep the loss data (`frames_lost`, `recovered`) available to it. |
+| T-3 | Follow-ups | Task F ([F-followups.md](F-followups.md)): perceptual sliders, IDR on FEC failure on by default, retry delay 1 s, Video tab clean-up, pipeline log line, CoreGraphics link. Then X. |
 
 ### VD8: the placebo settings, keep or drop (decided)
 
