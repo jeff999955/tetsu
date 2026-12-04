@@ -1,6 +1,8 @@
 // The stream screen (gui/src/qml/StreamView.qml). App shows it while a stream runs.
 
+#if os(macOS)
 import AppKit
+#endif
 import SwiftUI
 import CChiaki
 

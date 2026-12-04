@@ -1,6 +1,8 @@
 // The state of the host list. Port of the host parts of QmlBackend (gui/src/qmlbackend.cpp).
 
+#if os(macOS)
 import AppKit
+#endif
 import Foundation
 import Observation
 import CChiaki

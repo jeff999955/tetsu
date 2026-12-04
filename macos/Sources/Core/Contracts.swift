@@ -1,4 +1,7 @@
+#if os(macOS)
 import AppKit
+#endif
+import Foundation
 import Observation
 import SwiftUI
 import CChiaki
@@ -225,15 +228,68 @@ public protocol ControllerFeedbackSink: AnyObject, Sendable {
 	nonisolated func haptics(_ samples: UnsafeBufferPointer<Int16>)
 }
 
-/// Controllers, keyboard and mouse (task I implements it; `makeInput` makes it).
+/// Controllers, keyboard and mouse (task I implements it; `Backends.makeInput` makes it).
+/// On macOS: `Input.Manager` (SDL), which also conforms to `KeyboardMouseEventHandling`.
+/// On iOS: `Input.GameControllerSource` (task G).
 @MainActor public protocol ControllerStateSource: AnyObject {
 	var onStateChanged: ((ChiakiControllerState) -> Void)? { get set }
 	var feedback: ControllerFeedbackSink { get }
 	/// The key shortcut for the stream menu: Command+O or Control+O. No controller combo calls it (D4).
 	var streamMenuRequested: (() -> Void)? { get set }
+	func setStreaming(_ streaming: Bool, isPS5: Bool)
+}
+
+#if os(macOS)
+/// The keys and the mouse of the stream view (macOS only: the iPad has no keyboard or mouse
+/// input, docs/ipados/README.md §2). The stream view asks the input source for it with
+/// `as? KeyboardMouseEventHandling`.
+@MainActor public protocol KeyboardMouseEventHandling: AnyObject {
 	/// Keys and mouse of the stream view. Returns true if the event was used.
 	func handle(_ event: NSEvent, in viewSize: CGSize) -> Bool
-	func setStreaming(_ streaming: Bool, isPS5: Bool)
+}
+#endif
+
+// MARK: - Sound out and microphone (docs/ipados/README.md, C5)
+
+/// The sound out of one stream run. The shape of the SDL output of task S.
+/// On macOS: `Session.SDLAudioOutput`. On iOS: `Session.AVAudioOutput` (task A).
+/// `Backends.makeAudioOutput` makes it. The session calls `open` and `close` on the main
+/// actor and `push` on lib/'s opus decoder thread, so an implementation is thread-safe.
+public protocol AudioOutputBackend: AnyObject, Sendable {
+	/// True between a successful `open` and `close`.
+	var isOpen: Bool { get }
+	/// 0 (silent) to 128 (full; SDL_MIX_MAXVOLUME). Thread-safe.
+	func setVolume(_ volume: Int)
+	/// Opens the output for interleaved signed 16-bit PCM in the stream's format.
+	/// `deviceName` empty means the default device. Returns the name used ("Auto" for the
+	/// default device), or nil on failure.
+	@discardableResult
+	func open(channels: UInt32, rate: UInt32, deviceName: String) -> String?
+	/// On the opus decoder's thread. `frames` is the number of sample frames (one sample for
+	/// each channel). Calls `echo` with the volume-adjusted bytes (the echo reference of the
+	/// microphone) before it returns.
+	func push(_ samples: UnsafePointer<Int16>, frames: Int, echo: (UnsafeRawBufferPointer) -> Void)
+	/// Stops the output. Safe to call more than once.
+	func close()
+}
+
+/// The capture device of the microphone. It only delivers PCM: `Session.Microphone` does the
+/// speex echo and noise suppression and the opus encoding on both platforms.
+/// On macOS: `Session.SDLMicrophoneCapture`. On iOS: `Session.AVAudioMicrophoneCapture` (task A).
+/// `Backends.makeMicrophoneCapture` makes it.
+public protocol MicrophoneCaptureBackend: AnyObject, Sendable {
+	/// True between a successful `open` and `close`.
+	var isOpen: Bool { get }
+	/// Opens the capture device for interleaved signed 16-bit PCM: `channels` (1 or 2) at
+	/// `rate` Hz, about `bufferSize` bytes per callback. `deviceName` empty means the default
+	/// device. Starts paused (muted). `capture` runs on the backend's audio thread with the
+	/// captured bytes; it copies them before it returns. Returns false on failure.
+	func open(rate: UInt32, channels: Int, bufferSize: Int, deviceName: String,
+		capture: @escaping @Sendable (UnsafeRawBufferPointer) -> Void) -> Bool
+	/// Pauses (true) or resumes (false) the capture.
+	func setMuted(_ muted: Bool)
+	/// Closes the device and drops `capture`. Safe to call more than once.
+	func close()
 }
 
 /// Lets the area views act on the app. `AppModel` implements it and puts it in the SwiftUI
@@ -258,5 +314,46 @@ extension EnvironmentValues {
 	public var appNavigator: (any AppNavigating)? {
 		get { self[AppNavigatorKey.self] }
 		set { self[AppNavigatorKey.self] = newValue }
+	}
+}
+
+// MARK: - Backends (docs/ipados/README.md, C5)
+
+/// The one place that picks the platform's implementation of the input, the sound out and
+/// the microphone capture. macOS: SDL. iOS: GameController and AVAudioEngine. Wave 3
+/// (task W) flips the macOS branches to the new backends and removes SDL.
+///
+/// ChiakiMac.app still calls `makeInput(settings:sdl:)` itself after it starts SDL
+/// (`AppModel`); task W moves it to `Backends.makeInput`.
+public enum Backends {
+	/// The controllers (and on macOS the keyboard and mouse).
+	@MainActor
+	public static func makeInput(settings: SettingsStore) -> any ControllerStateSource {
+		#if os(macOS)
+		let sdl = SDLRuntime.shared
+		sdl.start(allowJoystickBackgroundEvents: settings.allowJoystickBackgroundEvents)
+		return Input.Manager(settings: settings, sdl: sdl)
+		#else
+		return Input.GameControllerSource(settings: settings)
+		#endif
+	}
+
+	/// The sound out of one stream run. `bufferSize` is the audio buffer setting in bytes;
+	/// `volume` is 0 to 128.
+	public static func makeAudioOutput(bufferSize: Int, volume: Int) -> any AudioOutputBackend {
+		#if os(macOS)
+		Session.SDLAudioOutput(bufferSize: bufferSize, volume: volume)
+		#else
+		Session.AVAudioOutput(bufferSize: bufferSize, volume: volume)
+		#endif
+	}
+
+	/// The capture device of the microphone of one stream run.
+	public static func makeMicrophoneCapture() -> any MicrophoneCaptureBackend {
+		#if os(macOS)
+		Session.SDLMicrophoneCapture()
+		#else
+		Session.AVAudioMicrophoneCapture()
+		#endif
 	}
 }

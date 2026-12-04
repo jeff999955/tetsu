@@ -1,6 +1,8 @@
 // The host list. Port of MainView.qml.
 
+#if os(macOS)
 import AppKit
+#endif
 import SwiftUI
 import CChiaki
 
@@ -149,9 +151,15 @@ extension Hosts {
 					.font(.callout)
 				Spacer()
 				Button("Open Settings") {
+					#if os(macOS)
 					if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork") {
 						NSWorkspace.shared.open(url)
 					}
+					#else
+					if let url = URL(string: UIApplication.openSettingsURLString) {
+						UIApplication.shared.open(url)
+					}
+					#endif
 				}
 			}
 			.padding(10)

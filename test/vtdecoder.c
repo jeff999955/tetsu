@@ -18,6 +18,7 @@
 
 #include <chiaki/vtdecoder.h>
 
+#include <TargetConditionals.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreMedia/CoreMedia.h>
 #include <CoreVideo/CoreVideo.h>
@@ -937,16 +938,33 @@ static MunitResult body_frames_lost(void)
 		return body(); \
 	}
 
+/* The iOS Simulator has only software VideoToolbox codecs. These 5 tests check exactly how
+ * the decoder recovers from a damaged stream, and the Simulator's software decoder recovers
+ * differently from the hardware decoder of the Mac and the iPad (docs/ipados/S-report.md §4).
+ * In the Simulator they are skipped; the owner's device test checks the hardware decoder. */
+#if TARGET_OS_SIMULATOR
+#define VT_TEST_HW(name, body) \
+	static MunitResult test_##name(const MunitParameter params[], void *user) \
+	{ \
+		(void)params; \
+		(void)user; \
+		(void)body; \
+		return MUNIT_SKIP; \
+	}
+#else
+#define VT_TEST_HW(name, body) VT_TEST(name, body)
+#endif
+
 VT_TEST(decode_h264, body_h264)
 VT_TEST(decode_hevc8, body_hevc)
 VT_TEST(decode_hevc_main10, body_hevc_main10)
-VT_TEST(hdr10_metadata, body_hdr10_metadata)
-VT_TEST(loss_h264, body_loss_h264)
-VT_TEST(loss_hevc10, body_loss_hevc)
+VT_TEST_HW(hdr10_metadata, body_hdr10_metadata)
+VT_TEST_HW(loss_h264, body_loss_h264)
+VT_TEST_HW(loss_hevc10, body_loss_hevc)
 VT_TEST(lost_frame_h264, body_lost_frame_h264)
-VT_TEST(lost_frame_hevc10, body_lost_frame_hevc)
+VT_TEST_HW(lost_frame_hevc10, body_lost_frame_hevc)
 VT_TEST(resolution_change, body_resolution_change)
-VT_TEST(pps_change, body_pps_change)
+VT_TEST_HW(pps_change, body_pps_change)
 VT_TEST(frames_lost, body_frames_lost)
 
 MunitTest tests_vtdecoder[] = {

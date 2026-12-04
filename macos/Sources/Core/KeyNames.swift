@@ -4,7 +4,10 @@
 // `keymap.<button>`. SettingsUI writes these names when it captures a key. Input reads them
 // when it maps a key event in the stream. Both use this one table, so they cannot drift.
 
+import Foundation
+#if os(macOS)
 import AppKit
+#endif
 
 /// The QKeySequence names of macOS keys, and the default key of each controller button.
 public enum KeyNames {
@@ -21,6 +24,7 @@ public enum KeyNames {
 		107: ["F14"], 113: ["F15"], 106: ["F16"], 64: ["F17"], 79: ["F18"], 80: ["F19"], 90: ["F20"],
 	]
 
+	#if os(macOS)
 	/// Modifier keys: key code, the flag it sets, and the Qt name.
 	///
 	/// Qt on macOS maps the Command key to Qt::Key_Control ("Ctrl") and the Control key to
@@ -32,6 +36,7 @@ public enum KeyNames {
 		55: (.command, "Ctrl"), 54: (.command, "Ctrl"),
 		57: (.capsLock, "CapsLock"),
 	]
+	#endif
 
 	/// The default key of each button of the key map (settings.cpp `GetControllerMapping`),
 	/// in the order of the Qt list (the button values, `1 << 0` to `1 << 25`).
@@ -77,6 +82,7 @@ public enum KeyNames {
 		buttonName.replacingOccurrences(of: " ", with: "_").lowercased()
 	}
 
+	#if os(macOS)
 	/// The name that a key capture writes for an event, or nil for an event that is no key
 	/// press (for example a modifier release).
 	public static func name(for event: NSEvent) -> String? {
@@ -92,6 +98,7 @@ public enum KeyNames {
 			return nil
 		}
 	}
+	#endif
 
 	/// The name of a printable character: letters are upper case, other characters are
 	/// themselves. Nil for white space and control characters.

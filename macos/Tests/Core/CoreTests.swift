@@ -322,11 +322,13 @@ enum CoreTests {
 			try expectEqual(map.keys[button], key, "button \(button)")
 			try expectEqual(map.button(forKey: key), button, key)
 		}
+		#if os(macOS) // the Keys tab is macOS only
 		// SettingsUI shows the same defaults
 		for button in SettingsUI.KeyMap.buttons {
 			try expectEqual(button.defaultKey, KeyNames.defaultKey(for: UInt32(button.value)), button.name)
 			try expectEqual(button.storageName, Input.KeyMap.settingName(UInt32(button.value)), button.name)
 		}
+		#endif
 		try expectEqual(KeyNames.storageName("Right Stick Up"), "right_stick_up")
 	}
 

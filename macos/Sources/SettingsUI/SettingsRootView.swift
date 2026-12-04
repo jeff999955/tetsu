@@ -80,8 +80,13 @@ extension SettingsUI {
 			case .stream: StreamTab(settings: settings)
 			case .audioWifi: AudioWifiTab(settings: settings)
 			case .consoles: ConsolesTab(settings: settings)
+			#if os(macOS)
 			case .keys: KeysTab(settings: settings)
 			case .controllers: ControllersTab(settings: settings)
+			#else
+			// Keys: no keyboard on the iPad. Controllers: the SDL views are macOS only (task G).
+			case .keys, .controllers: Text("Not available on iPadOS").foregroundStyle(.secondary)
+			#endif
 			case .config: ConfigTab(settings: settings)
 			}
 		}

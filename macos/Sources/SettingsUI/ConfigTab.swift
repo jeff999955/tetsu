@@ -1,7 +1,9 @@
 // The "Config" tab of SettingsDialog.qml: profiles, export and import, About, and the log
 // options.
 
+#if os(macOS)
 import AppKit
+#endif
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -52,6 +54,7 @@ extension SettingsUI {
 
 		/// `QmlSettings::exportSettings`: a save panel, then `Settings::ExportSettings`.
 		private func exportSettings() {
+			#if os(macOS)
 			let profile = settings.currentProfile.isEmpty ? "Default" : settings.currentProfile
 			let panel = NSSavePanel()
 			panel.title = "Export \(profile) Profile To File"
@@ -64,10 +67,15 @@ extension SettingsUI {
 			} catch {
 				transferError = "Export failed: \(error.localizedDescription)"
 			}
+			#else
+			// The iPad's file export and import are task H's (SettingsTransfer is shared)
+			AppLog.app.error("ConfigTab export (iOS): not implemented")
+			#endif
 		}
 
 		/// `QmlSettings::importSettings`: an open panel, then `Settings::ImportSettings`.
 		private func importSettings() {
+			#if os(macOS)
 			let panel = NSOpenPanel()
 			panel.title = "Import Profile From File"
 			panel.allowedContentTypes = [.propertyList]
@@ -78,6 +86,9 @@ extension SettingsUI {
 			} catch {
 				transferError = "Import failed: \(error.localizedDescription)"
 			}
+			#else
+			AppLog.app.error("ConfigTab import (iOS): not implemented")
+			#endif
 		}
 	}
 

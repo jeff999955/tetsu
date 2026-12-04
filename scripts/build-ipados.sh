@@ -1,6 +1,7 @@
 #!/bin/bash
 # Configure and build chiaki-ng for iPadOS (arm64) with the Xcode generator.
-# Contract C1 of docs/ipados/README.md. Task S writes it; task K extends it.
+# Contract C1 of docs/ipados/README.md. Task S writes it; task K extends it (ChiakiPad.app
+# and the iPadOS test runner, contracts C3 and C9).
 #
 # Usage: scripts/build-ipados.sh [options]
 #   -b DIR    build directory (default: build-ipados, or build-ipados-sim with -s)
@@ -8,8 +9,8 @@
 #   -t TYPE   configuration (default: Release)
 #   -c        clean: delete the build directory first
 #   -x        configure only: make the Xcode project, do not build
-#   -u DEV    after the build, run chiaki-unit in the Simulator device DEV (a name or a
-#             UDID; it is booted if needed). Needs -s.
+#   -u DEV    after the build, run chiaki-unit and chiaki-macos-tests in the Simulator
+#             device DEV (a name or a UDID; it is booted if needed). Needs -s.
 #   -h        help
 #
 # Signing:
@@ -22,9 +23,12 @@
 #   Signing & Capabilities tab. Simulator builds are never signed for a team.
 #
 # Output (Release shown):
+#   <dir>/macos/Release-iphoneos/ChiakiPad.app                   (device)
+#   <dir>/macos/Release-iphonesimulator/ChiakiPad.app            (-s)
 #   <dir>/ipados/spike/Release-iphoneos/ChiakiSpike.app          (device)
 #   <dir>/ipados/spike/Release-iphonesimulator/ChiakiSpike.app   (-s)
 #   <dir>/test/Release-iphonesimulator/chiaki-unit               (-s)
+#   <dir>/macos/Release-iphonesimulator/chiaki-macos-tests       (-s; prints "N of N iPadOS tests passed")
 #
 # Prerequisites (once): Xcode with the iOS SDK and an iOS Simulator runtime, and
 #   brew install cmake protobuf
@@ -49,7 +53,7 @@ while getopts "b:st:cxu:h" opt; do
 		c) clean=1 ;;
 		x) configure_only=1 ;;
 		u) test_device="$OPTARG" ;;
-		h) sed -n '2,35p' "$0"; exit 0 ;;
+		h) sed -n '2,37p' "$0"; exit 0 ;;
 		*) exit 2 ;;
 	esac
 done
@@ -138,7 +142,7 @@ if (( configure_only )); then
 	cat <<EOF
 
 ==> Xcode project ready: $project
-Open it, pick the ChiakiSpike scheme and $target_hint, then Run:
+Open it, pick the ChiakiPad (or ChiakiSpike) scheme and $target_hint, then Run:
   open "$project"
 This folder is for $sdk only: OpenSSL is linked for that SDK.
 EOF
@@ -149,7 +153,9 @@ echo "==> Building ($build_type)"
 cmake --build "$build_dir" --config "$build_type" -- -quiet "${build_args[@]}"
 
 app="$build_dir/ipados/spike/$build_type-$sdk/ChiakiSpike.app"
+pad_app="$build_dir/macos/$build_type-$sdk/ChiakiPad.app"
 unit="$build_dir/test/$build_type-$sdk/chiaki-unit"
+app_tests="$build_dir/macos/$build_type-$sdk/chiaki-macos-tests"
 
 if [[ -n "$test_device" ]]; then
 	[[ -x "$unit" ]] || die "$unit was not built"
@@ -161,9 +167,15 @@ if [[ -n "$test_device" ]]; then
 	fi
 	echo "==> Running chiaki-unit in the Simulator ($test_device)"
 	xcrun simctl spawn "$test_device" "$unit" --no-fork
+	if [[ -x "$app_tests" ]]; then
+		echo "==> Running chiaki-macos-tests in the Simulator ($test_device)"
+		xcrun simctl spawn "$test_device" "$app_tests" "$root/macos/Tests/Fixtures"
+	fi
 fi
 
-if [[ -d "$app" ]]; then
-	echo
-	echo "==> Built ($signing): $app"
-fi
+echo
+for built in "$pad_app" "$app"; do
+	if [[ -d "$built" ]]; then
+		echo "==> Built ($signing): $built"
+	fi
+done

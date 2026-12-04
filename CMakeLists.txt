@@ -28,11 +28,14 @@ else()
 	endif()
 	set(CHIAKI_ENABLE_MACOS_APP OFF CACHE BOOL "Native macOS app" FORCE)
 endif()
-# The iPadOS spike app in ipados/spike/ (docs/ipados/S-spike.md). iOS only.
+# The iPadOS spike app in ipados/spike/ (docs/ipados/S-spike.md) and the iPadOS app
+# ChiakiPad.app, built from macos/ (docs/ipados/README.md, C1 and C3). iOS only.
 if(IOS)
 	option(CHIAKI_ENABLE_IPADOS_SPIKE "iPadOS spike app ChiakiSpike.app" ON)
+	option(CHIAKI_ENABLE_IPADOS_APP "iPadOS app ChiakiPad.app" ON)
 else()
 	set(CHIAKI_ENABLE_IPADOS_SPIKE OFF CACHE BOOL "iPadOS spike app ChiakiSpike.app" FORCE)
+	set(CHIAKI_ENABLE_IPADOS_APP OFF CACHE BOOL "iPadOS app ChiakiPad.app" FORCE)
 endif()
 option(CHIAKI_LIB_ENABLE_OPUS "Use Opus as part of Chiaki Lib" ON)
 tri_option(CHIAKI_ENABLE_SPEEX "Use speex for echo cancelling mic playback" AUTO)
@@ -165,6 +168,15 @@ if(CHIAKI_ENABLE_MACOS_APP)
 		message(FATAL_ERROR "CHIAKI_ENABLE_MACOS_APP needs the Ninja generator (cmake -G Ninja) or the "
 			"Xcode generator (cmake -G Xcode), not \"${CMAKE_GENERATOR}\". Use scripts/build-macos.sh "
 			"(-x for Xcode), or set -DCHIAKI_ENABLE_MACOS_APP=OFF.")
+	endif()
+	enable_language(Swift)
+	add_subdirectory(macos)
+endif()
+
+if(CHIAKI_ENABLE_IPADOS_APP)
+	# The same folder as the Mac app: macos/CMakeLists.txt builds ChiakiPad.app on iOS
+	if(NOT CMAKE_GENERATOR STREQUAL "Xcode")
+		message(FATAL_ERROR "CHIAKI_ENABLE_IPADOS_APP needs the Xcode generator (scripts/build-ipados.sh)")
 	endif()
 	enable_language(Swift)
 	add_subdirectory(macos)

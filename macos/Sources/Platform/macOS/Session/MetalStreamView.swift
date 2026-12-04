@@ -1,8 +1,12 @@
 // The video surface: a layer-backed NSView with a CAMetalLayer, and the renderer on it
-// (contract C4). Every key and mouse event goes to ControllerStateSource.handle (contract C5).
+// (contract C4). Every key and mouse event goes to KeyboardMouseEventHandling.handle (contract C5).
 //
 // The renderer is the Metal one (docs/native-video/README.md C3). If it fails to start, the
 // view stays black and the log has one error line.
+//
+// macOS only (docs/ipados/README.md, C4). On iOS, Platform/iOS/Stream/ has a
+// `Session.MetalStreamView` with the same initializer (task V). `DisplayMode` and
+// `hidesCursor` are shared: Session/StreamDisplayMode.swift.
 
 import AppKit
 import QuartzCore
@@ -11,33 +15,6 @@ import CChiaki
 import CChiakiMetalRender
 
 extension Session {
-	/// How the video fills the view (`ChiakiWindow.VideoMode`).
-	enum DisplayMode: Sendable, Equatable, CaseIterable {
-		case normal, zoom, stretch
-
-		var renderMode: ChiakiRenderMode {
-			switch self {
-			case .normal: CHIAKI_RENDER_MODE_NORMAL
-			case .zoom: CHIAKI_RENDER_MODE_ZOOM
-			case .stretch: CHIAKI_RENDER_MODE_STRETCH
-			}
-		}
-
-		var title: String {
-			switch self {
-			case .normal: "Normal"
-			case .zoom: "Zoom"
-			case .stretch: "Stretch"
-			}
-		}
-	}
-
-	/// True if the stream view hides the cursor: the `hideCursor` setting is on and the stream
-	/// menu is closed. The menu needs the cursor for its controls (D17, task F5.3).
-	static func hidesCursor(setting hideCursor: Bool, menuOpen: Bool) -> Bool {
-		hideCursor && !menuOpen
-	}
-
 	/// The stream surface for SwiftUI.
 	struct MetalStreamView: NSViewRepresentable {
 		let slot: RendererSlot
@@ -237,7 +214,7 @@ extension Session {
 		}
 
 		private func send(_ event: NSEvent) -> Bool {
-			input.handle(event, in: bounds.size)
+			(input as? KeyboardMouseEventHandling)?.handle(event, in: bounds.size) ?? false
 		}
 
 		override func keyDown(with event: NSEvent) {

@@ -9,10 +9,6 @@ import Observation
 import CChiaki
 
 extension Input {
-	/// The touchpad size of a DualSense or DualShock 4 (controllermanager.h PS_TOUCHPAD_MAXX/Y).
-	static let controllerTouchpadMaxX: Float = 1920
-	static let controllerTouchpadMaxY: Float = 1079
-
 	/// A vendor and product ID pair.
 	struct VidPid: Hashable, Sendable {
 		var vendor: UInt16
@@ -70,13 +66,6 @@ extension Input {
 		"030000004c0500006802000000000000", "03000000632500007505000000000000",
 		"03000000888800000803000000000000", "030000008f0e00001431000000000000",
 	]
-
-	/// An idle controller state (`chiaki_controller_state_set_idle`).
-	static func idleState() -> ChiakiControllerState {
-		var state = ChiakiControllerState()
-		chiaki_controller_state_set_idle(&state)
-		return state
-	}
 
 	static func guidString(_ guid: SDL_JoystickGUID) -> String {
 		var buffer = [CChar](repeating: 0, count: 64)

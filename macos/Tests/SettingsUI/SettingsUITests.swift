@@ -208,6 +208,7 @@ enum SettingsUITests {
 
 	@MainActor
 	static func keyMap() throws {
+		#if os(macOS)
 		try withScratchStore { s in
 			let cross = SettingsUI.KeyMap.buttons[0]
 			let stickUp = SettingsUI.KeyMap.buttons.first { $0.name == "Left Stick Up" }!
@@ -222,6 +223,9 @@ enum SettingsUITests {
 			try expectEqual(KeyNames.name(forCharacter: "a"), "A")
 			try expectEqual(KeyNames.name(forCharacter: "\\"), "\\")
 		}
+		#else
+		throw TestSkipped(reason: "the Keys tab is macOS only")
+		#endif
 	}
 
 	@MainActor

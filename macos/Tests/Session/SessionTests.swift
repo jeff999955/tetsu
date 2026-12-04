@@ -1,7 +1,9 @@
 // Tests of task S: the connect info, the audio ring buffer, the packet-loss average and the
 // quick-retry decision. None of them opens a device or connects to a console.
 
+#if os(macOS)
 import AppKit
+#endif
 import Foundation
 import SwiftUI
 import CChiaki
@@ -230,7 +232,6 @@ enum SessionTests {
 		var onStateChanged: ((ChiakiControllerState) -> Void)?
 		let feedback: ControllerFeedbackSink = Feedback()
 		var streamMenuRequested: (() -> Void)?
-		func handle(_ event: NSEvent, in viewSize: CGSize) -> Bool { false }
 		func setStreaming(_ streaming: Bool, isPS5: Bool) {}
 	}
 
@@ -239,6 +240,7 @@ enum SessionTests {
 	/// the window width and stay a bar at the bottom.
 	@MainActor
 	static func streamMenuFits() throws {
+		#if os(macOS)
 		try withScratchStore { settings in
 			let session = Session.StreamSession(settings: settings, input: IdleInput())
 			session.displayMode = .zoom
@@ -256,6 +258,9 @@ enum SessionTests {
 				try expect(barSize.height <= 220, "menu is \(barSize.height) pt high in a \(width) pt window")
 			}
 		}
+		#else
+		throw TestSkipped(reason: "NSHostingController (macOS only)")
+		#endif
 	}
 
 	/// F5.3 (D17): the cursor shows while the stream menu is open, also with `hideCursor` on.

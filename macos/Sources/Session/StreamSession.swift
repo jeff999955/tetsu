@@ -9,7 +9,9 @@
 // `CallbackBox.toMain`. Each main-queued closure carries the run, and is ignored if that run
 // has already ended.
 
+#if os(macOS)
 import AppKit
+#endif
 import Foundation
 import Observation
 import CChiaki
@@ -104,7 +106,9 @@ extension Session {
 		@ObservationIgnored private var lastMenuToggle = Date.distantPast
 		/// Set when the Mac went to sleep during a stream (`resume_session`).
 		@ObservationIgnored var resumeAfterWake = false
+		#if os(macOS)
 		@ObservationIgnored private var sleepWake: SleepWakeObserver?
+		#endif
 
 		var muted: Bool {
 			get { mutedState }
@@ -118,9 +122,11 @@ extension Session {
 			input.onStateChanged = { [weak self] state in
 				self?.setControllerState(state)
 			}
+			#if os(macOS)
 			sleepWake = SleepWakeObserver(
 				willSleep: { [weak self] in self?.macWillSleep() },
 				didWake: { [weak self] in self?.macDidWake() })
+			#endif
 		}
 
 		var isRunning: Bool { run != nil }
@@ -519,8 +525,9 @@ extension Session {
 		private(set) var mic: Microphone?
 		/// True after `chiaki_session_connect_microphone` (main actor only).
 		var micConnected = false
-		/// The SDL audio output. Opened on the main actor when the stream's format is known.
-		let audio: AudioOutput
+		/// The sound out (`Backends.makeAudioOutput`). Opened on the main actor when the
+		/// stream's format is known.
+		let audio: any AudioOutputBackend
 		/// The opus decoder of lib/ (audio from the console).
 		let opusDecoder: UnsafeMutablePointer<ChiakiOpusDecoder>
 
@@ -542,7 +549,7 @@ extension Session {
 			log = ChiakiLogBridge(levelMask: ChiakiLogBridge.levelMask(verbose: config.logVerbose))
 			session = .allocate(capacity: 1)
 			hostCString = strdup(info.host)
-			audio = AudioOutput(bufferSize: config.audioBufferSize, volume: config.audioVolume, log: log)
+			audio = Backends.makeAudioOutput(bufferSize: config.audioBufferSize, volume: config.audioVolume)
 			opusDecoder = .allocate(capacity: 1)
 			chiaki_opus_decoder_init(opusDecoder, log.pointer)
 			// From here on, a throw runs deinit, which frees what exists.

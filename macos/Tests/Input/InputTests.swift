@@ -1,7 +1,9 @@
 // Tests of task I: key map, D-pad touch, merging, rumble scaling and controller mappings.
 // Task F1 adds the D4 tests: all controller input goes to the PlayStation.
 
+#if os(macOS)
 import AppKit
+#endif
 import Foundation
 import CChiaki
 @testable import ChiakiMacCore
@@ -156,6 +158,7 @@ enum InputTests {
 
 	@MainActor
 	static func shortcuts() throws {
+		#if os(macOS)
 		try expectEqual(Input.Manager.shortcutMask(0), 0)
 		try expectEqual(Input.Manager.shortcutMask(9), CHIAKI_CONTROLLER_BUTTON_L1.rawValue)
 
@@ -164,10 +167,14 @@ enum InputTests {
 		try expect(Input.Manager.dpadShortcutPressed(dpad[0] | dpad[1] | dpad[2], shortcuts: dpad))
 		try expect(!Input.Manager.dpadShortcutPressed(dpad[0] | dpad[1], shortcuts: dpad))
 		try expect(!Input.Manager.dpadShortcutPressed(UInt32.max, shortcuts: [0, 0, 0, 0]), "all zero never fires")
+		#else
+		throw TestSkipped(reason: "Input.Manager is the SDL input (macOS only)")
+		#endif
 	}
 
 	// MARK: Controller and stream menu (D4)
 
+	#if os(macOS)
 	/// A streaming input manager with one fake controller. `body` gets the manager, a setter
 	/// for the controller buttons, the delivered states and the count of menu requests.
 	@MainActor
@@ -194,9 +201,11 @@ enum InputTests {
 			try body(manager, press, { delivered }, { menuRequests })
 		}
 	}
+	#endif
 
 	@MainActor
 	static func comboGoesToConsole() throws {
+		#if os(macOS)
 		try withStreamingManager { _, press, delivered, menuRequests in
 			let combo = [9, 10, 11, 12].map(Input.Manager.shortcutMask).reduce(0, |)
 			try expectEqual(combo, CHIAKI_CONTROLLER_BUTTON_L1.rawValue | CHIAKI_CONTROLLER_BUTTON_R1.rawValue
@@ -208,10 +217,14 @@ enum InputTests {
 				"every combo state goes to the PlayStation")
 			try expectEqual(menuRequests(), 0, "no controller combo opens the stream menu")
 		}
+		#else
+		throw TestSkipped(reason: "Input.Manager is the SDL input (macOS only)")
+		#endif
 	}
 
 	@MainActor
 	static func inputWhileMenuOpen() throws {
+		#if os(macOS)
 		try withStreamingManager { manager, press, delivered, menuRequests in
 			press(cross)
 			// Command+O opens the stream menu while Cross is held
@@ -225,6 +238,9 @@ enum InputTests {
 			try expectEqual(delivered(), [cross, cross | dpadUp, dpadUp],
 				"the held and new buttons go to the PlayStation, no idle state in between")
 		}
+		#else
+		throw TestSkipped(reason: "Input.Manager and NSEvent (macOS only)")
+		#endif
 	}
 
 	static func unwrap<T>(_ value: T?, file: StaticString = #fileID, line: UInt = #line) throws -> T {
@@ -260,6 +276,7 @@ enum InputTests {
 
 	@MainActor
 	static func rumbleScaling() throws {
+		#if os(macOS)
 		try expectEqual(Input.scaleHapticRumble(10000, intensity: .off), 0)
 		try expectEqual(Input.scaleHapticRumble(10000, intensity: .veryWeak), 2000)
 		try expectEqual(Input.scaleHapticRumble(10000, intensity: .weak), 5000)
@@ -277,10 +294,14 @@ enum InputTests {
 		try expectEqual(loud.withUnsafeBufferPointer { Input.hapticRumbleStrength($0, intensity: .normal) }, 6000)
 		try expectEqual(loud.withUnsafeBufferPointer { Input.hapticRumbleStrength($0, intensity: .weak) }, 3000)
 		try expectEqual(loud.withUnsafeBufferPointer { Input.hapticRumbleStrength($0, intensity: .off) }, nil)
+		#else
+		throw TestSkipped(reason: "the SDL controller feedback (macOS only)")
+		#endif
 	}
 
 	@MainActor
 	static func dualSenseEffect() throws {
+		#if os(macOS)
 		let new = Input.DualSenseEffect.rumble(left: 200, right: 100, edge: false, firmware: 0x0300, intensity: 0x03)
 		try expectEqual(new.count, 47)
 		try expectEqual(new[3], 200, "left rumble")
@@ -301,6 +322,9 @@ enum InputTests {
 		try expectEqual(Array(t[11...20]), right)
 		try expectEqual(t[21], 0x21, "left trigger type")
 		try expectEqual(Array(t[22...31]), left)
+		#else
+		throw TestSkipped(reason: "the SDL DualSense effect report (macOS only)")
+		#endif
 	}
 
 	// MARK: Mappings
@@ -309,6 +333,7 @@ enum InputTests {
 
 	@MainActor
 	static func mappingParseBuild() throws {
+		#if os(macOS)
 		guard let parsed = Input.SDLMapping(originalMapping) else { throw TestFailure(description: "parse failed") }
 		try expectEqual(parsed.guid, "030000004c050000e60c000000010000")
 		try expectEqual(parsed.type, "PS5 Controller")
@@ -324,10 +349,14 @@ enum InputTests {
 		let list = Input.upsertMapping([ControllerMapping(vidpid: "0x054c:0x0ce6", mapping: "old")], vidpid: "0x054c:0x0ce6", mapping: "new")
 		try expectEqual(list, [ControllerMapping(vidpid: "0x054c:0x0ce6", mapping: "new")])
 		try expectEqual(Input.upsertMapping(list, vidpid: "0x1:0x2", mapping: "x").count, 2)
+		#else
+		throw TestSkipped(reason: "SDL controller mappings (macOS only)")
+		#endif
 	}
 
 	@MainActor
 	static func mappingRoundTrip() throws {
+		#if os(macOS)
 		guard var parsed = Input.SDLMapping(originalMapping) else { throw TestFailure(description: "parse failed") }
 		// Swap cross and circle, as the mapping screen does
 		parsed.mappings["a"] = ["b2"]
@@ -357,6 +386,9 @@ enum InputTests {
 			try expectEqual(applied.mappings["b"], ["b1"])
 			try expectEqual(applied.mappings["dpup"], ["h0.1"])
 		}
+		#else
+		throw TestSkipped(reason: "SDL controller mappings (macOS only)")
+		#endif
 	}
 
 	// MARK: Helpers

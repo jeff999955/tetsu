@@ -1,6 +1,8 @@
 // Add a console by its address. Port of ManualHostDialog.qml and QmlBackend::addManualHost.
 
+#if os(macOS)
 import AppKit
+#endif
 import Darwin
 import SwiftUI
 
@@ -109,9 +111,11 @@ extension Hosts {
 			guard !submitted else { return }
 			// End the edit first: the field editor commits text that an input method has not
 			// committed yet, and the binding gets the full text.
+			#if os(macOS)
 			if let window = NSApp.keyWindow, !window.makeFirstResponder(nil) {
 				window.endEditing(for: nil)
 			}
+			#endif
 			// Read the text in the next run-loop turn, after the binding update.
 			DispatchQueue.main.async {
 				let address = host.trimmingCharacters(in: .whitespaces)

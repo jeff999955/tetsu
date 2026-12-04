@@ -1,4 +1,5 @@
-# Native SwiftUI app for macOS (plan docs/native-macos-ui/, contract C1).
+# The SwiftUI app for macOS (plan docs/native-macos-ui/, contract C1) and for iPadOS
+# (plan docs/ipados/, contracts C1, C3, C4 and C9).
 #
 # Every target globs its folders, so adding a file never edits this file. Re-run the build
 # (CONFIGURE_DEPENDS) and a new file is picked up.
@@ -6,11 +7,22 @@
 # Targets:
 #   CChiakiMetalRender  static C/Objective-C library, RenderMetal/ (docs/native-video/, C3)
 #   ChiakiMacCore       static Swift library, Sources/{Core,Session,Input,Hosts,SettingsUI}
-#   ChiakiMac           the app bundle ChiakiMac.app, Sources/App
-#   chiaki-macos-tests  test runner, Tests/**
+#                       and Sources/Platform/macOS (macOS) or Sources/Platform/iOS (iOS)
+#   ChiakiMac           macOS only: the app bundle ChiakiMac.app, Sources/App
+#   ChiakiPad           iOS only: the app bundle ChiakiPad.app, Sources/AppPad
+#   chiaki-macos-tests  test runner, Tests/** (a plain executable on iOS too, for simctl spawn)
+#
+# The macOS build uses Ninja (scripts/build-macos.sh) or Xcode (-x). The iOS build uses
+# Xcode (scripts/build-ipados.sh).
+
+if(IOS)
+	set(CHIAKI_APPLE_PLATFORM iOS)
+else()
+	set(CHIAKI_APPLE_PLATFORM macOS)
+endif()
 
 if(NOT CHIAKI_ENABLE_SPEEX)
-	message(FATAL_ERROR "The macOS app requires speexdsp (brew install speexdsp)")
+	message(FATAL_ERROR "The app requires speexdsp (macOS: brew install speexdsp)")
 endif()
 
 # The root CMakeLists.txt adds -DCHIAKI_VERSION="x.y.z" and similar for every target.
@@ -19,6 +31,32 @@ endif()
 set_property(DIRECTORY PROPERTY COMPILE_DEFINITIONS "")
 
 add_subdirectory(RenderMetal)
+
+if(IOS)
+	# metal_render.m does not build for iOS yet (task V adds its iOS branch). While the stub
+	# Sources/Platform/iOS/Stream/RenderStub/chiaki_metal_render_stub.c exists, it replaces
+	# metal_render.m on iOS; task V deletes the stub, and then metal_render.m builds.
+	set(CHIAKI_IOS_RENDER_STUB "${CMAKE_CURRENT_SOURCE_DIR}/Sources/Platform/iOS/Stream/RenderStub/chiaki_metal_render_stub.c")
+	if(EXISTS "${CHIAKI_IOS_RENDER_STUB}")
+		get_target_property(_chiaki_render_sources CChiakiMetalRender SOURCES)
+		list(FILTER _chiaki_render_sources EXCLUDE REGEX "metal_render\\.m$")
+		list(APPEND _chiaki_render_sources "${CHIAKI_IOS_RENDER_STUB}")
+		set_property(TARGET CChiakiMetalRender PROPERTY SOURCES ${_chiaki_render_sources})
+		message(STATUS "iOS: the Metal renderer is the stub ${CHIAKI_IOS_RENDER_STUB}")
+	endif()
+	if(CHIAKI_IOS_SDK STREQUAL "iphonesimulator")
+		# The iOS Simulator SDK has no MetalFX framework
+		foreach(_prop LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
+			get_target_property(_chiaki_render_libs CChiakiMetalRender ${_prop})
+			list(REMOVE_ITEM _chiaki_render_libs "-framework MetalFX")
+			set_property(TARGET CChiakiMetalRender PROPERTY ${_prop} ${_chiaki_render_libs})
+		endforeach()
+	endif()
+	# The renderer's unit test runs on the Mac only (ctest in the macOS build)
+	if(TARGET chiaki-metal-render-test)
+		set_target_properties(chiaki-metal-render-test PROPERTIES EXCLUDE_FROM_ALL TRUE)
+	endif()
+endif()
 
 # ---------------------------------------------------------------------------------------
 # The CChiaki and CChiakiMetalRender Clang modules (Bridge/module.modulemap)
@@ -53,42 +91,58 @@ file(CONFIGURE OUTPUT "${CHIAKI_MAC_GENERATED_INCLUDE}/chiaki_mac_version.h" CON
 #endif
 ")
 
-# SDL2 for Swift. The pkg-config target SDL2::SDL2 carries -lSDL2main (a C main()) and the
-# link option -Wl,-framework,Cocoa, which swiftc rejects. Link libSDL2 itself instead.
-find_library(CHIAKI_MAC_SDL2_LIBRARY NAMES SDL2 HINTS ${SDL2_LIBDIR} NO_CACHE)
-if(NOT CHIAKI_MAC_SDL2_LIBRARY)
-	message(FATAL_ERROR "libSDL2 not found (brew install sdl2)")
+# SDL2 for Swift, macOS only (Bridge/CChiaki.h includes SDL.h only on macOS). The
+# pkg-config target SDL2::SDL2 carries -lSDL2main (a C main()) and the link option
+# -Wl,-framework,Cocoa, which swiftc rejects. Link libSDL2 itself instead.
+if(NOT IOS)
+	find_library(CHIAKI_MAC_SDL2_LIBRARY NAMES SDL2 HINTS ${SDL2_LIBDIR} NO_CACHE)
+	if(NOT CHIAKI_MAC_SDL2_LIBRARY)
+		message(FATAL_ERROR "libSDL2 not found (brew install sdl2)")
+	endif()
+	add_library(chiaki-mac-sdl2 INTERFACE)
+	target_include_directories(chiaki-mac-sdl2 INTERFACE ${SDL2_INCLUDE_DIRS})
+	target_link_libraries(chiaki-mac-sdl2 INTERFACE "${CHIAKI_MAC_SDL2_LIBRARY}")
 endif()
-add_library(chiaki-mac-sdl2 INTERFACE)
-target_include_directories(chiaki-mac-sdl2 INTERFACE ${SDL2_INCLUDE_DIRS})
-target_link_libraries(chiaki-mac-sdl2 INTERFACE "${CHIAKI_MAC_SDL2_LIBRARY}")
 
 # ---------------------------------------------------------------------------------------
 # Common Swift settings
 # ---------------------------------------------------------------------------------------
 
 function(chiaki_mac_swift_target target)
-	set_target_properties(${target} PROPERTIES Swift_LANGUAGE_VERSION 6)
-	target_compile_options(${target} PRIVATE
-		"$<$<COMPILE_LANGUAGE:Swift>:SHELL:-strict-concurrency=complete>")
+	if(CMAKE_GENERATOR STREQUAL "Xcode")
+		# Swift_LANGUAGE_VERSION puts -swift-version into OTHER_SWIFT_FLAGS next to
+		# SWIFT_VERSION = 4.0, and Xcode warns about the mismatch (docs/ipados/S-report.md §5.6)
+		set_target_properties(${target} PROPERTIES
+			XCODE_ATTRIBUTE_SWIFT_VERSION 6.0
+			XCODE_ATTRIBUTE_SWIFT_STRICT_CONCURRENCY complete)
+	else()
+		set_target_properties(${target} PROPERTIES Swift_LANGUAGE_VERSION 6)
+		target_compile_options(${target} PRIVATE
+			"$<$<COMPILE_LANGUAGE:Swift>:SHELL:-strict-concurrency=complete>")
+	endif()
 endfunction()
 
 # ---------------------------------------------------------------------------------------
 # ChiakiMacCore: everything except the @main app
 # ---------------------------------------------------------------------------------------
 
+# Shared folders, plus the platform folder of this build (contract C4 of docs/ipados/)
 file(GLOB_RECURSE CHIAKI_MAC_CORE_SOURCES CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/Sources/Core/*.swift"
 	"${CMAKE_CURRENT_SOURCE_DIR}/Sources/Session/*.swift"
 	"${CMAKE_CURRENT_SOURCE_DIR}/Sources/Input/*.swift"
 	"${CMAKE_CURRENT_SOURCE_DIR}/Sources/Hosts/*.swift"
-	"${CMAKE_CURRENT_SOURCE_DIR}/Sources/SettingsUI/*.swift")
+	"${CMAKE_CURRENT_SOURCE_DIR}/Sources/SettingsUI/*.swift"
+	"${CMAKE_CURRENT_SOURCE_DIR}/Sources/Platform/${CHIAKI_APPLE_PLATFORM}/*.swift")
 
 add_library(ChiakiMacCore STATIC ${CHIAKI_MAC_CORE_SOURCES})
 chiaki_mac_swift_target(ChiakiMacCore)
 set_target_properties(ChiakiMacCore PROPERTIES Swift_MODULE_NAME ChiakiMacCore)
 # The tests use @testable import, so they also see internal symbols
 target_compile_options(ChiakiMacCore PRIVATE "$<$<COMPILE_LANGUAGE:Swift>:-enable-testing>")
+if(CMAKE_GENERATOR STREQUAL "Xcode")
+	set_target_properties(ChiakiMacCore PROPERTIES XCODE_ATTRIBUTE_ENABLE_TESTABILITY YES)
+endif()
 
 # The generated include folder comes first: <chiaki/config.h> must be the build's file.
 target_include_directories(ChiakiMacCore BEFORE PUBLIC
@@ -100,61 +154,140 @@ target_include_directories(ChiakiMacCore PUBLIC
 
 target_link_libraries(ChiakiMacCore PUBLIC
 	chiaki-lib
-	CChiakiMetalRender
-	chiaki-mac-sdl2
-	PkgConfig::SpeexDSP)
+	CChiakiMetalRender)
+if(IOS)
+	# speexdsp from cmake/Dependencies.cmake (contract C2); no SDL on iOS
+	target_link_libraries(ChiakiMacCore PUBLIC SpeexDSP::SpeexDSP)
+else()
+	target_link_libraries(ChiakiMacCore PUBLIC chiaki-mac-sdl2 PkgConfig::SpeexDSP)
+endif()
+if(CMAKE_GENERATOR STREQUAL "Xcode")
+	# Xcode passes the include folders to clang, not to swiftc: name the folders that hold
+	# the module maps (Bridge/) and the headers they need for Swift as well.
+	set_target_properties(ChiakiMacCore PROPERTIES
+		XCODE_ATTRIBUTE_SWIFT_INCLUDE_PATHS "${CMAKE_CURRENT_SOURCE_DIR}/Bridge")
+endif()
 
 # ---------------------------------------------------------------------------------------
-# ChiakiMac.app
+# ChiakiMac.app (macOS)
 # ---------------------------------------------------------------------------------------
 
-file(GLOB_RECURSE CHIAKI_MAC_APP_SOURCES CONFIGURE_DEPENDS
-	"${CMAKE_CURRENT_SOURCE_DIR}/Sources/App/*.swift")
+if(NOT IOS)
+	file(GLOB_RECURSE CHIAKI_MAC_APP_SOURCES CONFIGURE_DEPENDS
+		"${CMAKE_CURRENT_SOURCE_DIR}/Sources/App/*.swift")
 
-add_executable(ChiakiMac MACOSX_BUNDLE ${CHIAKI_MAC_APP_SOURCES})
-chiaki_mac_swift_target(ChiakiMac)
-target_compile_options(ChiakiMac PRIVATE "$<$<COMPILE_LANGUAGE:Swift>:-parse-as-library>")
-target_link_libraries(ChiakiMac PRIVATE ChiakiMacCore)
-set_target_properties(ChiakiMac PROPERTIES
-	OUTPUT_NAME ChiakiMac
-	Swift_MODULE_NAME ChiakiMac
-	MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in"
-	MACOSX_BUNDLE_BUNDLE_NAME ChiakiMac
-	MACOSX_BUNDLE_GUI_IDENTIFIER com.chiaki.ChiakiMac
-	MACOSX_BUNDLE_BUNDLE_VERSION ${CHIAKI_VERSION}
-	MACOSX_BUNDLE_SHORT_VERSION_STRING ${CHIAKI_VERSION})
+	add_executable(ChiakiMac MACOSX_BUNDLE ${CHIAKI_MAC_APP_SOURCES})
+	chiaki_mac_swift_target(ChiakiMac)
+	target_compile_options(ChiakiMac PRIVATE "$<$<COMPILE_LANGUAGE:Swift>:-parse-as-library>")
+	target_link_libraries(ChiakiMac PRIVATE ChiakiMacCore)
+	set_target_properties(ChiakiMac PROPERTIES
+		OUTPUT_NAME ChiakiMac
+		Swift_MODULE_NAME ChiakiMac
+		MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in"
+		MACOSX_BUNDLE_BUNDLE_NAME ChiakiMac
+		MACOSX_BUNDLE_GUI_IDENTIFIER com.chiaki.ChiakiMac
+		MACOSX_BUNDLE_BUNDLE_VERSION ${CHIAKI_VERSION}
+		MACOSX_BUNDLE_SHORT_VERSION_STRING ${CHIAKI_VERSION})
 
-# The Metal renderer's shaders (a .metallib, or .metal sources without the Metal Toolchain)
-# go to Contents/Resources/metal. RenderMetal/CMakeLists.txt lists them in
-# CHIAKI_METAL_RENDER_RESOURCES.
-if(CHIAKI_METAL_RENDER_RESOURCES)
-	set_source_files_properties(${CHIAKI_METAL_RENDER_RESOURCES} PROPERTIES GENERATED TRUE)
-	if(CMAKE_GENERATOR STREQUAL "Xcode")
-		target_sources(ChiakiMac PRIVATE ${CHIAKI_METAL_RENDER_RESOURCES})
-		set_source_files_properties(${CHIAKI_METAL_RENDER_RESOURCES} PROPERTIES
-			MACOSX_PACKAGE_LOCATION "Resources/metal")
-		add_dependencies(ChiakiMac chiaki-metal-render-resources)
-	else()
-		set(CHIAKI_MAC_METAL_DIR "${CMAKE_CURRENT_BINARY_DIR}/ChiakiMac.app/Contents/Resources/metal")
-		set(CHIAKI_MAC_METAL_OUTPUTS "")
-		foreach(res ${CHIAKI_METAL_RENDER_RESOURCES})
-			get_filename_component(res_name "${res}" NAME)
-			add_custom_command(
-				OUTPUT "${CHIAKI_MAC_METAL_DIR}/${res_name}"
-				COMMAND "${CMAKE_COMMAND}" -E make_directory "${CHIAKI_MAC_METAL_DIR}"
-				COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${res}" "${CHIAKI_MAC_METAL_DIR}/${res_name}"
-				DEPENDS "${res}" chiaki-metal-render-resources
-				COMMENT "Copying ${res_name} into ChiakiMac.app"
-				VERBATIM)
-			list(APPEND CHIAKI_MAC_METAL_OUTPUTS "${CHIAKI_MAC_METAL_DIR}/${res_name}")
-		endforeach()
-		add_custom_target(chiaki-mac-metal-resources ALL DEPENDS ${CHIAKI_MAC_METAL_OUTPUTS})
-		add_dependencies(ChiakiMac chiaki-mac-metal-resources)
+	# The Metal renderer's shaders (a .metallib, or .metal sources without the Metal Toolchain)
+	# go to Contents/Resources/metal. RenderMetal/CMakeLists.txt lists them in
+	# CHIAKI_METAL_RENDER_RESOURCES.
+	if(CHIAKI_METAL_RENDER_RESOURCES)
+		set_source_files_properties(${CHIAKI_METAL_RENDER_RESOURCES} PROPERTIES GENERATED TRUE)
+		if(CMAKE_GENERATOR STREQUAL "Xcode")
+			target_sources(ChiakiMac PRIVATE ${CHIAKI_METAL_RENDER_RESOURCES})
+			set_source_files_properties(${CHIAKI_METAL_RENDER_RESOURCES} PROPERTIES
+				MACOSX_PACKAGE_LOCATION "Resources/metal")
+			add_dependencies(ChiakiMac chiaki-metal-render-resources)
+		else()
+			set(CHIAKI_MAC_METAL_DIR "${CMAKE_CURRENT_BINARY_DIR}/ChiakiMac.app/Contents/Resources/metal")
+			set(CHIAKI_MAC_METAL_OUTPUTS "")
+			foreach(res ${CHIAKI_METAL_RENDER_RESOURCES})
+				get_filename_component(res_name "${res}" NAME)
+				add_custom_command(
+					OUTPUT "${CHIAKI_MAC_METAL_DIR}/${res_name}"
+					COMMAND "${CMAKE_COMMAND}" -E make_directory "${CHIAKI_MAC_METAL_DIR}"
+					COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${res}" "${CHIAKI_MAC_METAL_DIR}/${res_name}"
+					DEPENDS "${res}" chiaki-metal-render-resources
+					COMMENT "Copying ${res_name} into ChiakiMac.app"
+					VERBATIM)
+				list(APPEND CHIAKI_MAC_METAL_OUTPUTS "${CHIAKI_MAC_METAL_DIR}/${res_name}")
+			endforeach()
+			add_custom_target(chiaki-mac-metal-resources ALL DEPENDS ${CHIAKI_MAC_METAL_OUTPUTS})
+			add_dependencies(ChiakiMac chiaki-mac-metal-resources)
+		endif()
 	endif()
 endif()
 
 # ---------------------------------------------------------------------------------------
-# chiaki-macos-tests
+# ChiakiPad.app (iOS, contract C3 of docs/ipados/README.md)
+# ---------------------------------------------------------------------------------------
+
+if(IOS)
+	set(CHIAKI_PAD_BUNDLE_ID "com.chiaki.ChiakiPad" CACHE STRING
+		"Bundle identifier of ChiakiPad.app (change it if Xcode says it is not available to your team)")
+
+	file(GLOB_RECURSE CHIAKI_PAD_APP_SOURCES CONFIGURE_DEPENDS
+		"${CMAKE_CURRENT_SOURCE_DIR}/Sources/AppPad/*.swift")
+
+	# The shaders, compiled for this iOS SDK. RenderMetal/CMakeLists.txt compiles them for
+	# macOS only. The renderer looks for <resources>/metal/chiaki_metal.metallib; an iOS
+	# bundle is flat, so the folder is ChiakiPad.app/metal.
+	file(GLOB CHIAKI_PAD_SHADERS CONFIGURE_DEPENDS
+		"${CMAKE_CURRENT_SOURCE_DIR}/RenderMetal/shaders/*.metal")
+	if(CHIAKI_IOS_SDK STREQUAL "iphonesimulator")
+		set(_chiaki_pad_metal_target "air64-apple-ios${CMAKE_OSX_DEPLOYMENT_TARGET}-simulator")
+	else()
+		set(_chiaki_pad_metal_target "air64-apple-ios${CMAKE_OSX_DEPLOYMENT_TARGET}")
+	endif()
+	set(_chiaki_pad_air_files "")
+	foreach(shader ${CHIAKI_PAD_SHADERS})
+		get_filename_component(shader_name "${shader}" NAME_WE)
+		set(air "${CMAKE_CURRENT_BINARY_DIR}/pad-air/${shader_name}.air")
+		add_custom_command(
+			OUTPUT "${air}"
+			COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/pad-air"
+			COMMAND xcrun -sdk ${CHIAKI_IOS_SDK} metal -target ${_chiaki_pad_metal_target}
+				-c "${shader}" -o "${air}" -I "${CMAKE_CURRENT_SOURCE_DIR}/RenderMetal/shaders"
+			DEPENDS "${shader}"
+			COMMENT "Compiling Metal shader ${shader_name}.metal for ${CHIAKI_IOS_SDK}"
+			VERBATIM)
+		list(APPEND _chiaki_pad_air_files "${air}")
+	endforeach()
+	set(CHIAKI_PAD_METALLIB "${CMAKE_CURRENT_BINARY_DIR}/pad-metal/chiaki_metal.metallib")
+	add_custom_command(
+		OUTPUT "${CHIAKI_PAD_METALLIB}"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/pad-metal"
+		COMMAND xcrun -sdk ${CHIAKI_IOS_SDK} metallib ${_chiaki_pad_air_files} -o "${CHIAKI_PAD_METALLIB}"
+		DEPENDS ${_chiaki_pad_air_files}
+		COMMENT "Linking chiaki_metal.metallib for ${CHIAKI_IOS_SDK}"
+		VERBATIM)
+	add_custom_target(chiaki-pad-metal-resources DEPENDS "${CHIAKI_PAD_METALLIB}")
+	set_source_files_properties("${CHIAKI_PAD_METALLIB}" PROPERTIES
+		GENERATED TRUE
+		MACOSX_PACKAGE_LOCATION "metal")
+
+	add_executable(ChiakiPad MACOSX_BUNDLE ${CHIAKI_PAD_APP_SOURCES} "${CHIAKI_PAD_METALLIB}")
+	add_dependencies(ChiakiPad chiaki-pad-metal-resources)
+	chiaki_mac_swift_target(ChiakiPad)
+	target_compile_options(ChiakiPad PRIVATE "$<$<COMPILE_LANGUAGE:Swift>:-parse-as-library>")
+	target_link_libraries(ChiakiPad PRIVATE ChiakiMacCore)
+	set_target_properties(ChiakiPad PROPERTIES
+		OUTPUT_NAME ChiakiPad
+		Swift_MODULE_NAME ChiakiPad
+		MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/ipados/Info.plist.in"
+		MACOSX_BUNDLE_BUNDLE_NAME ChiakiPad
+		MACOSX_BUNDLE_GUI_IDENTIFIER "${CHIAKI_PAD_BUNDLE_ID}"
+		MACOSX_BUNDLE_BUNDLE_VERSION ${CHIAKI_VERSION}
+		MACOSX_BUNDLE_SHORT_VERSION_STRING ${CHIAKI_VERSION}
+		XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "${CHIAKI_PAD_BUNDLE_ID}"
+		# iPad only (S-report §5.7: the device family is a build setting, not a plist key)
+		XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "2"
+		XCODE_GENERATE_SCHEME ON)
+endif()
+
+# ---------------------------------------------------------------------------------------
+# chiaki-macos-tests (contract C9: on macOS, and in the iOS Simulator with simctl spawn)
 # ---------------------------------------------------------------------------------------
 
 file(GLOB_RECURSE CHIAKI_MAC_TEST_SOURCES CONFIGURE_DEPENDS
@@ -164,6 +297,15 @@ add_executable(chiaki-macos-tests ${CHIAKI_MAC_TEST_SOURCES})
 chiaki_mac_swift_target(chiaki-macos-tests)
 set_target_properties(chiaki-macos-tests PROPERTIES Swift_MODULE_NAME ChiakiMacTests)
 target_link_libraries(chiaki-macos-tests PRIVATE ChiakiMacCore)
-# The runner reads the fixtures from the folder in its first argument
-add_test(NAME chiaki-macos-tests
-	COMMAND chiaki-macos-tests "${CMAKE_CURRENT_SOURCE_DIR}/Tests/Fixtures")
+if(IOS)
+	# CMake makes every iOS executable an app bundle. A plain executable runs with
+	# xcrun simctl spawn <device> <path> --no-fork (S-report §5.5).
+	set_target_properties(chiaki-macos-tests PROPERTIES
+		MACOSX_BUNDLE OFF
+		XCODE_ATTRIBUTE_PRODUCT_MODULE_NAME ChiakiMacTests
+		XCODE_GENERATE_SCHEME ON)
+else()
+	# The runner reads the fixtures from the folder in its first argument
+	add_test(NAME chiaki-macos-tests
+		COMMAND chiaki-macos-tests "${CMAKE_CURRENT_SOURCE_DIR}/Tests/Fixtures")
+endif()
