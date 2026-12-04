@@ -762,10 +762,10 @@ static void configure_layer(ChiakiMtlRendererObj *o)
 	}
 	if(cs)
 		CFRelease(cs);
-	CHIAKI_LOGI(o->log, "Metal renderer: output %s%s",
-		kind == CHIAKI_MTL_OUTPUT_PQ ? "HDR PQ (EDR)" : kind == CHIAKI_MTL_OUTPUT_HLG ? "HDR HLG (EDR)"
-		: kind == CHIAKI_MTL_OUTPUT_SDR_2020 ? "SDR BT.2020" : "SDR BT.709",
-		has_meta ? ", HDR10 metadata" : "");
+	/* macOS: the headroom is unknown (0) and the line is as before. iOS: it adds the headroom. */
+	char text[192];
+	CHIAKI_LOGI(o->log, "Metal renderer: output %s", chiaki_mtl_output_describe(kind, has_meta,
+		o->edr_headroom_current, o->edr_headroom_potential, text, sizeof(text)));
 }
 
 /* Applies a new frame: maps it into current. A frame that cannot be mapped, and a current

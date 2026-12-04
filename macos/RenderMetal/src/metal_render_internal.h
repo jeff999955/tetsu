@@ -118,6 +118,15 @@ static inline bool chiaki_mtl_output_is_hdr(ChiakiMtlOutputKind k)
 	return k == CHIAKI_MTL_OUTPUT_PQ || k == CHIAKI_MTL_OUTPUT_HLG;
 }
 
+/* The text of the output log line (VD6; docs/ipados/ task V): the output kind, the HDR10
+ * metadata, and the EDR headroom of the display when it is known (iOS). headroom_potential
+ * 0 means unknown (macOS): the text is then the output kind only. The output kind never
+ * depends on the headroom: the system tone maps EDR content to the display. On a display
+ * without EDR headroom (potential <= 1) the text says so. Writes at most size bytes with
+ * the NUL; returns buf. */
+const char *chiaki_mtl_output_describe(ChiakiMtlOutputKind kind, bool has_hdr_metadata,
+	float headroom_current, float headroom_potential, char *buf, size_t size);
+
 /* The HDR10 static metadata as the SEI payloads that CAEDRMetadata takes (big-endian):
  * mdcv: mastering display colour volume (H.265 D.2.28; primaries in the order G, B, R),
  * clli: content light level information (D.2.35). */

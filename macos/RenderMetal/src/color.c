@@ -9,6 +9,8 @@
 
 #include "metal_render_internal.h"
 
+#include <stdio.h>
+
 uint8_t chiaki_mtl_effective_matrix(const ChiakiVideoColor *c)
 {
 	switch(c->matrix_coefficients)
@@ -119,6 +121,25 @@ ChiakiMtlOutputKind chiaki_mtl_output_kind(const ChiakiVideoColor *c)
 	if(c->transfer_characteristics == 18)
 		return CHIAKI_MTL_OUTPUT_HLG;
 	return c->color_primaries == 9 ? CHIAKI_MTL_OUTPUT_SDR_2020 : CHIAKI_MTL_OUTPUT_SDR_709;
+}
+
+const char *chiaki_mtl_output_describe(ChiakiMtlOutputKind kind, bool has_hdr_metadata,
+	float headroom_current, float headroom_potential, char *buf, size_t size)
+{
+	if(!buf || !size)
+		return buf;
+	const char *name = kind == CHIAKI_MTL_OUTPUT_PQ ? "HDR PQ (EDR)"
+		: kind == CHIAKI_MTL_OUTPUT_HLG ? "HDR HLG (EDR)"
+		: kind == CHIAKI_MTL_OUTPUT_SDR_2020 ? "SDR BT.2020" : "SDR BT.709";
+	int n = snprintf(buf, size, "%s%s", name, has_hdr_metadata ? ", HDR10 metadata" : "");
+	if(n < 0 || (size_t)n >= size || headroom_potential <= 0.0f)
+		return buf;
+	int m = snprintf(buf + n, size - (size_t)n, ", display EDR headroom %.2f (now %.2f)%s",
+		headroom_potential, headroom_current,
+		chiaki_mtl_output_is_hdr(kind) && headroom_potential <= 1.0f
+			? ", no EDR on this display: the system tone maps to SDR" : "");
+	(void)m;
+	return buf;
 }
 
 static void put_be16(uint8_t *p, uint16_t v)
