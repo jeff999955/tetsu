@@ -90,6 +90,17 @@ endif()
 set(CHIAKI_LIB_ENABLE_FFMPEG_DECODER "${CHIAKI_ENABLE_FFMPEG_DECODER}")
 set(CHIAKI_LIB_ENABLE_PI_DECODER "${CHIAKI_ENABLE_FFMPEG_DECODER}")
 
+# Native video path (docs/native-video/): the frame type and the VideoToolbox decoder.
+# Task D adds lib/src/vt_*.c files; the glob picks them up without an edit here.
+if(APPLE)
+	list(APPEND HEADER_FILES
+		include/chiaki/videoframe.h
+		include/chiaki/vtdecoder.h)
+	list(APPEND SOURCE_FILES src/videoframe.c)
+	file(GLOB CHIAKI_LIB_VT_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/vt_*.c")
+	list(APPEND SOURCE_FILES ${CHIAKI_LIB_VT_SOURCES})
+endif()
+
 if(CHIAKI_ENABLE_PI_DECODER)
 	list(APPEND HEADER_FILES include/chiaki/pidecoder.h)
 	list(APPEND SOURCE_FILES src/pidecoder.c)
@@ -125,6 +136,16 @@ endif()
 
 if(APPLE AND NOT IOS AND NOT TVOS)
 	target_link_libraries(chiaki-lib "-framework CoreServices")
+endif()
+
+if(APPLE)
+	# Native video path: CVPixelBuffer (CoreVideo), CMSampleBuffer (CoreMedia), the decoder
+	# session (VideoToolbox).
+	target_link_libraries(chiaki-lib
+		"-framework CoreFoundation"
+		"-framework CoreVideo"
+		"-framework CoreMedia"
+		"-framework VideoToolbox")
 endif()
 
 target_include_directories(chiaki-lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
