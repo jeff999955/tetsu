@@ -3,7 +3,7 @@ import CChiaki
 import CChiakiRender
 @testable import ChiakiMacCore
 
-/// Tests of W0's Core: the settings defaults, the Qt import and the value encoding.
+/// Tests of W0's Core: the settings defaults, the legacy settings import and the value encoding.
 enum CoreTests {
 	static let all: [TestCase] = [
 		TestCase("defaults match gui/src/settings.cpp", defaultsMatchQt),
@@ -12,10 +12,10 @@ enum CoreTests {
 		TestCase("import: .size arrays", importArrays),
 		TestCase("import: profile", importProfile),
 		TestCase("import: placebo values", importPlacebo),
-		TestCase("import: QSettings string forms", importQtStringForms),
+		TestCase("import: QSettings string forms", importQSettingsStringForms),
 		TestCase("import: second import changes nothing", secondImportChangesNothing),
-		TestCase("import: Qt domains are only read", importOnlyReads),
-		TestCase("writes keep the Qt encoding", writesKeepQtEncoding),
+		TestCase("import: legacy domains are only read", importOnlyReads),
+		TestCase("writes keep the QSettings encoding", writesKeepQSettingsEncoding),
 		TestCase("profile keys get the profile prefix", profilePrefix),
 		TestCase("arrays: write and read back", arraysRoundTrip),
 		TestCase("suite from CHIAKI_MAC_SETTINGS_SUITE", suiteFromEnvironment),
@@ -216,7 +216,7 @@ enum CoreTests {
 	}
 
 	@MainActor
-	static func importQtStringForms() throws {
+	static func importQSettingsStringForms() throws {
 		try withScratchStore { s in
 			s.importLegacySettings(from: fixtures)
 			// @ByteArray(...) becomes Data
@@ -273,7 +273,7 @@ enum CoreTests {
 	// MARK: Encoding and profiles
 
 	@MainActor
-	static func writesKeepQtEncoding() throws {
+	static func writesKeepQSettingsEncoding() throws {
 		try withScratchStore { s in
 			s.placeboDebandEnabled = false
 			try expectEqual(s.rawValue("placebo_settings.deband") as? String, "no")
