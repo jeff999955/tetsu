@@ -458,8 +458,10 @@ extension SettingsStore {
 		set { write(newValue, "settings.dpad_touch_enabled") }
 	}
 
+	/// On by default (task F of docs/native-video; Qt: off). Without it a lost frame breaks the
+	/// picture until the PS5 sends a keyframe by itself. A stored value stays as it is.
 	public var iDROnFECFailureEnabled: Bool {
-		get { readBool("settings.idr_on_fec_failure", default: false) }
+		get { readBool("settings.idr_on_fec_failure", default: true) }
 		set { write(newValue, "settings.idr_on_fec_failure") }
 	}
 
