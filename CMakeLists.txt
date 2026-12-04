@@ -3,8 +3,9 @@ cmake_minimum_required(VERSION 3.10)
 
 # One fixed minimum macOS (owner decision 2026-12-03: macOS 27, no older Macs), set before
 # project() so every target and Info.plist use it. Fixed, not read from sw_vers, so the
-# result does not depend on the build machine.
-set(CMAKE_OSX_DEPLOYMENT_TARGET "27.0" CACHE STRING "Minimum macOS version" FORCE)
+# result does not depend on the build machine. iOS and iPadOS builds
+# (CMAKE_SYSTEM_NAME=iOS, scripts/build-ipados.sh) use the same number: iPadOS 27.0.
+set(CMAKE_OSX_DEPLOYMENT_TARGET "27.0" CACHE STRING "Minimum macOS or iOS version" FORCE)
 
 project(chiaki)
 
@@ -15,11 +16,16 @@ macro(tri_option name desc default)
 endmacro()
 
 option(CHIAKI_ENABLE_TESTS "Enable tests for Chiaki" ON)
-option(CHIAKI_ENABLE_CLI "Enable CLI for Chiaki" ON)
-# The native SwiftUI app in macos/ (plan docs/native-macos-ui/). Apple only.
-if(APPLE)
+# The native SwiftUI app in macos/ (plan docs/native-macos-ui/). macOS only.
+if(APPLE AND NOT IOS)
+	option(CHIAKI_ENABLE_CLI "Enable CLI for Chiaki" ON)
 	option(CHIAKI_ENABLE_MACOS_APP "Native macOS app" ON)
 else()
+	if(IOS)
+		set(CHIAKI_ENABLE_CLI OFF CACHE BOOL "Enable CLI for Chiaki" FORCE)
+	else()
+		option(CHIAKI_ENABLE_CLI "Enable CLI for Chiaki" ON)
+	endif()
 	set(CHIAKI_ENABLE_MACOS_APP OFF CACHE BOOL "Native macOS app" FORCE)
 endif()
 option(CHIAKI_LIB_ENABLE_OPUS "Use Opus as part of Chiaki Lib" ON)
@@ -48,6 +54,11 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+if(IOS)
+	# Generator check, OpenSSL from scripts/build-openssl-ios.sh, host tools (docs/ipados/)
+	include(ios/ChiakiIOS)
+endif()
+
 if(CHIAKI_USE_SYSTEM_JERASURE)
 	if(CHIAKI_USE_SYSTEM_JERASURE STREQUAL AUTO)
 		find_package(Jerasure QUIET)
@@ -63,7 +74,15 @@ if(CHIAKI_ENABLE_MACOS_APP)
 	find_package(PkgConfig REQUIRED)
 endif()
 
-if(CHIAKI_ENABLE_SPEEX)
+if(CHIAKI_ENABLE_SPEEX AND IOS)
+	# iOS has no Homebrew: cmake/Dependencies.cmake builds the pinned speexdsp
+	# (target SpeexDSP::SpeexDSP). Contract C2 of docs/ipados/README.md.
+	if(NOT CHIAKI_FETCH_DEPENDENCIES)
+		message(FATAL_ERROR "iOS builds need CHIAKI_FETCH_DEPENDENCIES=ON (speexdsp, opus)")
+	endif()
+	set(CHIAKI_ENABLE_SPEEX ON)
+	message(STATUS "Speex DSP built from source for iOS (cmake/Dependencies.cmake)")
+elseif(CHIAKI_ENABLE_SPEEX)
 	set(SpeexDSP_FOUND FALSE)
 	find_package(SpeexDSP QUIET)
 	pkg_check_modules(SpeexDSP speexdsp IMPORTED_TARGET)
