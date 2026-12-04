@@ -119,6 +119,7 @@ ChiakiMtlScalePath chiaki_mtl_scale_path(const ChiakiMtlRenderParams *p, double 
 		switch(p->upscaler)
 		{
 			case CHIAKI_MTL_UPSCALER_METALFX:
+			case CHIAKI_MTL_UPSCALER_VT_SUPER_RESOLUTION: /* MetalFX after the super resolution */
 				return CHIAKI_MTL_SCALE_METALFX;
 			case CHIAKI_MTL_UPSCALER_LANCZOS:
 				return CHIAKI_MTL_SCALE_LANCZOS;

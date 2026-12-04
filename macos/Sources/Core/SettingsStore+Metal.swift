@@ -15,15 +15,18 @@ import CChiakiMetalRender
 extension SettingsStore {
 	// MARK: Types
 
-	/// `ChiakiMtlUpscaler`, in the order of the C enum.
+	/// `ChiakiMtlUpscaler`, in the order of the C enum. The stored value of
+	/// `vtSuperResolution` is `vt_super_resolution` (docs/super-resolution/).
 	public enum MetalUpscaler: String, CaseIterable, Sendable {
 		case metalfx, lanczos, bilinear
+		case vtSuperResolution = "vt_super_resolution"
 
 		public var cValue: Int32 {
 			switch self {
 			case .metalfx: Int32(CHIAKI_MTL_UPSCALER_METALFX.rawValue)
 			case .lanczos: Int32(CHIAKI_MTL_UPSCALER_LANCZOS.rawValue)
 			case .bilinear: Int32(CHIAKI_MTL_UPSCALER_BILINEAR.rawValue)
+			case .vtSuperResolution: Int32(CHIAKI_MTL_UPSCALER_VT_SUPER_RESOLUTION.rawValue)
 			}
 		}
 	}

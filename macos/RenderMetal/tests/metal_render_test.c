@@ -489,6 +489,10 @@ static void test_scale_path_choice(void)
 	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 3840, 2160) == CHIAKI_MTL_SCALE_LANCZOS);
 	p.upscaler = CHIAKI_MTL_UPSCALER_BILINEAR;
 	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 3840, 2160) == CHIAKI_MTL_SCALE_DIRECT);
+	/* VideoToolbox super resolution: MetalFX does the rest of the upscale */
+	p.upscaler = CHIAKI_MTL_UPSCALER_VT_SUPER_RESOLUTION;
+	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 3840, 2160) == CHIAKI_MTL_SCALE_METALFX);
+	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 1280, 720) == CHIAKI_MTL_SCALE_LANCZOS);
 	p.downscaler = CHIAKI_MTL_DOWNSCALER_BILINEAR;
 	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 1280, 720) == CHIAKI_MTL_SCALE_DIRECT);
 }
