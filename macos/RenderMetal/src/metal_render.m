@@ -12,8 +12,9 @@
  * the CAMetalLayer.
  *
  * Post-processing (task P) is part of chiaki_mtl_yuv_fragment, so it works on the decoded
- * planes before the scaler: deband (post.c, the shader's chiaki_mtl_deband). With deband off
- * the shader skips it and the passes stay as above.
+ * planes before the scaler: deband (post.c, the shader's chiaki_mtl_deband), then the colour
+ * adjustment (folded into the YUV matrix by post.c, plus the shader's gamma). With both off
+ * the shader skips them and the passes stay as above.
  *
  * Colour (VD6): the shader writes R'G'B' in the frame's own transfer. configure_layer sets
  * the layer's colour space to match (BT.1886 gamma 2.4 for SDR, BT.2100 PQ or HLG with EDR

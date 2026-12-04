@@ -911,6 +911,214 @@ static void test_deband_edges(ChiakiLog *log)
 	}
 }
 
+/* ------------------------------------------------------------------------------------------
+ * Colour adjustment (task P)
+ * ------------------------------------------------------------------------------------------ */
+
+static const float adjust_rgb[3] = { 0.5f, 0.4f, 0.3f };
+
+static void solid_codes(const FrameKind *k, int x, int y, int w, void *ctx, unsigned *Y, unsigned *cb, unsigned *cr)
+{
+	(void)x;
+	(void)y;
+	(void)w;
+	rgb_to_codes(k, (const float *)ctx, Y, cb, cr);
+}
+
+/* Renders a solid adjust_rgb frame of kind k with p (deband off) 1:1 and returns the centre. */
+static bool render_adjusted(ChiakiLog *log, const FrameKind *k, const ChiakiMtlRenderParams *p, float out[3])
+{
+	ChiakiMtlRenderParams q = *p;
+	q.deband_enabled = false;
+	ChiakiMtlRenderer *r = chiaki_mtl_renderer_create_offscreen(&q, log);
+	if(!r)
+		return false;
+	const int w = 64, h = 64;
+	float *rgba = calloc((size_t)w * h * 4, sizeof(float));
+	ChiakiVideoFrame frame;
+	bool ok = rgba && make_frame(k, w, h, solid_codes, (void *)adjust_rgb, &frame)
+		&& chiaki_mtl_renderer_render_offscreen(r, &frame, w, h, rgba);
+	if(ok)
+		memcpy(out, pixel(rgba, w, w / 2, h / 2), 3 * sizeof(float));
+	free(rgba);
+	chiaki_mtl_renderer_destroy(r);
+	return ok;
+}
+
+static bool near3(const float a[3], float r, float g, float b, float tol)
+{
+	return fabsf(a[0] - r) <= tol && fabsf(a[1] - g) <= tol && fabsf(a[2] - b) <= tol;
+}
+
+static void test_color_adjust(ChiakiLog *log)
+{
+	const float tol = 2.0f / 255.0f;
+	const float R = adjust_rgb[0], G = adjust_rgb[1], B = adjust_rgb[2];
+	const float Y = 0.2126f * R + 0.7152f * G + 0.0722f * B;
+	ChiakiMtlRenderParams base = default_params();
+	float ref[3], px[3];
+
+	/* the defaults change nothing; off changes nothing */
+	base.color_adjustment_enabled = false;
+	CHECK(render_adjusted(log, &kind_sdr, &base, ref));
+	printf("     colour adjustment reference (%.4f, %.4f, %.4f)\n", ref[0], ref[1], ref[2]);
+	CHECK(near3(ref, R, G, B, tol));
+	base.color_adjustment_enabled = true;
+	CHECK(render_adjusted(log, &kind_sdr, &base, px));
+	CHECK(near3(px, ref[0], ref[1], ref[2], 0.5f / 255.0f));
+	ChiakiMtlRenderParams p = base;
+	p.color_adjustment_enabled = false;
+	p.brightness = 0.3f;
+	p.contrast = 0.2f;
+	p.saturation = 0.0f;
+	p.hue = 1.0f;
+	p.gamma = 3.0f;
+	p.temperature = 1.0f;
+	CHECK(render_adjusted(log, &kind_sdr, &p, px));
+	CHECK(near3(px, ref[0], ref[1], ref[2], 0.5f / 255.0f));
+
+	struct
+	{
+		const char *name;
+		float brightness, contrast, saturation, hue, gamma, temperature;
+		float want[3]; /* < 0: checked below */
+	} cases[] = {
+		{ "brightness +0.1", 0.1f, 1, 1, 0, 1, 0, { R + 0.1f, G + 0.1f, B + 0.1f } },
+		{ "brightness -0.1", -0.1f, 1, 1, 0, 1, 0, { R - 0.1f, G - 0.1f, B - 0.1f } },
+		{ "contrast 1.5", 0, 1.5f, 1, 0, 1, 0, { R * 1.5f, G * 1.5f, B * 1.5f } },
+		{ "contrast 0.5", 0, 0.5f, 1, 0, 1, 0, { R * 0.5f, G * 0.5f, B * 0.5f } },
+		{ "saturation 0", 0, 1, 0, 0, 1, 0, { Y, Y, Y } },
+		{ "saturation 1.5", 0, 1, 1.5f, 0, 1, 0, { Y + 1.5f * (R - Y), Y + 1.5f * (G - Y), Y + 1.5f * (B - Y) } },
+		{ "hue pi", 0, 1, 1, (float)M_PI, 1, 0, { 2 * Y - R, 2 * Y - G, 2 * Y - B } },
+		{ "gamma 2", 0, 1, 1, 0, 2, 0, { sqrtf(R), sqrtf(G), sqrtf(B) } },
+		{ "gamma 0.5", 0, 1, 1, 0, 0.5f, 0, { R * R, G * G, B * B } },
+		{ "temperature +1", 0, 1, 1, 0, 1, 1, { -1 } },
+		{ "temperature -1", 0, 1, 1, 0, 1, -1, { -1 } },
+		{ "hue 1.0", 0, 1, 1, 1.0f, 1, 0, { -1 } },
+	};
+	for(size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+	{
+		p = base;
+		p.brightness = cases[i].brightness;
+		p.contrast = cases[i].contrast;
+		p.saturation = cases[i].saturation;
+		p.hue = cases[i].hue;
+		p.gamma = cases[i].gamma;
+		p.temperature = cases[i].temperature;
+		bool ok = render_adjusted(log, &kind_sdr, &p, px);
+		printf("     %s: (%.4f, %.4f, %.4f)\n", cases[i].name, px[0], px[1], px[2]);
+		CHECK(ok);
+		if(cases[i].want[0] >= 0.0f)
+		{
+			ok = near3(px, cases[i].want[0], cases[i].want[1], cases[i].want[2], tol);
+			if(!ok)
+				fprintf(stderr, "  %s: want (%.4f, %.4f, %.4f)\n", cases[i].name,
+					cases[i].want[0], cases[i].want[1], cases[i].want[2]);
+			CHECK(ok);
+		}
+	}
+
+	/* temperature: warmer (-1) has more red than blue, cooler (+1) more blue */
+	float warm[3], cool[3];
+	p = base;
+	p.temperature = -1.0f;
+	CHECK(render_adjusted(log, &kind_sdr, &p, warm));
+	p.temperature = 1.0f;
+	CHECK(render_adjusted(log, &kind_sdr, &p, cool));
+	CHECK(warm[2] / warm[0] < ref[2] / ref[0] - 0.05f);
+	CHECK(cool[2] / cool[0] > ref[2] / ref[0] + 0.05f);
+	/* hue 1.0 rad: the colour changes, the luma stays */
+	p = base;
+	p.hue = 1.0f;
+	CHECK(render_adjusted(log, &kind_sdr, &p, px));
+	const float py = 0.2126f * px[0] + 0.7152f * px[1] + 0.0722f * px[2];
+	CHECK(!near3(px, ref[0], ref[1], ref[2], 0.05f) && fabsf(py - Y) < tol);
+
+	/* HDR (P010, PQ): the same adjustment works on the PQ signal */
+	p = base;
+	p.color_adjustment_enabled = false;
+	float hdr_ref[3], hdr[3];
+	CHECK(render_adjusted(log, &kind_hdr, &p, hdr_ref));
+	p.color_adjustment_enabled = true;
+	p.brightness = 0.1f;
+	p.saturation = 0.0f;
+	CHECK(render_adjusted(log, &kind_hdr, &p, hdr));
+	const float hy = 0.2627f * R + 0.6780f * G + 0.0593f * B + 0.1f;
+	printf("     HDR saturation 0, brightness +0.1: (%.4f, %.4f, %.4f) from (%.4f, %.4f, %.4f)\n",
+		hdr[0], hdr[1], hdr[2], hdr_ref[0], hdr_ref[1], hdr_ref[2]);
+	CHECK(near3(hdr, hy, hy, hy, tol));
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Render time per frame with and without post-processing (GPU time, no readback)
+ * ------------------------------------------------------------------------------------------ */
+
+static double gpu_ms_per_frame(ChiakiLog *log, const FrameKind *k, const ChiakiMtlRenderParams *p, int sw, int sh,
+	int dw, int dh, ChiakiMtlScalePath *path)
+{
+	ChiakiMtlRenderer *r = chiaki_mtl_renderer_create_offscreen(p, log);
+	if(!r)
+		return -1.0;
+	ChiakiVideoFrame frame;
+	double sum = -1.0;
+	if(make_bars_frame(k, sw, sh, &frame) && chiaki_mtl_renderer_render_offscreen(r, &frame, dw, dh, NULL))
+	{
+		for(int i = 0; i < 3; i++) /* warm up */
+			chiaki_mtl_renderer_render_offscreen(r, NULL, dw, dh, NULL);
+		sum = 0.0;
+		const int n = 20;
+		for(int i = 0; i < n; i++)
+		{
+			if(!chiaki_mtl_renderer_render_offscreen(r, NULL, dw, dh, NULL))
+			{
+				sum = -1.0;
+				break;
+			}
+			sum += chiaki_mtl_renderer_last_gpu_ms(r);
+		}
+		if(sum >= 0.0)
+			sum /= n;
+	}
+	*path = chiaki_mtl_renderer_last_scale_path(r);
+	chiaki_mtl_renderer_destroy(r);
+	return sum;
+}
+
+static void test_render_time(ChiakiLog *log)
+{
+	ChiakiMtlRenderParams off = default_params();
+	off.deband_enabled = false;
+	off.color_adjustment_enabled = false;
+	/* every pass on, with every colour adjustment away from neutral */
+	ChiakiMtlRenderParams on = default_params();
+	on.brightness = 0.02f;
+	on.contrast = 1.05f;
+	on.saturation = 1.1f;
+	on.hue = 0.05f;
+	on.gamma = 1.1f;
+	on.temperature = 0.1f;
+	struct
+	{
+		const char *name;
+		const FrameKind *k;
+		int sw, sh;
+	} cases[] = {
+		{ "4K SDR 3840x2160 1:1", &kind_sdr, 3840, 2160 },
+		{ "4K HDR 3840x2160 1:1", &kind_hdr, 3840, 2160 },
+		{ "1080p SDR to 4K", &kind_sdr, 1920, 1080 },
+	};
+	for(size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+	{
+		ChiakiMtlScalePath path_off, path_on;
+		const double t_off = gpu_ms_per_frame(log, cases[i].k, &off, cases[i].sw, cases[i].sh, 3840, 2160, &path_off);
+		const double t_on = gpu_ms_per_frame(log, cases[i].k, &on, cases[i].sw, cases[i].sh, 3840, 2160, &path_on);
+		printf("     RENDER TIME %s (%s): post-processing off %.3f ms, all on %.3f ms per frame (GPU)\n",
+			cases[i].name, path_name(path_on), t_off, t_on);
+		CHECK(t_off > 0.0 && t_on > 0.0);
+		CHECK(path_off == path_on);
+	}
+}
+
 int main(int argc, char *argv[])
 {
 	ChiakiLog log;
@@ -935,6 +1143,8 @@ int main(int argc, char *argv[])
 	test_deband_values();
 	test_deband_gradient(&log);
 	test_deband_edges(&log);
+	test_color_adjust(&log);
+	test_render_time(&log);
 	test_stats_window();
 	test_stats_offscreen(&log);
 	test_layer_path(&log);

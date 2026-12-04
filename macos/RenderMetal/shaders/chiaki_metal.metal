@@ -10,7 +10,9 @@
 //   debanded frame on the bilinear scale path).
 //
 // Post-processing (task P) runs in chiaki_mtl_yuv_fragment on the decoded planes, before any
-// scaler: deband (chiaki_mtl_deband, below) when ChiakiMtlYuvConvert.deband is not zero.
+// scaler: deband (chiaki_mtl_deband, below) when ChiakiMtlYuvConvert.deband is not zero, then
+// the colour adjustment. The C side folds brightness, contrast, saturation, hue and
+// temperature into the matrix rows; the shader only applies the gamma (chroma.z, 1 = off).
 
 #include <metal_stdlib>
 using namespace metal;
@@ -122,7 +124,9 @@ fragment float4 chiaki_mtl_yuv_fragment(ChiakiMtlVertexOut in [[stage_in]],
 	else
 		yuv3 = chiaki_mtl_sample_yuv(luma, chroma, in.uv, in.uv + conv.chroma.xy);
 	const float4 yuv = float4(yuv3, 1.0);
-	const float3 rgb = float3(dot(conv.row[0], yuv), dot(conv.row[1], yuv), dot(conv.row[2], yuv));
+	float3 rgb = float3(dot(conv.row[0], yuv), dot(conv.row[1], yuv), dot(conv.row[2], yuv));
+	if(conv.chroma.z != 1.0)
+		rgb = pow(max(rgb, float3(0.0)), float3(conv.chroma.z)); // libplacebo: pow(color, 1 / gamma)
 	return float4(saturate(rgb), 1.0);
 }
 

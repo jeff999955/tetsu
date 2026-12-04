@@ -1,6 +1,10 @@
 /*
- * Post-processing values of the Metal renderer (task P), without Metal: the deband values and
- * the uniforms of the deband shader (shaders/chiaki_metal.metal, chiaki_mtl_deband).
+ * Post-processing values of the Metal renderer (task P), without Metal: the deband values,
+ * the colour adjustment matrix and the uniforms of the shader (shaders/chiaki_metal.metal).
+ *
+ * The colour adjustment is folded into the YUV to R'G'B' matrix, so it costs nothing in the
+ * shader; only a gamma other than 1 adds a pow. It works on the decoded signal, as
+ * libplacebo's pl_color_repr_decode and pl_shader_decode_color do.
  *
  * The deband follows libplacebo's pl_shader_deband and its use in the libplacebo renderer
  * (libplacebo 7.360, LGPL-2.1). The units are libplacebo's: threshold and grain are divided
@@ -66,6 +70,156 @@ static double hdr_peak_nits(const ChiakiVideoColor *c)
 	return c->transfer_characteristics == 18 ? 1000.0 : 10000.0;
 }
 
+/* ------------------------------------------------------------------------------------------
+ * Colour adjustment
+ * ------------------------------------------------------------------------------------------ */
+
+static void mat3_mul(const double a[9], const double b[9], double out[9])
+{
+	double r[9];
+	for(int i = 0; i < 3; i++)
+		for(int j = 0; j < 3; j++)
+			r[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
+	for(int i = 0; i < 9; i++)
+		out[i] = r[i];
+}
+
+static bool mat3_invert(const double a[9], double out[9])
+{
+	const double c00 = a[4] * a[8] - a[5] * a[7];
+	const double c01 = a[5] * a[6] - a[3] * a[8];
+	const double c02 = a[3] * a[7] - a[4] * a[6];
+	const double det = a[0] * c00 + a[1] * c01 + a[2] * c02;
+	if(fabs(det) < 1e-12)
+		return false;
+	const double r[9] = {
+		c00, a[2] * a[7] - a[1] * a[8], a[1] * a[5] - a[2] * a[4],
+		c01, a[0] * a[8] - a[2] * a[6], a[2] * a[3] - a[0] * a[5],
+		c02, a[1] * a[6] - a[0] * a[7], a[0] * a[4] - a[1] * a[3] };
+	for(int i = 0; i < 9; i++)
+		out[i] = r[i] / det;
+	return true;
+}
+
+static void mat3_identity(double m[9])
+{
+	for(int i = 0; i < 9; i++)
+		m[i] = i % 4 == 0 ? 1.0 : 0.0;
+}
+
+/* libplacebo's pl_white_from_temp: the CIE daylight locus, clamped to 2500..25000 K */
+static void white_from_temp(double temp, double *x, double *y)
+{
+	temp = temp < 2500.0 ? 2500.0 : temp > 25000.0 ? 25000.0 : temp;
+	const double ti = 1000.0 / temp, ti2 = ti * ti, ti3 = ti2 * ti;
+	if(temp <= 7000.0)
+		*x = -4.6070 * ti3 + 2.9678 * ti2 + 0.09911 * ti + 0.244063;
+	else
+		*x = -2.0064 * ti3 + 1.9018 * ti2 + 0.24748 * ti + 0.237040;
+	*y = -3.0 * *x * *x + 2.87 * *x - 0.275;
+}
+
+/* The R'G'B' matrix of a white point change from 6500 K to 6500 + 3500 * t K (Bradford). */
+static void temperature_matrix(double t, bool bt2020, double out[9])
+{
+	mat3_identity(out);
+	if(t == 0.0)
+		return;
+	static const double bradford[9] = {
+		0.8951, 0.2664, -0.1614,
+		-0.7502, 1.7135, 0.0367,
+		0.0389, -0.0685, 1.0296 };
+	double bradford_inv[9];
+	if(!mat3_invert(bradford, bradford_inv))
+		return;
+	double xs, ys, xd, yd;
+	white_from_temp(6500.0, &xs, &ys);
+	white_from_temp(6500.0 + 3500.0 * t, &xd, &yd);
+	const double ws[3] = { xs / ys, 1.0, (1.0 - xs - ys) / ys };
+	const double wd[3] = { xd / yd, 1.0, (1.0 - xd - yd) / yd };
+	double scale[9] = { 0 };
+	for(int i = 0; i < 3; i++)
+	{
+		const double ls = bradford[i * 3] * ws[0] + bradford[i * 3 + 1] * ws[1] + bradford[i * 3 + 2] * ws[2];
+		const double ld = bradford[i * 3] * wd[0] + bradford[i * 3 + 1] * wd[1] + bradford[i * 3 + 2] * wd[2];
+		scale[i * 4] = ld / ls;
+	}
+	/* chiaki_mtl_rgb_to_xyz gives the columns (primary i at m[i * 3 .. i * 3 + 2]) */
+	double cols[9], rgb_to_xyz[9], xyz_to_rgb[9];
+	chiaki_mtl_rgb_to_xyz(bt2020, cols);
+	for(int r = 0; r < 3; r++)
+		for(int c = 0; c < 3; c++)
+			rgb_to_xyz[r * 3 + c] = cols[c * 3 + r];
+	if(!mat3_invert(rgb_to_xyz, xyz_to_rgb))
+		return;
+	double m[9];
+	mat3_mul(scale, bradford, m);
+	mat3_mul(bradford_inv, m, m);
+	mat3_mul(m, rgb_to_xyz, m);
+	mat3_mul(xyz_to_rgb, m, out);
+}
+
+static double finite_or(float v, double def)
+{
+	return isfinite(v) ? (double)v : def;
+}
+
+void chiaki_mtl_color_adjust(const ChiakiMtlRenderParams *p, const ChiakiVideoColor *c,
+	double m[9], double b[3], float *inv_gamma)
+{
+	mat3_identity(m);
+	b[0] = b[1] = b[2] = 0.0;
+	*inv_gamma = 1.0f;
+	if(!p || !p->color_adjustment_enabled)
+		return;
+
+	const double brightness = finite_or(p->brightness, 0.0);
+	const double contrast = finite_or(p->contrast, 1.0);
+	const double saturation = finite_or(p->saturation, 1.0);
+	const double hue = finite_or(p->hue, 0.0);
+	const double gamma = finite_or(p->gamma, 1.0);
+	const double temperature = finite_or(p->temperature, 0.0);
+
+	/* Y'PbPr to R'G'B' (M) and back, for the frame's matrix */
+	double kr, kb;
+	switch(chiaki_mtl_effective_matrix(c))
+	{
+		case 9: kr = 0.2627; kb = 0.0593; break;
+		case 5:
+		case 6: kr = 0.299; kb = 0.114; break;
+		default: kr = 0.2126; kb = 0.0722; break;
+	}
+	const double kg = 1.0 - kr - kb;
+	const double to_rgb[9] = {
+		1.0, 0.0, 2.0 * (1.0 - kr),
+		1.0, -2.0 * kb * (1.0 - kb) / kg, -2.0 * kr * (1.0 - kr) / kg,
+		1.0, 2.0 * (1.0 - kb), 0.0 };
+	const double to_ypbpr[9] = {
+		kr, kg, kb,
+		-kr / (2.0 * (1.0 - kb)), -kg / (2.0 * (1.0 - kb)), 0.5,
+		0.5, -kg / (2.0 * (1.0 - kr)), -kb / (2.0 * (1.0 - kr)) };
+
+	/* libplacebo: rotate the [U, V] columns by the hue and scale them by the saturation */
+	const double hc = saturation * cos(hue), hs = saturation * sin(hue);
+	const double huesat[9] = {
+		1.0, 0.0, 0.0,
+		0.0, hc, hs,
+		0.0, -hs, hc };
+
+	const bool bt2020 = c->color_primaries == 9 || chiaki_mtl_output_is_hdr(chiaki_mtl_output_kind(c));
+	double temp[9];
+	temperature_matrix(temperature, bt2020, temp);
+
+	double a[9];
+	mat3_mul(huesat, to_ypbpr, a);
+	mat3_mul(to_rgb, a, a);
+	mat3_mul(temp, a, a);
+	for(int i = 0; i < 9; i++)
+		m[i] = contrast * a[i];
+	b[0] = b[1] = b[2] = brightness;
+	*inv_gamma = gamma > 1e-6 ? (float)(1.0 / gamma) : 1e6f;
+}
+
 void chiaki_mtl_post_init(ChiakiMtlYuvConvert *conv, const ChiakiMtlRenderParams *p,
 	const ChiakiVideoColor *c, unsigned bit_depth, uint32_t seed)
 {
@@ -73,6 +227,26 @@ void chiaki_mtl_post_init(ChiakiMtlYuvConvert *conv, const ChiakiMtlRenderParams
 	conv->chroma[3] = (float)(seed & 0xffffu);
 	for(int i = 0; i < 4; i++)
 		conv->deband[i] = conv->neutral[i] = 0.0f;
+
+	if(p && p->color_adjustment_enabled)
+	{
+		double m[9], b[3];
+		float inv_gamma;
+		chiaki_mtl_color_adjust(p, c, m, b, &inv_gamma);
+		float rows[3][4];
+		for(int i = 0; i < 3; i++)
+			for(int j = 0; j < 4; j++)
+			{
+				double v = j == 3 ? b[i] : 0.0;
+				for(int k = 0; k < 3; k++)
+					v += m[i * 3 + k] * conv->row[k][j];
+				rows[i][j] = (float)v;
+			}
+		for(int i = 0; i < 3; i++)
+			for(int j = 0; j < 4; j++)
+				conv->row[i][j] = rows[i][j];
+		conv->chroma[2] = inv_gamma;
+	}
 
 	ChiakiMtlDebandValues v;
 	chiaki_mtl_deband_values(p, &v);

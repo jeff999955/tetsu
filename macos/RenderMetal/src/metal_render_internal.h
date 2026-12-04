@@ -86,7 +86,17 @@ void chiaki_mtl_deband_values(const ChiakiMtlRenderParams *p, ChiakiMtlDebandVal
 /* True if the deband shader does any work for p (enabled, and iterations or grain above 0). */
 bool chiaki_mtl_deband_active(const ChiakiMtlRenderParams *p);
 
-/* Fills the post-processing fields of conv (chroma[2..3], deband, neutral). Call after chiaki_mtl_yuv_convert_init with the same c
+/* The colour adjustment of p as an affine map on the frame's R'G'B' (rgb' = m * rgb + b; m
+ * is row-major) and the exponent of the shader's gamma (1 / gamma). The identity (and 1) if
+ * the adjustment is off. As libplacebo's pl_color_repr_decode: contrast is a gain on the
+ * signal, brightness an offset; hue rotates and saturation scales the chroma of the frame's
+ * Y'CbCr matrix; temperature (-1 = 3000 K, 0 = 6500 K, 1 = 10000 K) is a Bradford white
+ * adaptation in the frame's primaries; gamma 0 gives black. */
+void chiaki_mtl_color_adjust(const ChiakiMtlRenderParams *p, const ChiakiVideoColor *c,
+	double m[9], double b[3], float *inv_gamma);
+
+/* Fills the post-processing fields of conv (chroma[2..3], deband, neutral) and folds the
+ * colour adjustment into conv->row. Call after chiaki_mtl_yuv_convert_init with the same c
  * and bit_depth. seed is the frame number (it varies the grain from frame to frame). */
 void chiaki_mtl_post_init(ChiakiMtlYuvConvert *conv, const ChiakiMtlRenderParams *p,
 	const ChiakiVideoColor *c, unsigned bit_depth, uint32_t seed);
