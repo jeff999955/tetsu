@@ -1,15 +1,25 @@
 /*
- * chiaki-metal-render-test (task V0 writes this placeholder; task M owns tests/).
- * Usage: chiaki-metal-render-test <metal resources folder>
+ * chiaki-metal-render-test (task M). Usage: chiaki-metal-render-test <metal resources folder>
  *
- * V0 checks only what holds for the stub and for the real renderer: create() without a
- * layer fails, and releasing an empty frame is safe. Exit code 0 means pass.
+ * Renders test frames offscreen with the real encode code (chiaki_mtl_renderer_render_offscreen,
+ * src/metal_render_internal.h) and checks known pixel values. The test frames are 75 % colour
+ * bars, made here with the forward YUV formulas (independent of the renderer's matrices):
+ * - SDR: NV12, BT.709, limited range;
+ * - HDR: P010, BT.2020, PQ, limited range. The renderer draws its PQ code values to an
+ *   RGBA16Float target (no tone mapping, VD6), so the bars come back as they went in.
+ * Exit code 0 means pass.
  */
 
-#include "chiaki_metal_render.h"
+#include "metal_render_internal.h"
 
+#include <CoreFoundation/CoreFoundation.h>
+#include <CoreVideo/CoreVideo.h>
+
+#include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static int failures = 0;
 
@@ -18,23 +28,697 @@ static int failures = 0;
 	else printf("ok   %s\n", #cond); \
 } while(0)
 
-int main(int argc, char *argv[])
-{
-	(void)argc;
-	(void)argv;
-	ChiakiLog log;
-	chiaki_log_init(&log, CHIAKI_LOG_ALL & ~CHIAKI_LOG_VERBOSE, chiaki_log_cb_print, NULL);
+/* ------------------------------------------------------------------------------------------
+ * Test frames
+ * ------------------------------------------------------------------------------------------ */
 
-	ChiakiMtlRenderParams params;
-	memset(&params, 0, sizeof(params));
-	CHECK(chiaki_mtl_renderer_create(NULL, &params, &log) == NULL);
+#define BAR_COUNT 8
+static const float bars[BAR_COUNT][3] = {
+	{ 0.75f, 0.75f, 0.75f }, /* white */
+	{ 0.75f, 0.75f, 0.0f },  /* yellow */
+	{ 0.0f, 0.75f, 0.75f },  /* cyan */
+	{ 0.0f, 0.75f, 0.0f },   /* green */
+	{ 0.75f, 0.0f, 0.75f },  /* magenta */
+	{ 0.75f, 0.0f, 0.0f },   /* red */
+	{ 0.0f, 0.0f, 0.75f },   /* blue */
+	{ 0.0f, 0.0f, 0.0f }     /* black */
+};
+
+#define SRC_W 320
+#define SRC_H 180
+
+typedef struct { int bits; double kr, kb; } FrameKind;
+static const FrameKind kind_sdr = { 8, 0.2126, 0.0722 };
+static const FrameKind kind_hdr = { 10, 0.2627, 0.0593 };
+
+/* Limited range codes of an R'G'B' colour. */
+static void rgb_to_codes(const FrameKind *k, const float rgb[3], unsigned *y, unsigned *cb, unsigned *cr)
+{
+	const double kg = 1.0 - k->kr - k->kb;
+	const double Y = k->kr * rgb[0] + kg * rgb[1] + k->kb * rgb[2];
+	const double pb = (rgb[2] - Y) / (2.0 * (1.0 - k->kb));
+	const double pr = (rgb[0] - Y) / (2.0 * (1.0 - k->kr));
+	const double d = (double)(1 << (k->bits - 8));
+	*y = (unsigned)lround(16.0 * d + 219.0 * d * Y);
+	*cb = (unsigned)lround(128.0 * d + 224.0 * d * pb);
+	*cr = (unsigned)lround(128.0 * d + 224.0 * d * pr);
+}
+
+/* A w x h frame of vertical bars (bar i covers columns [i*w/8, (i+1)*w/8)). */
+static bool make_bars_frame(const FrameKind *k, int w, int h, ChiakiVideoFrame *out)
+{
+	memset(out, 0, sizeof(*out));
+	const OSType fmt = k->bits == 8 ? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+		: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange;
+	CFDictionaryRef empty = CFDictionaryCreate(kCFAllocatorDefault, NULL, NULL, 0,
+		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	const void *keys[] = { kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferMetalCompatibilityKey };
+	const void *values[] = { empty, kCFBooleanTrue };
+	CFDictionaryRef attrs = CFDictionaryCreate(kCFAllocatorDefault, keys, values, 2,
+		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	CVPixelBufferRef buf = NULL;
+	CVReturn ret = CVPixelBufferCreate(kCFAllocatorDefault, (size_t)w, (size_t)h, fmt, attrs, &buf);
+	CFRelease(attrs);
+	CFRelease(empty);
+	if(ret != kCVReturnSuccess || !buf)
+		return false;
+
+	CVPixelBufferLockBaseAddress(buf, 0);
+	uint8_t *yp = CVPixelBufferGetBaseAddressOfPlane(buf, 0);
+	uint8_t *cp = CVPixelBufferGetBaseAddressOfPlane(buf, 1);
+	const size_t ys = CVPixelBufferGetBytesPerRowOfPlane(buf, 0);
+	const size_t cs = CVPixelBufferGetBytesPerRowOfPlane(buf, 1);
+	for(int row = 0; row < h; row++)
+	{
+		for(int x = 0; x < w; x++)
+		{
+			unsigned y, cb, cr;
+			rgb_to_codes(k, bars[x * BAR_COUNT / w], &y, &cb, &cr);
+			if(k->bits == 8)
+				yp[row * ys + x] = (uint8_t)y;
+			else
+				((uint16_t *)(yp + row * ys))[x] = (uint16_t)(y << 6);
+			if((row & 1) || (x & 1))
+				continue;
+			if(k->bits == 8)
+			{
+				cp[(row / 2) * cs + x] = (uint8_t)cb;
+				cp[(row / 2) * cs + x + 1] = (uint8_t)cr;
+			}
+			else
+			{
+				uint16_t *c16 = (uint16_t *)(cp + (row / 2) * cs);
+				c16[x] = (uint16_t)(cb << 6);
+				c16[x + 1] = (uint16_t)(cr << 6);
+			}
+		}
+	}
+	CVPixelBufferUnlockBaseAddress(buf, 0);
+
+	out->pixel_buffer = buf;
+	out->pts = 1.0;
+	out->duration = 1.0 / 60.0;
+	if(k->bits == 8)
+	{
+		out->color.color_primaries = 1;
+		out->color.transfer_characteristics = 1;
+		out->color.matrix_coefficients = 1;
+	}
+	else
+	{
+		out->color.color_primaries = 9;
+		out->color.transfer_characteristics = 16;
+		out->color.matrix_coefficients = 9;
+		/* P3 D65 mastering display, 1000 cd/m^2 */
+		ChiakiVideoHdrMetadata *m = &out->color.hdr_metadata;
+		out->color.has_hdr_metadata = true;
+		m->display_primaries_x[0] = 34000; m->display_primaries_y[0] = 16000;
+		m->display_primaries_x[1] = 13250; m->display_primaries_y[1] = 34500;
+		m->display_primaries_x[2] = 7500; m->display_primaries_y[2] = 3000;
+		m->white_point_x = 15635;
+		m->white_point_y = 16450;
+		m->max_display_mastering_luminance = 10000000;
+		m->min_display_mastering_luminance = 50;
+		m->max_cll = 1000;
+		m->max_fall = 400;
+	}
+	out->color.full_range = false;
+	return true;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Pixel checks
+ * ------------------------------------------------------------------------------------------ */
+
+static const float *pixel(const float *rgba, int w, int x, int y)
+{
+	return rgba + ((size_t)y * w + x) * 4;
+}
+
+static bool near_rgb(const float *px, const float rgb[3], float tol)
+{
+	return fabsf(px[0] - rgb[0]) <= tol && fabsf(px[1] - rgb[1]) <= tol && fabsf(px[2] - rgb[2]) <= tol;
+}
+
+/* Checks the centre of each bar of an image that covers [x0, x0+iw) x [y0, y0+ih) of the
+ * target (iw, ih: image size in target pixels). Bars outside the target are skipped. */
+static bool check_bars(const char *what, const float *rgba, int w, int h, double x0, double y0,
+	double iw, double ih, float tol)
+{
+	bool ok = true;
+	int checked = 0;
+	const int y = (int)(y0 + ih / 2.0);
+	for(int i = 0; i < BAR_COUNT; i++)
+	{
+		const int x = (int)(x0 + (i + 0.5) * iw / BAR_COUNT);
+		if(x < 0 || x >= w || y < 0 || y >= h)
+			continue;
+		checked++;
+		const float *px = pixel(rgba, w, x, y);
+		if(!near_rgb(px, bars[i], tol))
+		{
+			fprintf(stderr, "  %s: bar %d at (%d, %d) is (%.4f, %.4f, %.4f), want (%.4f, %.4f, %.4f) +- %.3f\n",
+				what, i, x, y, px[0], px[1], px[2], bars[i][0], bars[i][1], bars[i][2], tol);
+			ok = false;
+		}
+	}
+	if(checked < 2)
+	{
+		fprintf(stderr, "  %s: only %d bars inside the target\n", what, checked);
+		ok = false;
+	}
+	return ok;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Tests
+ * ------------------------------------------------------------------------------------------ */
+
+static ChiakiMtlRenderParams default_params(void)
+{
+	ChiakiMtlRenderParams p;
+	memset(&p, 0, sizeof(p));
+	p.upscaler = CHIAKI_MTL_UPSCALER_METALFX;
+	p.downscaler = CHIAKI_MTL_DOWNSCALER_LANCZOS;
+	p.deband_enabled = true;
+	p.deband_iterations = 1;
+	p.deband_threshold = 3.0f;
+	p.deband_radius = 16.0f;
+	p.deband_grain = 4.0f;
+	p.color_adjustment_enabled = true;
+	p.contrast = 1.0f;
+	p.saturation = 1.0f;
+	p.gamma = 1.0f;
+	p.zoom_factor = -1.0f;
+	return p;
+}
+
+static void test_contract_basics(ChiakiLog *log)
+{
+	ChiakiMtlRenderParams params = default_params();
+	CHECK(chiaki_mtl_renderer_create(NULL, &params, log) == NULL);
 
 	ChiakiVideoFrame frame;
 	memset(&frame, 0, sizeof(frame));
 	frame.pts = 1.0;
 	chiaki_video_frame_release(&frame);
 	CHECK(frame.pts == 0.0 && frame.pixel_buffer == NULL);
+}
 
+static void test_yuv_matrix(void)
+{
+	/* Limited range 8 bit BT.709: Y 235 and neutral chroma is white, Y 16 is black. */
+	ChiakiVideoColor c;
+	memset(&c, 0, sizeof(c));
+	c.matrix_coefficients = 1;
+	ChiakiMtlYuvConvert conv;
+	CHECK(chiaki_mtl_yuv_convert_init(&conv, &c, 8, 1920));
+	const float white[4] = { 235.0f / 255.0f, 128.0f / 255.0f, 128.0f / 255.0f, 1.0f };
+	const float black[4] = { 16.0f / 255.0f, 128.0f / 255.0f, 128.0f / 255.0f, 1.0f };
+	bool ok = true;
+	for(int i = 0; i < 3; i++)
+	{
+		float w = 0.0f, b = 0.0f;
+		for(int j = 0; j < 4; j++)
+		{
+			w += conv.row[i][j] * white[j];
+			b += conv.row[i][j] * black[j];
+		}
+		ok = ok && fabsf(w - 1.0f) < 1e-4f && fabsf(b) < 1e-4f;
+	}
+	CHECK(ok);
+	CHECK(!chiaki_mtl_yuv_convert_init(&conv, &c, 12, 1920));
+
+	/* Unspecified matrix: BT.2020 for PQ, else BT.709 */
+	c.matrix_coefficients = 2;
+	c.transfer_characteristics = 16;
+	CHECK(chiaki_mtl_effective_matrix(&c) == 9);
+	c.transfer_characteristics = 1;
+	CHECK(chiaki_mtl_effective_matrix(&c) == 1);
+}
+
+/* Renders the bars of kind k 1:1 and checks them. */
+static void test_convert_1to1(ChiakiLog *log, const FrameKind *k, const char *name)
+{
+	ChiakiMtlRenderParams params = default_params();
+	ChiakiMtlRenderer *r = chiaki_mtl_renderer_create_offscreen(&params, log);
+	CHECK(r != NULL);
+	if(!r)
+		return;
+	ChiakiVideoFrame frame;
+	bool made = make_bars_frame(k, SRC_W, SRC_H, &frame);
+	CHECK(made);
+	float *rgba = calloc((size_t)SRC_W * SRC_H * 4, sizeof(float));
+	bool drawn = made && chiaki_mtl_renderer_render_offscreen(r, &frame, SRC_W, SRC_H, rgba);
+	CHECK(drawn);
+	if(drawn)
+	{
+		bool ok = check_bars(name, rgba, SRC_W, SRC_H, 0, 0, SRC_W, SRC_H, 0.01f);
+		printf("     %s 1:1\n", name);
+		CHECK(ok);
+	}
+	free(rgba);
+	chiaki_mtl_renderer_destroy(r);
+}
+
+static void test_hdr_helpers(void)
+{
+	ChiakiVideoColor c;
+	memset(&c, 0, sizeof(c));
+	c.color_primaries = 1;
+	c.transfer_characteristics = 1;
+	CHECK(chiaki_mtl_output_kind(&c) == CHIAKI_MTL_OUTPUT_SDR_709);
+	c.color_primaries = 9;
+	CHECK(chiaki_mtl_output_kind(&c) == CHIAKI_MTL_OUTPUT_SDR_2020);
+	c.transfer_characteristics = 16;
+	CHECK(chiaki_mtl_output_kind(&c) == CHIAKI_MTL_OUTPUT_PQ);
+	c.transfer_characteristics = 18;
+	CHECK(chiaki_mtl_output_kind(&c) == CHIAKI_MTL_OUTPUT_HLG);
+
+	/* SEI payloads: big-endian, primaries G, B, R */
+	ChiakiVideoHdrMetadata m;
+	memset(&m, 0, sizeof(m));
+	m.display_primaries_x[0] = 0x0102; m.display_primaries_y[0] = 0x0304; /* R */
+	m.display_primaries_x[1] = 0x1112; m.display_primaries_y[1] = 0x1314; /* G */
+	m.display_primaries_x[2] = 0x2122; m.display_primaries_y[2] = 0x2324; /* B */
+	m.white_point_x = 0x3132;
+	m.white_point_y = 0x3334;
+	m.max_display_mastering_luminance = 0x41424344;
+	m.min_display_mastering_luminance = 0x51525354;
+	m.max_cll = 0x6162;
+	m.max_fall = 0x6364;
+	uint8_t mdcv[24], clli[4];
+	chiaki_mtl_hdr10_sei(&m, mdcv, clli);
+	static const uint8_t want_mdcv[24] = {
+		0x11, 0x12, 0x13, 0x14, 0x21, 0x22, 0x23, 0x24, 0x01, 0x02, 0x03, 0x04,
+		0x31, 0x32, 0x33, 0x34, 0x41, 0x42, 0x43, 0x44, 0x51, 0x52, 0x53, 0x54 };
+	static const uint8_t want_clli[4] = { 0x61, 0x62, 0x63, 0x64 };
+	CHECK(memcmp(mdcv, want_mdcv, 24) == 0);
+	CHECK(memcmp(clli, want_clli, 4) == 0);
+
+	/* The Y row of RGB to XYZ is the luma weights of the matrix */
+	double x[9];
+	chiaki_mtl_rgb_to_xyz(false, x);
+	CHECK(fabs(x[1] - 0.2126) < 1e-3 && fabs(x[4] - 0.7152) < 1e-3 && fabs(x[7] - 0.0722) < 1e-3);
+	chiaki_mtl_rgb_to_xyz(true, x);
+	CHECK(fabs(x[1] - 0.2627) < 1e-3 && fabs(x[4] - 0.6780) < 1e-3 && fabs(x[7] - 0.0593) < 1e-3);
+}
+
+/* How CoreGraphics reads the renderer's colour spaces */
+static void test_colorspaces(void)
+{
+	static const double in[][3] = { { 1, 1, 1 }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { 0.5, 0.5, 0.5 } };
+	for(int i = 0; i < 5; i++)
+	{
+		double out[3] = { -1, -1, -1 };
+		bool ok = chiaki_mtl_test_convert_color(CHIAKI_MTL_OUTPUT_SDR_709, "kCGColorSpaceSRGB", in[i], out);
+		double lin[3] = { -1, -1, -1 };
+		chiaki_mtl_test_convert_color(CHIAKI_MTL_OUTPUT_SDR_709, "kCGColorSpaceLinearSRGB", in[i], lin);
+		printf("     SDR 709 (%.2f, %.2f, %.2f) -> sRGB (%.4f, %.4f, %.4f), linear (%.4f, %.4f, %.4f)\n",
+			in[i][0], in[i][1], in[i][2], out[0], out[1], out[2], lin[0], lin[1], lin[2]);
+		CHECK(ok);
+		if(i < 4)
+		{
+			/* white stays white, a primary stays pure (same primaries as sRGB) */
+			ok = fabs(out[0] - in[i][0]) < 0.01 && fabs(out[1] - in[i][1]) < 0.01 && fabs(out[2] - in[i][2]) < 0.01;
+			CHECK(ok);
+		}
+		else
+		{
+			/* gamma 2.4: linear 0.5^2.4 = 0.189 */
+			ok = fabs(lin[0] - 0.1895) < 0.005 && fabs(lin[1] - 0.1895) < 0.005 && fabs(lin[2] - 0.1895) < 0.005;
+			CHECK(ok);
+		}
+	}
+	/* PQ 0.508 is about 100 cd/m^2 */
+	const double pq[3] = { 0.508, 0.508, 0.508 };
+	double out[3] = { -1, -1, -1 };
+	bool ok = chiaki_mtl_test_convert_color(CHIAKI_MTL_OUTPUT_PQ, "kCGColorSpaceExtendedLinearSRGB", pq, out);
+	printf("     PQ 0.508 -> extended linear sRGB (%.4f, %.4f, %.4f)\n", out[0], out[1], out[2]);
+	CHECK(ok);
+	/* CoreGraphics: extended linear 1.0 = 203 cd/m^2. The renderer's opticalOutputScale (203)
+	 * relies on this convention. */
+	ok = fabs(out[0] - 100.0 / 203.0) < 0.01;
+	CHECK(ok);
+}
+
+static bool rect_eq(const ChiakiMtlRect *r, double x, double y, double w, double h)
+{
+	return fabs(r->x - x) < 1e-6 && fabs(r->y - y) < 1e-6 && fabs(r->w - w) < 1e-6 && fabs(r->h - h) < 1e-6;
+}
+
+static void test_geometry(void)
+{
+	ChiakiMtlRect d;
+	/* 16:9 frame in a 4:3 view */
+	chiaki_mtl_dest_rect(CHIAKI_RENDER_MODE_NORMAL, -1.0f, 1920, 1080, 640, 480, &d);
+	CHECK(rect_eq(&d, 0, 60, 640, 360));
+	chiaki_mtl_dest_rect(CHIAKI_RENDER_MODE_STRETCH, -1.0f, 1920, 1080, 640, 480, &d);
+	CHECK(rect_eq(&d, 0, 0, 640, 480));
+	chiaki_mtl_dest_rect(CHIAKI_RENDER_MODE_ZOOM, -1.0f, 1920, 1080, 640, 480, &d);
+	CHECK(rect_eq(&d, -320.0 * 4.0 / 3.0 + 320.0, 0, 480.0 * 16.0 / 9.0, 480));
+	/* zoom_factor 0: one view pixel per frame pixel; 1: two */
+	chiaki_mtl_dest_rect(CHIAKI_RENDER_MODE_ZOOM, 0.0f, 320, 180, 640, 480, &d);
+	CHECK(rect_eq(&d, 160, 150, 320, 180));
+	chiaki_mtl_dest_rect(CHIAKI_RENDER_MODE_ZOOM, 1.0f, 320, 180, 640, 480, &d);
+	CHECK(rect_eq(&d, 0, 60, 640, 360));
+
+	/* Visible part of the zoom-fill rectangle: the middle 3/4 of the frame columns */
+	ChiakiMtlVisible v;
+	chiaki_mtl_dest_rect(CHIAKI_RENDER_MODE_ZOOM, -1.0f, 1920, 1080, 640, 480, &d);
+	CHECK(chiaki_mtl_visible_part(&d, 1920, 1080, 640, 480, &v));
+	CHECK(v.dst_x == 0 && v.dst_y == 0 && v.dst_w == 640 && v.dst_h == 480);
+	CHECK(fabs(v.src.x - 240.0) < 1.0 && fabs(v.src.w - 1440.0) < 2.0 && v.src.y == 0.0 && v.src.h == 1080.0);
+	/* A letterbox edge inside the view keeps the whole source edge */
+	d.x = 0.0; d.y = 65.75; d.w = 1512.0; d.h = 850.5;
+	CHECK(chiaki_mtl_visible_part(&d, 1920, 1080, 1512, 982, &v));
+	CHECK(v.dst_y == 66 && v.dst_h == 850);
+	CHECK(v.src.y == 0.0 && v.src.h == 1080.0);
+	/* Nothing visible */
+	d.x = 700.0; d.y = 0.0; d.w = 100.0; d.h = 100.0;
+	CHECK(!chiaki_mtl_visible_part(&d, 320, 180, 640, 480, &v));
+}
+
+static bool is_black(const float *px)
+{
+	return px[0] < 0.01f && px[1] < 0.01f && px[2] < 0.01f;
+}
+
+/* Renders the SDR bars into a 640x480 target in each render mode. */
+static void test_modes(ChiakiLog *log)
+{
+	ChiakiMtlRenderParams params = default_params();
+	params.upscaler = CHIAKI_MTL_UPSCALER_BILINEAR;
+	params.downscaler = CHIAKI_MTL_DOWNSCALER_BILINEAR;
+	ChiakiMtlRenderer *r = chiaki_mtl_renderer_create_offscreen(&params, log);
+	CHECK(r != NULL);
+	if(!r)
+		return;
+	const int w = 640, h = 480;
+	float *rgba = calloc((size_t)w * h * 4, sizeof(float));
+	ChiakiVideoFrame frame;
+	CHECK(make_bars_frame(&kind_sdr, SRC_W, SRC_H, &frame));
+
+	/* normal: letterbox, bars in rows 60..419 */
+	chiaki_mtl_renderer_set_mode(r, CHIAKI_RENDER_MODE_NORMAL);
+	CHECK(chiaki_mtl_renderer_render_offscreen(r, &frame, w, h, rgba));
+	CHECK(check_bars("normal", rgba, w, h, 0, 60, 640, 360, 0.015f));
+	CHECK(is_black(pixel(rgba, w, 100, 30)) && is_black(pixel(rgba, w, 100, 450)));
+
+	/* stretch: bars over the whole target */
+	chiaki_mtl_renderer_set_mode(r, CHIAKI_RENDER_MODE_STRETCH);
+	CHECK(chiaki_mtl_renderer_render_offscreen(r, NULL, w, h, rgba));
+	CHECK(check_bars("stretch", rgba, w, h, 0, 0, 640, 480, 0.015f));
+	CHECK(!is_black(pixel(rgba, w, 100, 5)) && !is_black(pixel(rgba, w, 100, 475)));
+
+	/* zoom fill: image 853.3 x 480, x from -106.7; the first and last bars are cropped */
+	chiaki_mtl_renderer_set_mode(r, CHIAKI_RENDER_MODE_ZOOM);
+	CHECK(chiaki_mtl_renderer_render_offscreen(r, NULL, w, h, rgba));
+	CHECK(check_bars("zoom", rgba, w, h, -320.0 * 4.0 / 3.0 + 320.0, 0, 480.0 * 16.0 / 9.0, 480, 0.015f));
+	CHECK(!is_black(pixel(rgba, w, 2, 240)) && !is_black(pixel(rgba, w, 320, 2)));
+
+	/* zoom_factor 0: frame 1:1 in the centre (160..479, 150..329), black around it */
+	params.zoom_factor = 0.0f;
+	chiaki_mtl_renderer_set_params(r, &params);
+	CHECK(chiaki_mtl_renderer_render_offscreen(r, NULL, w, h, rgba));
+	CHECK(check_bars("zoom_factor 0", rgba, w, h, 160, 150, 320, 180, 0.015f));
+	CHECK(is_black(pixel(rgba, w, 100, 240)) && is_black(pixel(rgba, w, 320, 100)));
+
+	free(rgba);
+	chiaki_mtl_renderer_destroy(r);
+}
+
+static const char *path_name(ChiakiMtlScalePath p)
+{
+	switch(p)
+	{
+		case CHIAKI_MTL_SCALE_METALFX: return "metalfx";
+		case CHIAKI_MTL_SCALE_LANCZOS: return "lanczos";
+		default: return "direct";
+	}
+}
+
+static void test_scale_path_choice(void)
+{
+	ChiakiMtlRenderParams p = default_params();
+	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 1920, 1080) == CHIAKI_MTL_SCALE_DIRECT);
+	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 3840, 2160) == CHIAKI_MTL_SCALE_METALFX);
+	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 1280, 720) == CHIAKI_MTL_SCALE_LANCZOS);
+	/* up in x, down in y: the downscaler */
+	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 2560, 720) == CHIAKI_MTL_SCALE_LANCZOS);
+	p.upscaler = CHIAKI_MTL_UPSCALER_LANCZOS;
+	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 3840, 2160) == CHIAKI_MTL_SCALE_LANCZOS);
+	p.upscaler = CHIAKI_MTL_UPSCALER_BILINEAR;
+	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 3840, 2160) == CHIAKI_MTL_SCALE_DIRECT);
+	p.downscaler = CHIAKI_MTL_DOWNSCALER_BILINEAR;
+	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 1280, 720) == CHIAKI_MTL_SCALE_DIRECT);
+}
+
+/* Renders the bars of kind k with one scaler setting to w x h in mode and checks the bars
+ * and the path that the renderer used. */
+static void scale_case(ChiakiLog *log, const FrameKind *k, int upscaler, int downscaler, ChiakiRenderMode mode,
+	int w, int h, ChiakiMtlScalePath want_path)
+{
+	ChiakiMtlRenderParams params = default_params();
+	params.upscaler = upscaler;
+	params.downscaler = downscaler;
+	ChiakiMtlRenderer *r = chiaki_mtl_renderer_create_offscreen(&params, log);
+	CHECK(r != NULL);
+	if(!r)
+		return;
+	chiaki_mtl_renderer_set_mode(r, mode);
+	ChiakiVideoFrame frame;
+	float *rgba = calloc((size_t)w * h * 4, sizeof(float));
+	bool drawn = make_bars_frame(k, SRC_W, SRC_H, &frame) && chiaki_mtl_renderer_render_offscreen(r, &frame, w, h, rgba);
+	CHECK(drawn);
+	const ChiakiMtlScalePath used = chiaki_mtl_renderer_last_scale_path(r);
+	char what[128];
+	snprintf(what, sizeof(what), "%s %dx%d -> %dx%d mode %d, upscaler %d, downscaler %d: %s",
+		k->bits == 8 ? "SDR" : "HDR", SRC_W, SRC_H, w, h, (int)mode, upscaler, downscaler, path_name(used));
+	printf("     %s\n", what);
+	if(drawn)
+	{
+		ChiakiMtlRect d;
+		chiaki_mtl_dest_rect(mode, -1.0f, SRC_W, SRC_H, w, h, &d);
+		bool ok = check_bars(what, rgba, w, h, d.x, d.y, d.w, d.h, 0.02f);
+		CHECK(ok);
+		ok = used == want_path;
+		CHECK(ok);
+	}
+	free(rgba);
+	chiaki_mtl_renderer_destroy(r);
+}
+
+static void test_scalers(ChiakiLog *log)
+{
+	const ChiakiRenderMode N = CHIAKI_RENDER_MODE_NORMAL;
+	const int FX = CHIAKI_MTL_UPSCALER_METALFX, UL = CHIAKI_MTL_UPSCALER_LANCZOS, UB = CHIAKI_MTL_UPSCALER_BILINEAR;
+	const int DL = CHIAKI_MTL_DOWNSCALER_LANCZOS, DB = CHIAKI_MTL_DOWNSCALER_BILINEAR;
+	for(int i = 0; i < 2; i++)
+	{
+		const FrameKind *k = i ? &kind_hdr : &kind_sdr;
+		/* up 2x and 3x */
+		scale_case(log, k, FX, DL, N, 640, 360, CHIAKI_MTL_SCALE_METALFX);
+		scale_case(log, k, FX, DL, N, 960, 540, CHIAKI_MTL_SCALE_METALFX);
+		scale_case(log, k, FX, DL, N, 1280, 720, CHIAKI_MTL_SCALE_METALFX); /* 4x: 720p on a 5K view */
+		scale_case(log, k, UL, DL, N, 640, 360, CHIAKI_MTL_SCALE_LANCZOS);
+		scale_case(log, k, UB, DL, N, 640, 360, CHIAKI_MTL_SCALE_DIRECT);
+		/* down 1/2 */
+		scale_case(log, k, FX, DL, N, 160, 90, CHIAKI_MTL_SCALE_LANCZOS);
+		scale_case(log, k, FX, DB, N, 160, 90, CHIAKI_MTL_SCALE_DIRECT);
+		/* each mode with the default scalers, view 4:3 */
+		scale_case(log, k, FX, DL, CHIAKI_RENDER_MODE_NORMAL, 640, 480, CHIAKI_MTL_SCALE_METALFX);
+		scale_case(log, k, FX, DL, CHIAKI_RENDER_MODE_STRETCH, 640, 480, CHIAKI_MTL_SCALE_METALFX);
+		scale_case(log, k, FX, DL, CHIAKI_RENDER_MODE_ZOOM, 640, 480, CHIAKI_MTL_SCALE_METALFX);
+		scale_case(log, k, UL, DL, CHIAKI_RENDER_MODE_ZOOM, 640, 480, CHIAKI_MTL_SCALE_LANCZOS);
+	}
+}
+
+static void wait_ms(int ms)
+{
+	struct timespec ts = { ms / 1000, (long)(ms % 1000) * 1000000L };
+	nanosleep(&ts, NULL);
+}
+
+static void test_stats_window(void)
+{
+	ChiakiMtlStats s;
+	const uint64_t t0 = 1000000000ULL;
+	chiaki_mtl_stats_init(&s, t0);
+	for(int i = 0; i < 60; i++)
+	{
+		const uint64_t arrival = t0 + (uint64_t)i * 16000;
+		chiaki_mtl_stats_add_present(&s, arrival + 1000, arrival + 5000, arrival);
+	}
+	chiaki_mtl_stats_add_lost(&s, t0 + 10, 3);
+	chiaki_mtl_stats_add_dropped(&s, t0 + 20, 2);
+	ChiakiRenderStats out;
+	chiaki_mtl_stats_get(&s, t0 + 500000, &out);
+	CHECK(out.render_fps == 0.0 && out.frames_lost == 0); /* window not complete yet */
+	chiaki_mtl_stats_get(&s, t0 + 1000000, &out);
+	CHECK(fabs(out.render_fps - 60.0) < 1e-6);
+	CHECK(fabs(out.present_latency_ms - 4.0) < 1e-6);
+	CHECK(fabs(out.decode_to_present_ms - 5.0) < 1e-6);
+	CHECK(out.frames_lost == 3 && out.frames_dropped == 2);
+	/* a whole window without events */
+	chiaki_mtl_stats_get(&s, t0 + 3500000, &out);
+	CHECK(out.render_fps == 0.0 && out.frames_lost == 0 && out.frames_dropped == 0);
+	chiaki_mtl_stats_fini(&s);
+}
+
+/* Offscreen frames count as presented at the command buffer completion. */
+static void test_stats_offscreen(ChiakiLog *log)
+{
+	ChiakiMtlRenderParams params = default_params();
+	ChiakiMtlRenderer *r = chiaki_mtl_renderer_create_offscreen(&params, log);
+	CHECK(r != NULL);
+	if(!r)
+		return;
+	float *rgba = calloc((size_t)SRC_W * SRC_H * 4, sizeof(float));
+	bool drawn = true;
+	for(int i = 0; i < 5; i++)
+	{
+		ChiakiVideoFrame frame;
+		drawn = drawn && make_bars_frame(&kind_sdr, SRC_W, SRC_H, &frame);
+		frame.frames_lost = 2;
+		drawn = drawn && chiaki_mtl_renderer_render_offscreen(r, &frame, SRC_W, SRC_H, rgba);
+	}
+	CHECK(drawn);
+	free(rgba);
+	ChiakiRenderStats st;
+	chiaki_mtl_renderer_get_stats(r, &st);
+	CHECK(st.render_fps == 0.0); /* the first window is not complete */
+	wait_ms(1100);
+	chiaki_mtl_renderer_get_stats(r, &st);
+	printf("     offscreen stats: fps %.2f, present latency %.3f ms, decode to present %.3f ms, lost %d, dropped %d\n",
+		st.render_fps, st.present_latency_ms, st.decode_to_present_ms, st.frames_lost, st.frames_dropped);
+	CHECK(st.render_fps > 0.0 && st.render_fps <= 5.0);
+	CHECK(st.decode_to_present_ms > 0.0);
+	CHECK(st.frames_lost == 10 && st.frames_dropped == 0);
+	chiaki_mtl_renderer_destroy(r);
+}
+
+/* The layer path: create on a CAMetalLayer, resize, present, change params and mode,
+ * destroy. The layer is not in a window, so this checks the threads and the layer
+ * properties, not the picture. */
+static void test_layer_path(ChiakiLog *log)
+{
+	void *layer = chiaki_mtl_test_layer_create();
+	CHECK(layer != NULL);
+	ChiakiMtlRenderParams params = default_params();
+	params.vsync_enabled = true;
+	ChiakiMtlRenderer *r = chiaki_mtl_renderer_create(layer, &params, log);
+	CHECK(r != NULL);
+	if(!r)
+	{
+		chiaki_mtl_test_layer_destroy(layer);
+		return;
+	}
+
+	/* create and destroy at once (the app's probe does that) */
+	ChiakiMtlRenderer *probe = chiaki_mtl_renderer_create(layer, &params, log);
+	CHECK(probe != NULL);
+	chiaki_mtl_renderer_destroy(probe);
+
+	chiaki_mtl_renderer_resize(r, 640, 360);
+	chiaki_mtl_renderer_set_mode(r, CHIAKI_RENDER_MODE_ZOOM);
+	bool all_queued = true;
+	for(int i = 0; i < 30; i++)
+	{
+		ChiakiVideoFrame frame;
+		if(!make_bars_frame(i % 2 ? &kind_hdr : &kind_sdr, SRC_W, SRC_H, &frame))
+		{
+			all_queued = false;
+			break;
+		}
+		frame.pts = i / 60.0;
+		frame.frames_lost = 1;
+		all_queued = chiaki_mtl_renderer_present_frame(r, &frame) && all_queued;
+		all_queued = all_queued && frame.pixel_buffer == NULL; /* ownership moved */
+		wait_ms(5);
+	}
+	CHECK(all_queued);
+	wait_ms(100);
+
+	ChiakiMtlTestLayerInfo info;
+	chiaki_mtl_test_layer_info(layer, &info);
+	printf("     layer: %ux%u, pixel format %llu, display sync %d, EDR %d, colour space \"%s\"\n",
+		info.drawable_w, info.drawable_h, (unsigned long long)info.pixel_format, info.display_sync,
+		info.wants_edr, info.colorspace);
+	CHECK(info.drawable_w == 640 && info.drawable_h == 360);
+	CHECK(info.display_sync);
+	/* The last frame was HDR (PQ): RGBA16Float, EDR, PQ colour space, HDR10 metadata */
+	CHECK(info.pixel_format == 115 /* MTLPixelFormatRGBA16Float */);
+	CHECK(info.wants_edr && info.has_edr_metadata);
+	CHECK(strstr(info.colorspace, "2100_PQ") != NULL);
+
+	/* An SDR frame switches back */
+	ChiakiVideoFrame sdr;
+	CHECK(make_bars_frame(&kind_sdr, SRC_W, SRC_H, &sdr));
+	chiaki_mtl_renderer_present_frame(r, &sdr);
+	wait_ms(100);
+	chiaki_mtl_test_layer_info(layer, &info);
+	printf("     layer after SDR: pixel format %llu, EDR %d, colour space \"%s\"\n",
+		(unsigned long long)info.pixel_format, info.wants_edr, info.colorspace);
+	CHECK(info.pixel_format == 80 /* MTLPixelFormatBGRA8Unorm */);
+	CHECK(!info.wants_edr && !info.has_edr_metadata);
+	CHECK(strcmp(info.colorspace, "(unnamed)") == 0);
+
+	/* 30 frames with frames_lost 1, given in the first second of the renderer. Frames that
+	 * the system did not present (the layer is in no window) count as dropped. */
+	wait_ms(1000);
+	ChiakiRenderStats st;
+	chiaki_mtl_renderer_get_stats(r, &st);
+	printf("     layer stats: fps %.2f, present latency %.3f ms, decode to present %.3f ms, lost %d, dropped %d\n",
+		st.render_fps, st.present_latency_ms, st.decode_to_present_ms, st.frames_lost, st.frames_dropped);
+	CHECK(st.frames_lost == 30);
+	CHECK(st.render_fps > 0.0 || st.frames_dropped > 0);
+
+	params.vsync_enabled = false;
+	chiaki_mtl_renderer_set_params(r, &params);
+	wait_ms(50);
+	chiaki_mtl_test_layer_info(layer, &info);
+	CHECK(!info.display_sync);
+
+	/* NULL renderer: the frame is released, not queued */
+	ChiakiVideoFrame frame;
+	CHECK(make_bars_frame(&kind_sdr, SRC_W, SRC_H, &frame));
+	CHECK(!chiaki_mtl_renderer_present_frame(NULL, &frame));
+	CHECK(frame.pixel_buffer == NULL);
+
+	/* destroy with a frame still pending */
+	CHECK(make_bars_frame(&kind_sdr, SRC_W, SRC_H, &frame));
+	chiaki_mtl_renderer_present_frame(r, &frame);
+	chiaki_mtl_renderer_destroy(r);
+	chiaki_mtl_test_layer_destroy(layer);
+}
+
+int main(int argc, char *argv[])
+{
+	ChiakiLog log;
+	chiaki_log_init(&log, CHIAKI_LOG_ALL & ~CHIAKI_LOG_VERBOSE, chiaki_log_cb_print, NULL);
+	if(argc < 2)
+	{
+		fprintf(stderr, "usage: %s <metal resources folder>\n", argv[0]);
+		return 2;
+	}
+	chiaki_mtl_set_resource_dir(argv[1]);
+
+	test_contract_basics(&log);
+	test_yuv_matrix();
+	test_convert_1to1(&log, &kind_sdr, "SDR NV12");
+	test_convert_1to1(&log, &kind_hdr, "HDR P010");
+	test_hdr_helpers();
+	test_colorspaces();
+	test_geometry();
+	test_modes(&log);
+	test_scale_path_choice();
+	test_scalers(&log);
+	test_stats_window();
+	test_stats_offscreen(&log);
+	test_layer_path(&log);
+
+	chiaki_mtl_set_resource_dir(NULL);
 	printf(failures ? "chiaki-metal-render-test: FAILED\n" : "chiaki-metal-render-test: passed\n");
 	return failures ? 1 : 0;
 }
