@@ -177,7 +177,11 @@ extension Hosts {
 			// C7: a profile that the owner copied into Documents; once per launch, then deleted
 			let outcomes = SettingsUI.PadProfileFiles.importFromDocumentsOnLaunch(into: settings)
 			if let text = SettingsUI.PadProfileFiles.message(for: outcomes) {
-				message = Message(title: text.title, text: text.text)
+				// An alert in the window's first frame is lost or misplaced: show it a bit later
+				Task { @MainActor [weak self] in
+					try? await Task.sleep(for: .seconds(1))
+					self?.message = Message(title: text.title, text: text.text)
+				}
 			}
 			#endif
 			discovery.setLogLevel(ChiakiLogBridge.levelMask(verbose: settings.logVerbose))
