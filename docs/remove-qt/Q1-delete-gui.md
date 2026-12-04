@@ -34,7 +34,7 @@ and it needs Qt from Homebrew. It also keeps FFmpeg and libplacebo in the build 
 - `grep -rn -i -E 'qt|steam|CHIAKI_ENABLE_GUI' CMakeLists.txt third-party/CMakeLists.txt scripts/build-macos.sh`
   prints nothing.
 - Fresh build `scripts/build-macos.sh -b build-wsQ1` with `qt@6` **not** in the prefix path
-  prints `113 of 113 (100%) tests successful` and `66 of 66` macOS tests.
+  prints `113 of 113 (100%) tests successful` and `70 of 70` macOS tests.
 - `ctest --test-dir build-wsQ1 -R render` passes.
 - `scripts/build-macos.sh -x -b build-wsQ1x -n` makes `build-wsQ1x-xcode/chiaki.xcodeproj`.
 - `ChiakiMac.app` runs 10 s with `CHIAKI_MAC_SETTINGS_SUITE=com.chiaki.ChiakiMac.test-q1`. The

@@ -9,7 +9,7 @@ import CChiakiRender
 ///   `fromEnvironment()` reads `CHIAKI_MAC_SETTINGS_SUITE`.
 /// - Keys keep the Qt names in the dot form that QSettings writes on macOS
 ///   (`settings.bitrate_local_ps5`, `registered_hosts.1.rp_key`, `placebo_settings.deband`).
-/// - Values keep the QSettings encoding, so `importFromQt()` is a plain copy.
+/// - Values keep the QSettings encoding, so `importLegacySettings()` is a plain copy.
 /// - Profiles: with a `currentProfile`, the per-profile keys get the prefix
 ///   `profile_data.<name>.`. The profile list (`profiles.N.…`), `settings.current_profile`, the
 ///   placebo settings and `imported_from_qt` are global.
@@ -54,7 +54,7 @@ public final class SettingsStore {
 
 	/// The folder of the session log files: `~/Library/Application Support/ChiakiMac/log`.
 	///
-	/// The Qt app uses `<AppDataLocation>/log` (sessionlog.cpp `GetLogBaseDir`). This is the
+	/// The old app (`com.chiaki.Chiaki`) uses `<AppDataLocation>/log` (sessionlog.cpp `GetLogBaseDir`). This is the
 	/// same layout under the app's own name. It is computed, not stored, and does not make
 	/// the folder.
 	public nonisolated static var logDirectory: URL {
@@ -67,7 +67,7 @@ public final class SettingsStore {
 	// MARK: Decoders
 
 	/// The hardware decoder choices (`QmlSettings::availableDecoders`): "none", the FFmpeg
-	/// hardware device types that the Qt app allows on macOS (vulkan, videotoolbox) in
+	/// hardware device types that the old app allows on macOS (vulkan, videotoolbox) in
 	/// FFmpeg's order, then "auto". SettingsUI shows them. Session chooses the decoder from them.
 	public nonisolated static let availableDecoders: [String] = {
 		let allowed: Set<String> = ["vulkan", "videotoolbox"]
@@ -206,8 +206,8 @@ public final class SettingsStore {
 
 	// MARK: Import state
 
-	/// True after `importFromQt()` ran once.
-	public var importedFromQt: Bool {
+	/// True after `importLegacySettings()` ran once.
+	public var importedLegacySettings: Bool {
 		get { readBool("imported_from_qt", default: false) }
 		set { write(newValue, "imported_from_qt") }
 	}
@@ -351,9 +351,9 @@ public final class SettingsStore {
 
 	// MARK: First start
 
-	/// Writes the placebo values that the Qt app writes on its first start
+	/// Writes the placebo values that the old app (`com.chiaki.Chiaki`) writes on its first start
 	/// (settings.cpp `InitializePlaceboSettings`), if `placebo_settings.version` is missing.
-	/// The app calls it after `importFromQt()`, so a fresh install renders like a fresh Qt app.
+	/// The app calls it after `importLegacySettings()`, so a fresh install renders like a fresh install of the old app.
 	public func initializePlaceboDefaultsIfNeeded() {
 		guard rawValue("placebo_settings.version") == nil else { return }
 		let seed: [(String, Any)] = [
@@ -426,7 +426,7 @@ public enum SettingsValue {
 	public static func data(_ v: Any?) -> Data? {
 		switch v {
 		case let d as Data: return d
-		case let s as String: return QtValue.byteArray(fromQtString: s)
+		case let s as String: return LegacyValue.byteArray(fromQtString: s)
 		default: return nil
 		}
 	}
@@ -435,7 +435,7 @@ public enum SettingsValue {
 /// The `@`-prefixed string forms that QSettings uses for values that have no native type
 /// (qsettings.cpp `variantToString`): `@ByteArray(...)`, `@Variant(...)`, `@Rect(...)`, and
 /// `@@` for a string that starts with `@`.
-public enum QtValue {
+public enum LegacyValue {
 	/// The bytes of `@ByteArray(...)` (Latin-1, as QSettings writes them), or nil.
 	public static func byteArray(fromQtString s: String) -> Data? {
 		guard s.hasPrefix("@ByteArray("), s.hasSuffix(")") else { return nil }
@@ -443,11 +443,11 @@ public enum QtValue {
 		return String(inner).data(using: .isoLatin1)
 	}
 
-	/// The value to store for a plist value of a Qt domain:
+	/// The value to store for a plist value of a domain of the old app:
 	/// - `@ByteArray(...)` becomes `Data`;
 	/// - `@@text` becomes `@text`;
 	/// - other `@Type(...)` strings (`@Variant`, `@Rect`, `@Size`, `@Point`) stay as they are;
-	///   only the Qt app can decode them, and the macOS app does not use them.
+	///   only the old app can decode them, and the macOS app does not use them.
 	public static func importValue(_ value: Any) -> Any {
 		switch value {
 		case let s as String:
