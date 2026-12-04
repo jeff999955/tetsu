@@ -1,18 +1,461 @@
-// Task K's stub of the GameController feedback (docs/ipados/README.md, C5): rumble,
-// adaptive triggers and haptics through GCController (task G). Builds on macOS and iOS.
+// Controller feedback through GameController and Core Haptics (task G, docs/ipados/README.md
+// C5): rumble, the PS5's haptic sound, and the DualSense adaptive triggers. Builds on macOS
+// and iOS.
+//
+// iPadOS gives no access to the DualSense's audio channels (risk R2). So the haptic sound
+// becomes an intensity envelope per channel, played by one continuous Core Haptics player on
+// each handle. Rumble drives the same players; each handle plays the larger of the two.
+//
+// Light bar: lib/ reports the colour (CHIAKI_EVENT_LED_COLOR), but `ControllerFeedbackSink`
+// has no method for it and the session drops the event (contract C5). The light bar keeps
+// the system colour; the stream start logs this gap once.
 
 import Foundation
+import CoreHaptics
+import GameController
 
 extension Input {
-	/// Implements `ControllerFeedbackSink` with GameController and Core Haptics (task G).
-	/// The stub logs "not implemented" once and does nothing.
-	final class GameControllerFeedback: ControllerFeedbackSink, @unchecked Sendable {
-		init() {
-			Input.log.info("GameControllerFeedback: not implemented")
+	// MARK: - Adaptive trigger effects (pure, tested)
+
+	/// A DualSense trigger effect, decoded from the PS5's bytes into the modes of
+	/// `GCDualSenseAdaptiveTrigger`. Positions and strengths are 0...1.
+	///
+	/// The byte layout is the DualSense output report's (Nielk1's TriggerEffectGenerator).
+	/// `TriggerEffects.left`/`right` hold the 10 bytes after the type byte.
+	enum AdaptiveTriggerMode: Equatable {
+		case off
+		case feedback(start: Float, strength: Float)
+		case slopeFeedback(start: Float, end: Float, startStrength: Float, endStrength: Float)
+		/// One resistance per position (10 positions).
+		case feedbackPositional([Float])
+		case weapon(start: Float, end: Float, strength: Float)
+		case vibration(start: Float, amplitude: Float, frequency: Float)
+		/// One amplitude per position (10 positions).
+		case vibrationPositional(amplitudes: [Float], frequency: Float)
+		/// A type that GameController has no mode for (Bow, Galloping, Machine, ...).
+		case unsupported(UInt8)
+
+		/// Effect type bytes.
+		static let typeOff: UInt8 = 0x05
+		static let typeFeedback: UInt8 = 0x21
+		static let typeWeapon: UInt8 = 0x25
+		static let typeVibration: UInt8 = 0x26
+		static let typeSimpleFeedback: UInt8 = 0x01
+		static let typeSimpleWeapon: UInt8 = 0x02
+		static let typeSimpleVibration: UInt8 = 0x06
+
+		/// The number of trigger positions (zones).
+		static let zones = 10
+
+		static func parse(type: UInt8, bytes: [UInt8]) -> AdaptiveTriggerMode {
+			let b = bytes + [UInt8](repeating: 0, count: max(0, 10 - bytes.count))
+			switch type {
+			case 0x00, typeOff:
+				return .off
+			case typeFeedback:
+				return feedback(zones: zoneValues(b))
+			case typeWeapon:
+				// [0..1] one bit for the start zone and one for the end zone; [2] strength - 1
+				let bits = UInt16(b[0]) | UInt16(b[1]) << 8
+				guard bits != 0 else { return .off }
+				let start = bits.trailingZeroBitCount
+				let end = 15 - bits.leadingZeroBitCount
+				guard end > start, end < zones else { return .off }
+				return .weapon(start: position(start), end: position(end), strength: Float(min(b[2], 7) + 1) / 8)
+			case typeVibration:
+				// Zones as in feedback; [8] the frequency in Hz
+				let values = zoneValues(b)
+				let frequency = Float(b[8]) / 255
+				guard frequency > 0, values.contains(where: { $0 > 0 }) else { return .off }
+				if let (start, value) = uniformTail(values) {
+					return .vibration(start: position(start), amplitude: Float(value) / 8, frequency: frequency)
+				}
+				return .vibrationPositional(amplitudes: values.map { Float($0) / 8 }, frequency: frequency)
+			case typeSimpleFeedback:
+				// [0] position, [1] strength, both 0...255
+				guard b[1] > 0 else { return .off }
+				return .feedback(start: Float(b[0]) / 255, strength: Float(b[1]) / 255)
+			case typeSimpleWeapon:
+				// [0] start, [1] end, [2] strength, all 0...255
+				guard b[2] > 0, b[1] > b[0] else { return .off }
+				return .weapon(start: Float(b[0]) / 255, end: Float(b[1]) / 255, strength: Float(b[2]) / 255)
+			case typeSimpleVibration:
+				// [0] frequency, [1] amplitude, [2] position, all 0...255
+				guard b[0] > 0, b[1] > 0 else { return .off }
+				return .vibration(start: Float(b[2]) / 255, amplitude: Float(b[1]) / 255, frequency: Float(b[0]) / 255)
+			default:
+				return .unsupported(type)
+			}
 		}
 
-		@MainActor func rumble(left: UInt8, right: UInt8) {}
-		@MainActor func triggerEffects(_ effects: TriggerEffects) {}
-		nonisolated func haptics(_ samples: UnsafeBufferPointer<Int16>) {}
+		/// Zone i (0...9) as a trigger position 0...1.
+		static func position(_ zone: Int) -> Float {
+			Float(zone) / Float(zones - 1)
+		}
+
+		/// The 10 zone values 0...8 (0 = inactive) of a feedback or vibration effect:
+		/// [0..1] the active zones (bit i = zone i), [2..5] 3 bits per zone, value - 1.
+		static func zoneValues(_ b: [UInt8]) -> [Int] {
+			let active = UInt16(b[0]) | UInt16(b[1]) << 8
+			let packed = UInt32(b[2]) | UInt32(b[3]) << 8 | UInt32(b[4]) << 16 | UInt32(b[5]) << 24
+			return (0..<zones).map { i in
+				active & (1 << i) != 0 ? Int((packed >> (3 * UInt32(i))) & 7) + 1 : 0
+			}
+		}
+
+		/// If the values are 0 up to a start zone and one value from there to the end:
+		/// (start zone, value).
+		static func uniformTail(_ values: [Int]) -> (Int, Int)? {
+			guard let start = values.firstIndex(where: { $0 > 0 }) else { return nil }
+			let value = values[start]
+			return values[start...].allSatisfy { $0 == value } ? (start, value) : nil
+		}
+
+		/// Feedback zones to the simplest mode: one strength, a linear slope (as
+		/// TriggerEffectGenerator's SlopeFeedback writes it), or one strength per zone.
+		static func feedback(zones values: [Int]) -> AdaptiveTriggerMode {
+			guard let start = values.firstIndex(where: { $0 > 0 }) else { return .off }
+			if let (s, value) = uniformTail(values) {
+				return .feedback(start: position(s), strength: Float(value) / 8)
+			}
+			let last = values[zones - 1]
+			// The slope ends where the values stop changing
+			var end = zones - 1
+			while end > start && values[end - 1] == last { end -= 1 }
+			let first = values[start]
+			let isSlope = last > 0 && values[start...].allSatisfy { $0 > 0 } && (start...end).allSatisfy { x in
+				let slope = Double(last - first) / Double(end - start)
+				return values[x] == Int((Double(first) + slope * Double(x - start)).rounded(.toNearestOrEven))
+			}
+			if isSlope {
+				return .slopeFeedback(start: position(start), end: position(end),
+					startStrength: Float(first) / 8, endStrength: Float(last) / 8)
+			}
+			return .feedbackPositional(values.map { Float($0) / 8 })
+		}
+
+		/// The kind for the "unsupported" log.
+		static func name(of type: UInt8) -> String {
+			switch type {
+			case 0x22: "Bow"
+			case 0x23: "Galloping"
+			case 0x27: "Machine"
+			case 0x11: "Limited feedback"
+			case 0x12: "Limited weapon"
+			case 0xFC, 0xFD, 0xFE: "Debug"
+			default: "unknown"
+			}
+		}
+	}
+
+	// MARK: - Haptic sound to envelope (pure, tested)
+
+	/// The PS5's haptic sound: interleaved stereo S16 at 3 kHz (`sessionHapticsCallback`).
+	enum HapticEnvelope {
+		static let sampleRate: Double = 3000
+		/// 10 ms windows.
+		static let windowFrames = 30
+		/// Smaller levels count as silence (about the SDL rumble path's threshold).
+		static let floor: Float = 0.005
+
+		/// The intensity (0...1) of each window of each channel: the RMS times sqrt(2) (the
+		/// amplitude of a sine), times `gain`. The last window may be shorter.
+		static func levels(_ samples: UnsafeBufferPointer<Int16>, gain: Float = 1,
+			windowFrames: Int = windowFrames) -> (left: [Float], right: [Float]) {
+			let frames = samples.count / 2
+			guard frames > 0, windowFrames > 0 else { return ([], []) }
+			var left: [Float] = [], right: [Float] = []
+			let windows = (frames + windowFrames - 1) / windowFrames
+			left.reserveCapacity(windows)
+			right.reserveCapacity(windows)
+			var frame = 0
+			while frame < frames {
+				let end = min(frame + windowFrames, frames)
+				var sumL: Float = 0, sumR: Float = 0
+				for i in frame..<end {
+					let l = Float(samples[2 * i]), r = Float(samples[2 * i + 1])
+					sumL += l * l
+					sumR += r * r
+				}
+				let n = Float(end - frame)
+				left.append(level(sumL / n, gain: gain))
+				right.append(level(sumR / n, gain: gain))
+				frame = end
+			}
+			return (left, right)
+		}
+
+		private static func level(_ meanSquare: Float, gain: Float) -> Float {
+			let v = meanSquare.squareRoot() * Float(2).squareRoot() / 32767 * gain
+			return v < floor ? 0 : min(v, 1)
+		}
+	}
+
+	// MARK: - Feedback sink
+
+	/// Implements `ControllerFeedbackSink`.
+	///
+	/// All Core Haptics work runs on `queue`. `haptics(_:)` (lib/ thread) computes the
+	/// envelope and hands it to the queue; it never waits. `lock` guards `active` and `gain`.
+	/// The other members are used on the main actor only.
+	final class GameControllerFeedback: ControllerFeedbackSink, @unchecked Sendable {
+		private let queue = DispatchQueue(label: "com.chiaki.gamecontroller.haptics", qos: .userInteractive)
+		private let lock = NSLock()
+		// Guarded by `lock`:
+		private var active = false
+		private var gain: Float = 1
+		// Queue only:
+		private var channels: [HapticChannel] = []
+		private var hapticGeneration: UInt64 = 0
+		// Main actor only:
+		@MainActor private weak var controller: GCController?
+		@MainActor private var lastEffects: TriggerEffects?
+		@MainActor private var loggedTriggerKinds: Set<UInt8> = []
+		@MainActor private var loggedLightBar = false
+
+		init() {}
+
+		// MARK: ControllerFeedbackSink
+
+		/// `left` is the large (low-frequency) motor: the left handle. `right`: the right one.
+		@MainActor func rumble(left: UInt8, right: UInt8) {
+			let levels = [Float(left) / 255, Float(right) / 255]
+			queue.async { [self] in
+				for (i, channel) in channels.enumerated() {
+					channel.rumble = channels.count == 1 ? levels.max()! : levels[min(i, 1)]
+					channel.send([(channel.level, 0)])
+				}
+			}
+		}
+
+		@MainActor func triggerEffects(_ effects: TriggerEffects) {
+			lastEffects = effects
+			applyTriggers()
+		}
+
+		nonisolated func haptics(_ samples: UnsafeBufferPointer<Int16>) {
+			guard !samples.isEmpty, samples.count % 2 == 0 else { return }
+			lock.lock()
+			let isActive = active, gain = gain
+			lock.unlock()
+			guard isActive else { return }
+			let levels = HapticEnvelope.levels(samples, gain: gain)
+			let duration = Double(samples.count / 2) / HapticEnvelope.sampleRate
+			queue.async { [self] in
+				playHaptics(left: levels.left, right: levels.right, duration: duration)
+			}
+		}
+
+		// MARK: Stream life and controller
+
+		/// The source picked a controller (or none).
+		@MainActor func attach(_ controller: GCController?) {
+			guard controller !== self.controller else { return }
+			self.controller = controller
+			guard isActive else { return }
+			makeChannels()
+			applyTriggers()
+		}
+
+		/// The stream started: read the settings and start the haptic players.
+		@MainActor func streamStarted(settings: SettingsStore) {
+			lock.lock()
+			active = true
+			gain = Float(max(settings.hapticOverride, 0))
+			lock.unlock()
+			if !loggedLightBar {
+				loggedLightBar = true
+				Input.log.info("GameController: light bar not set: the session drops CHIAKI_EVENT_LED_COLOR (no sink method)")
+			}
+			makeChannels()
+		}
+
+		/// The stream ended: triggers off, haptic players stopped.
+		@MainActor func streamStopped() {
+			lock.lock()
+			active = false
+			lock.unlock()
+			lastEffects = nil
+			if let ds = controller?.extendedGamepad as? GCDualSenseGamepad {
+				ds.leftTrigger.setModeOff()
+				ds.rightTrigger.setModeOff()
+			}
+			queue.async { [self] in
+				hapticGeneration &+= 1
+				channels.forEach { $0.stop() }
+				channels = []
+			}
+		}
+
+		@MainActor private var isActive: Bool {
+			lock.withLock { active }
+		}
+
+		/// One engine per handle, or one for the whole controller if it has no handles.
+		@MainActor private func makeChannels() {
+			var engines: [CHHapticEngine] = []
+			if let haptics = controller?.haptics {
+				let localities: [GCHapticsLocality] =
+					haptics.supportedLocalities.contains(.leftHandle) && haptics.supportedLocalities.contains(.rightHandle)
+					? [.leftHandle, .rightHandle] : [.default]
+				engines = localities.compactMap { haptics.createEngine(withLocality: $0) }
+				if engines.isEmpty {
+					Input.log.warning("GameController: no haptic engine for \"\(controller?.vendorName ?? "controller")\"")
+				}
+			}
+			let new = engines.map { HapticChannel(engine: $0) }
+			queue.async { [self] in
+				hapticGeneration &+= 1
+				channels.forEach { $0.stop() }
+				channels = new
+				for channel in new {
+					channel.start(on: queue)
+				}
+			}
+		}
+
+		/// Plays one haptics packet: one intensity step per 10 ms window, then back to the
+		/// rumble level if no newer packet comes.
+		private func playHaptics(left: [Float], right: [Float], duration: TimeInterval) {
+			guard !channels.isEmpty else { return }
+			let step = Double(HapticEnvelope.windowFrames) / HapticEnvelope.sampleRate
+			for (i, channel) in channels.enumerated() {
+				let env = channels.count == 1 ? zip(left, right).map { max($0, $1) } : (i == 0 ? left : right)
+				guard let lastLevel = env.last else { continue }
+				channel.send(env.enumerated().map { (max(channel.rumble, $0.element), Double($0.offset) * step) })
+				channel.haptic = lastLevel
+			}
+			hapticGeneration &+= 1
+			let generation = hapticGeneration
+			queue.asyncAfter(deadline: .now() + duration + 0.03) { [self] in
+				guard generation == hapticGeneration else { return }
+				for channel in channels where channel.haptic > 0 {
+					channel.haptic = 0
+					channel.send([(channel.level, 0)])
+				}
+			}
+		}
+
+		/// Applies the last effects to the DualSense triggers.
+		@MainActor private func applyTriggers() {
+			guard let effects = lastEffects, let ds = controller?.extendedGamepad as? GCDualSenseGamepad else { return }
+			apply(.parse(type: effects.typeLeft, bytes: effects.left), to: ds.leftTrigger)
+			apply(.parse(type: effects.typeRight, bytes: effects.right), to: ds.rightTrigger)
+		}
+
+		@MainActor private func apply(_ mode: AdaptiveTriggerMode, to trigger: GCDualSenseAdaptiveTrigger) {
+			switch mode {
+			case .off:
+				trigger.setModeOff()
+			case .feedback(let start, let strength):
+				trigger.setModeFeedbackWithStartPosition(start, resistiveStrength: strength)
+			case .slopeFeedback(let start, let end, let startStrength, let endStrength):
+				trigger.setModeSlopeFeedback(startPosition: start, endPosition: end,
+					startStrength: startStrength, endStrength: endStrength)
+			case .feedbackPositional(let values):
+				var strengths = GCDualSenseAdaptiveTrigger.PositionalResistiveStrengths()
+				withUnsafeMutableBytes(of: &strengths.values) { raw in
+					let floats = raw.bindMemory(to: Float.self)
+					for i in 0..<min(values.count, floats.count) { floats[i] = values[i] }
+				}
+				trigger.setModeFeedback(resistiveStrengths: strengths)
+			case .weapon(let start, let end, let strength):
+				trigger.setModeWeaponWithStartPosition(start, endPosition: end, resistiveStrength: strength)
+			case .vibration(let start, let amplitude, let frequency):
+				trigger.setModeVibrationWithStartPosition(start, amplitude: amplitude, frequency: frequency)
+			case .vibrationPositional(let values, let frequency):
+				var amplitudes = GCDualSenseAdaptiveTrigger.PositionalAmplitudes()
+				withUnsafeMutableBytes(of: &amplitudes.values) { raw in
+					let floats = raw.bindMemory(to: Float.self)
+					for i in 0..<min(values.count, floats.count) { floats[i] = values[i] }
+				}
+				trigger.setModeVibration(amplitudes: amplitudes, frequency: frequency)
+			case .unsupported(let type):
+				trigger.setModeOff()
+				if loggedTriggerKinds.insert(type).inserted {
+					Input.log.warning(String(format: "GameController: trigger effect 0x%02x (%@) not supported; trigger off",
+						type, AdaptiveTriggerMode.name(of: type)))
+				}
+			}
+		}
+	}
+
+	// MARK: - Haptic channel
+
+	/// One Core Haptics engine with a looping continuous player. Its intensity control
+	/// follows `level`. Used on the feedback queue only.
+	final class HapticChannel: @unchecked Sendable {
+		private let engine: CHHapticEngine
+		private var player: CHHapticAdvancedPatternPlayer?
+		private var stopped = false
+		private var lastStartAttempt: TimeInterval = -.infinity
+		/// 0...1 from the console's rumble.
+		var rumble: Float = 0
+		/// 0...1 from the last haptics window.
+		var haptic: Float = 0
+		var level: Float { max(rumble, haptic) }
+
+		init(engine: CHHapticEngine) {
+			self.engine = engine
+		}
+
+		func start(on queue: DispatchQueue) {
+			engine.playsHapticsOnly = true
+			engine.isAutoShutdownEnabled = false
+			engine.resetHandler = { [weak self] in
+				queue.async { [weak self] in
+					self?.player = nil
+					self?.startPlayer()
+				}
+			}
+			engine.stoppedHandler = { [weak self] reason in
+				queue.async { [weak self] in self?.player = nil }
+				Input.log.info("GameController: haptic engine stopped (\(reason.rawValue))")
+			}
+			startPlayer()
+		}
+
+		/// Sends intensity steps (value, seconds from now).
+		func send(_ steps: [(Float, TimeInterval)]) {
+			if player == nil { startPlayer() }
+			guard let player, !steps.isEmpty else { return }
+			let parameters = steps.map {
+				CHHapticDynamicParameter(parameterID: .hapticIntensityControl, value: $0.0, relativeTime: $0.1)
+			}
+			try? player.sendParameters(parameters, atTime: CHHapticTimeImmediate)
+		}
+
+		func stop() {
+			stopped = true
+			engine.resetHandler = {}
+			engine.stoppedHandler = { _ in }
+			try? player?.stop(atTime: CHHapticTimeImmediate)
+			player = nil
+			engine.stop(completionHandler: nil)
+		}
+
+		/// Starts the engine and the player; at most once a second after a failure.
+		private func startPlayer() {
+			guard !stopped, player == nil else { return }
+			let now = ProcessInfo.processInfo.systemUptime
+			guard now - lastStartAttempt >= 1 else { return }
+			lastStartAttempt = now
+			do {
+				try engine.start()
+				let event = CHHapticEvent(eventType: .hapticContinuous, parameters: [
+					CHHapticEventParameter(parameterID: .hapticIntensity, value: 1),
+					CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.5),
+				], relativeTime: 0, duration: 30)
+				let pattern = try CHHapticPattern(events: [event], parameters: [])
+				let player = try engine.makeAdvancedPlayer(with: pattern)
+				player.loopEnabled = true
+				try player.start(atTime: CHHapticTimeImmediate)
+				try player.sendParameters([CHHapticDynamicParameter(parameterID: .hapticIntensityControl,
+					value: level, relativeTime: 0)], atTime: CHHapticTimeImmediate)
+				self.player = player
+			} catch {
+				Input.log.error("GameController: haptic player failed: \(error.localizedDescription)")
+			}
+		}
 	}
 }

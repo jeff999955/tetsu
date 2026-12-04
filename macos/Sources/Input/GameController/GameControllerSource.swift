@@ -246,7 +246,10 @@ extension Input {
 			lastSentState = nil
 			configureForStream(controller)
 			if streaming {
+				feedbackSink.streamStarted(settings: settings)
 				deliver(mapper.state)
+			} else {
+				feedbackSink.streamStopped()
 			}
 		}
 
@@ -271,6 +274,7 @@ extension Input {
 			}
 			controller = next
 			mapper.releaseTouches()
+			feedbackSink.attach(next)
 			guard let next, let gamepad = next.extendedGamepad else {
 				Input.log.info("GameController: no controller connected")
 				update(motion: nil)
