@@ -11,6 +11,7 @@ extension SettingsUI {
 		// No video pipeline picker: task X removed the switch; VideoToolbox + Metal is the only path.
 		var body: some View {
 			Form {
+				#if os(macOS)
 				Section {
 					Row("Toggle Fullscreen on Double-click:", default: "(Unchecked)") {
 						Toggle("", isOn: $settings.fullscreenDoubleClick)
@@ -22,6 +23,7 @@ extension SettingsUI {
 						Toggle("", isOn: $settings.vSyncEnabled)
 					}
 				}
+				#endif
 				Section {
 					Row("Metal Renderer Settings") {
 						Button("Open") { showMetal = true }
