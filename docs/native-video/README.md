@@ -5,8 +5,7 @@ Written 2026-12-04. Owner decision: PLAN §4 "Video" and PLAN Step 4c.
 Vulkan through MoltenVK. This plan replaces both with Apple frameworks: a direct
 VideoToolbox decoder and a Metal renderer.
 
-Status: **draft**. The owner answers the open decisions (§8) before the work starts.
-The placebo answers (VD7, VD8) change tasks M, P and U.
+Status: **reviewed** (2026-12-04). The owner accepted every recommendation in §8.
 
 ## 1. Why one plan for the owner's items 2, 3 and 4
 
@@ -44,7 +43,7 @@ The placebo answers (VD7, VD8) change tasks M, P and U.
 
 | Wave | Task | File | Branch | Owns |
 |---|---|---|---|---|
-| 0 | **V0: skeleton and contract** | [V0-skeleton.md](V0-skeleton.md) | `native-video/skeleton` | `lib/include/chiaki/videoframe.h`, `lib/include/chiaki/vtdecoder.h`, `lib/src/videoframe.c`, `lib/CMakeLists.txt`, `test/CMakeLists.txt`, `test/main.c`, `macos/CMakeLists.txt`, `macos/Bridge/**`, `macos/RenderMetal/CMakeLists.txt`, `macos/RenderMetal/include/**`, `macos/Render/include/chiaki_render.h`, `macos/Sources/Session/VideoPath.swift`, `macos/Sources/Core/SettingsStore*.swift`, `macos/Tests/Core/**`, `macos/Tests/Session/**`, and the stubs in V0 step 4 |
+| 0 | **V0: skeleton and contract** | [V0-skeleton.md](V0-skeleton.md) | `native-video/skeleton` | `lib/include/chiaki/videoframe.h`, `lib/include/chiaki/vtdecoder.h`, `lib/src/videoframe.c`, `lib/CMakeLists.txt`, `test/CMakeLists.txt`, `test/main.c`, `macos/CMakeLists.txt`, `macos/Bridge/**`, `macos/RenderMetal/CMakeLists.txt`, `macos/RenderMetal/include/**`, `macos/Render/include/chiaki_render.h`, `macos/Sources/Session/VideoPath.swift`, new `macos/Sources/Core/SettingsStore+Metal.swift`, new `macos/Tests/Core/MetalSettingsTests.swift`, `macos/Tests/Runner/main.swift`, `macos/Tests/Session/**`, and the stubs in V0 step 4 |
 | 1 | **D: VideoToolbox decoder** | [D-vt-decoder.md](D-vt-decoder.md) | `native-video/vt-decoder` | `lib/src/vtdecoder.c`, `lib/src/vt_*.c`, `test/vtdecoder.c` |
 | 1 | **M: Metal renderer core** | [M-metal-renderer.md](M-metal-renderer.md) | `native-video/metal-renderer` | `macos/RenderMetal/src/**`, `macos/RenderMetal/shaders/**`, `macos/RenderMetal/tests/**` |
 | 1 | **U: video settings screen** | [U-video-settings.md](U-video-settings.md) | `native-video/video-settings` | `macos/Sources/SettingsUI/**`, `macos/Tests/SettingsUI/**` |
@@ -135,7 +134,9 @@ decoder ("none") does not feed the Metal path.
 
 ### C6. Settings
 
-- V0 adds every Metal setting to `SettingsStore` with its default. Wave 1 adds no keys.
+- V0 adds every Metal setting to `SettingsStore` with its default, in the new file
+  `SettingsStore+Metal.swift`. It does not edit `SettingsStore.swift`: remove-qt task Q3 owns
+  that file at the same time. Wave 1 adds no keys.
 - Metal keys use the prefix `metal_settings.` in the current profile.
 - The placebo keys stay untouched until task X.
 
@@ -161,9 +162,12 @@ decoder ("none") does not feed the Metal path.
 - **HDR.** macOS EDR handles the tone mapping on the display (VD6). The result depends on the
   display; the owner checks it on the MacBook screen.
 
-## 8. Open decisions (the owner answers)
+## 8. Owner decisions (2026-12-04)
 
-| # | Question | Recommendation |
+These are settled. Do not reopen them. The owner accepted each recommendation below.
+VD7: MetalFX and MPS both count as "Metal"; the owner confirmed the recommendation.
+
+| # | Question | Decision |
 |---|---|---|
 | VD1 | One plan for decode + render (this file), or two plans? | One plan. They share the frame, `VideoPath.swift` and `SettingsStore`. |
 | VD2 | Where does the VT decoder live? | `lib/` in C. iOS (Step 5) and `cli/` can use it. |
@@ -177,7 +181,7 @@ decoder ("none") does not feed the Metal path.
 | VD10 | Renderer language | C plus one Objective-C file for the Metal and MetalFX calls. Swift is the other choice, but iOS reuse is the same. |
 | VD11 | Alternative to M: `AVSampleBufferDisplayLayer` (VideoToolbox decodes and shows, no renderer code) | No. It has no upscaler choice, no deband and no colour adjustment. Keep it as a fallback idea if M fails. |
 
-### VD8: the placebo settings, keep or drop (recommendation)
+### VD8: the placebo settings, keep or drop (decided)
 
 | Group | Placebo values | Metal path |
 |---|---|---|

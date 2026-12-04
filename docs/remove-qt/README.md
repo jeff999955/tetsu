@@ -4,14 +4,14 @@ Written 2026-12-04. Owner decision: PLAN §4 "macOS frontend" and PLAN Step 4b.
 PARITY.md of `docs/native-macos-ui/` passes. `ChiakiMac.app` replaces the Qt app.
 This plan deletes `gui/` and every Qt part of the build.
 
-Status: **draft**. The owner answers the open decisions (§7) before the work starts.
+Status: **reviewed** (2026-12-04). The owner's decisions are in §7.
 
 ## 1. Rules of this plan
 
 1. One task = one agent = one file. Read `AGENTS.md` and `docs/PROCESS.md` first.
-2. One wave. Q1 and Q2 run in parallel. They share no file.
-3. No task edits `lib/`, `test/` or `macos/`. Plan `docs/native-video/` works there at the
-   same time.
+2. One wave. Q1, Q2 and Q3 run in parallel. They share no file.
+3. No task edits `lib/` or `test/`. Only Q3 edits `macos/`, and only the four files of its
+   Owns row. Plan `docs/native-video/` works in `macos/` at the same time.
 4. The test counts do not change.
 
 ## 2. What stays and what goes
@@ -24,7 +24,7 @@ Status: **draft**. The owner answers the open decisions (§7) before the work st
 | `qt@6` in the Homebrew list and in `CMAKE_PREFIX_PATH` | **Deleted.** |
 | `scripts/build-macos.sh` | Builds `lib/`, `cli/`, `macos/` and the tests. `-m` goes (it is the default now). `-l` and `-x` stay. |
 | `.github/workflows/*` | Open decision QD3. |
-| `SettingsStore.importFromQt()` in `macos/` | Stays (open decision QD2). It reads plist files and needs no Qt. |
+| `SettingsStore.importFromQt()` in `macos/` | Stays, **renamed** (QD2, task Q3): `importLegacySettings()`. It reads plist files and needs no Qt. |
 | Qt key names in `UserDefaults` (`settings.bitrate_local_ps5`) | Stay. A rename gives no gain. |
 | Comments in `macos/` that name `gui/` files | Stay for now. They name the origin of the code. Plan `docs/native-video/` rewrites most of them. |
 | `docs/BASELINE.md`, `docs/remove-remote-play/`, `docs/native-macos-ui/` | Stay. They are records. |
@@ -35,6 +35,7 @@ Status: **draft**. The owner answers the open decisions (§7) before the work st
 |---|---|---|---|---|
 | 1 | **Q1: delete the Qt app and its build** | [Q1-delete-gui.md](Q1-delete-gui.md) | `remove-qt/delete-gui` | `gui/**`, root `CMakeLists.txt`, `third-party/CMakeLists.txt`, `third-party/cpp-steam-tools`, `.gitmodules`, `scripts/build-macos.sh`, `.github/workflows/**` |
 | 1 | **Q2: documents** | [Q2-docs.md](Q2-docs.md) | `remove-qt/docs` | `README.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, `.github/copilot-instructions.md` |
+| 1 | **Q3: rename the settings import** | [Q3-rename-import.md](Q3-rename-import.md) | `remove-qt/rename-import` | `macos/Sources/Core/QtSettingsImport.swift` (renamed), `macos/Sources/Core/SettingsStore.swift`, `macos/Sources/App/AppModel.swift`, `macos/Tests/Core/CoreTests.swift` |
 
 ## 4. Layout after the plan
 
@@ -44,7 +45,15 @@ lib/  cli/  test/  macos/  cmake/  scripts/  third-party/ (nanopb, jerasure, gf-
 
 ## 5. Interface contract
 
-- Q1 changes no public symbol in `lib/` or `macos/`.
+- Q1 and Q2 change no public symbol in `lib/` or `macos/`.
+- Q3 renames these symbols and nothing else:
+  - `importFromQt(from:)` → `importLegacySettings(from:)`;
+  - `importedFromQt` → `importedLegacySettings`;
+  - `QtSettingsSource` → `LegacySettingsSource`, `QtValue` → `LegacyValue`;
+  - file `QtSettingsImport.swift` → `LegacySettingsImport.swift`.
+- Q3 keeps the stored key `imported_from_qt` and the source domains `com.chiaki.Chiaki` and
+  `com.chiaki.pl_render_params`. A new key would run the import again and overwrite the
+  owner's current settings.
 - Root `CMakeLists.txt` keeps `CHIAKI_ENABLE_MACOS_APP`, `CHIAKI_ENABLE_CLI`,
   `CHIAKI_ENABLE_TESTS` and `CHIAKI_ENABLE_FFMPEG_DECODER` with their current defaults.
   Plan `docs/native-video/` removes the FFmpeg and libplacebo parts later (its task X).
@@ -53,7 +62,7 @@ lib/  cli/  test/  macos/  cmake/  scripts/  third-party/ (nanopb, jerasure, gf-
 
 ## 6. Merge order and integration checks
 
-1. Merge Q1 and Q2 in any order into `remove-qt/integration`.
+1. Merge Q1, Q2 and Q3 in any order into `remove-qt/integration`.
 2. Fresh build on a Mac **without Qt in the prefix path**: `scripts/build-macos.sh -b build-noqt`.
 3. Expect `113 of 113 (100%) tests successful` and `66 of 66` macOS tests.
 4. `ctest` in the build folder: `chiaki-render-test` passes.
@@ -61,14 +70,16 @@ lib/  cli/  test/  macos/  cmake/  scripts/  third-party/ (nanopb, jerasure, gf-
 6. Merge order with the other plan: see `docs/native-video/README.md` §6. This plan goes
    first into `apple-fork`, because native-video task X edits the same root files.
 
-## 7. Open decisions (the owner answers)
+## 7. Owner decisions (2026-12-04)
 
-| # | Question | Recommendation |
+These are settled. Do not reopen them.
+
+| # | Question | Owner's choice |
 |---|---|---|
-| QD1 | PARITY 4.3 (microphone) was never tested. Delete `gui/` without that test? | Yes. Git history keeps the Qt mic code. |
-| QD2 | Keep `importFromQt()` in `ChiakiMac.app`? | Keep. It has no Qt dependency. It helps if the settings are ever reset. |
-| QD3 | The two upstream workflows in `.github/workflows/` build the Qt app. | Delete both. The fork is private and has no CI runner use. |
-| QD4 | Delete the `cpp-steam-tools` submodule too? | Yes. Only the Qt Steam shortcut used it. |
+| QD1 | Delete `gui/` although PARITY 4.3 (mic) was never tested? | Yes. Git history keeps the Qt mic code. |
+| QD2 | Keep `importFromQt()`? | Keep it, but rename it (task Q3). |
+| QD3 | The two upstream workflows | Delete both. |
+| QD4 | The `cpp-steam-tools` submodule | Delete it. |
 
 ## 8. Checks that only the owner can do
 
