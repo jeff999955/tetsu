@@ -1,18 +1,17 @@
 import Foundation
 import Observation
 import CChiaki
-import CChiakiRender
 
 /// The settings of the app (contract C3). The only code that reads or writes `UserDefaults`.
 ///
 /// - The domain is `com.chiaki.ChiakiMac`. `SettingsStore(suiteName:)` takes another one, and
 ///   `fromEnvironment()` reads `CHIAKI_MAC_SETTINGS_SUITE`.
 /// - Keys keep the Qt names in the dot form that QSettings writes on macOS
-///   (`settings.bitrate_local_ps5`, `registered_hosts.1.rp_key`, `placebo_settings.deband`).
+///   (`settings.bitrate_local_ps5`, `registered_hosts.1.rp_key`).
 /// - Values keep the QSettings encoding, so `importLegacySettings()` is a plain copy.
 /// - Profiles: with a `currentProfile`, the per-profile keys get the prefix
-///   `profile_data.<name>.`. The profile list (`profiles.N.…`), `settings.current_profile`, the
-///   placebo settings and `imported_from_qt` are global.
+///   `profile_data.<name>.`. The profile list (`profiles.N.…`), `settings.current_profile` and
+///   `imported_from_qt` are global.
 @Observable
 @MainActor
 public final class SettingsStore {
@@ -66,24 +65,9 @@ public final class SettingsStore {
 
 	// MARK: Decoders
 
-	/// The hardware decoder choices (`QmlSettings::availableDecoders`): "none", the FFmpeg
-	/// hardware device types that the old app allows on macOS (vulkan, videotoolbox) in
-	/// FFmpeg's order, then "auto". SettingsUI shows them. Session chooses the decoder from them.
-	public nonisolated static let availableDecoders: [String] = {
-		let allowed: Set<String> = ["vulkan", "videotoolbox"]
-		var out = ["none"]
-		var type = AV_HWDEVICE_TYPE_NONE
-		while true {
-			type = av_hwdevice_iterate_types(type)
-			if type == AV_HWDEVICE_TYPE_NONE { break }
-			if let cName = av_hwdevice_get_type_name(type) {
-				let name = String(cString: cName)
-				if allowed.contains(name) { out.append(name) }
-			}
-		}
-		out.append("auto")
-		return out
-	}()
+	/// The old hardware decoder choices. Only `Session.hardwareDecoderName` (ConnectConfig.swift)
+	/// still reads them; the VideoToolbox decoder does not use them.
+	public nonisolated static let availableDecoders: [String] = ["none", "videotoolbox", "auto"]
 
 	// MARK: Keys and scopes
 
@@ -97,7 +81,6 @@ public final class SettingsStore {
 		key == "settings.current_profile"
 			|| key == "imported_from_qt"
 			|| key.hasPrefix("profiles.")
-			|| key.hasPrefix("placebo_settings.")
 			|| key.hasPrefix("profile_data.")
 	}
 
@@ -162,12 +145,6 @@ public final class SettingsStore {
 		SettingsValue.data(rawValue(key))
 	}
 
-	/// Qt placebo booleans: "yes" is true, anything else false.
-	func readYesNo(_ key: String, default def: Bool) -> Bool {
-		guard let s = SettingsValue.string(rawValue(key)) else { return def }
-		return s.lowercased() == "yes"
-	}
-
 	/// An unknown string gives the default, as `QMap::key(value, default)` does in settings.cpp.
 	func readEnum<T: RawRepresentable>(_ key: String, default def: T, lowercased: Bool = false) -> T where T.RawValue == String {
 		guard var s = SettingsValue.string(rawValue(key)) else { return def }
@@ -189,10 +166,6 @@ public final class SettingsStore {
 	/// Writes a float as a string with fixed decimals, as settings.cpp does (`QString("%1").arg(v, 0, 'f', n)`).
 	func writeFixed(_ value: Double, decimals: Int, _ key: String) {
 		setRawValue(String(format: "%.\(decimals)f", value), key)
-	}
-
-	func writeYesNo(_ value: Bool, _ key: String) {
-		setRawValue(value ? "yes" : "no", key)
 	}
 
 	/// An empty raw value (the "None" preset) removes the key, as settings.cpp does.
@@ -348,32 +321,6 @@ public final class SettingsStore {
 			revision &+= 1
 		}
 	}
-
-	// MARK: First start
-
-	/// Writes the placebo values that the old app (`com.chiaki.Chiaki`) writes on its first start
-	/// (settings.cpp `InitializePlaceboSettings`), if `placebo_settings.version` is missing.
-	/// The app calls it after `importLegacySettings()`, so a fresh install renders like a fresh install of the old app.
-	public func initializePlaceboDefaultsIfNeeded() {
-		guard rawValue("placebo_settings.version") == nil else { return }
-		let seed: [(String, Any)] = [
-			("version", "0"),
-			("upscaler", "ewa_lanczos"),
-			("deinterlace", "no"),
-			("deinterlace_preset", "default"),
-			("deinterlace_algo", "yadif"),
-			("deinterlace_skip_spatial", "no"),
-			("deband", "yes"),
-			("peak_detect_preset", "high_quality"),
-			("color_map_preset", "high_quality"),
-			("contrast_recovery", 0.3),
-			("peak_percentile", 99.995),
-		]
-		for (key, value) in seed {
-			defaults.set(value, forKey: "placebo_settings." + key)
-		}
-		revision &+= 1
-	}
 }
 
 // MARK: - Value decoding
@@ -461,15 +408,5 @@ public enum LegacyValue {
 		default:
 			return value
 		}
-	}
-}
-
-// MARK: - Enum index for the renderer and QML-style ints
-
-extension CaseIterable where Self: Equatable {
-	/// The position of the value in `allCases`, which is the index of the C++ enum value in
-	/// gui/include/settings.h (the int that QmlSettings gives QML).
-	public var index: Int32 {
-		Int32(Self.allCases.firstIndex(of: self).map { Self.allCases.distance(from: Self.allCases.startIndex, to: $0) } ?? 0)
 	}
 }

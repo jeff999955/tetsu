@@ -137,7 +137,6 @@ enum SessionTests {
 			let changed = Session.Config(settings: s, info: info(CHIAKI_TARGET_PS5_1, host: "192.168.1.2"))
 			try expectEqual(changed.audioBufferSize, 4800)
 			try expectEqual(changed.hardwareDecoder, nil, "none means the software decoder")
-			try expectEqual(Session.hardwareDecoderName("vulkan"), "videotoolbox")
 			try expectEqual(Session.hardwareDecoderName("cuda"), "videotoolbox", "an unavailable name means auto")
 			try expectEqual(Session.hardwareDecoderName("auto", available: ["none", "auto"]), nil,
 				"auto without videotoolbox means the software decoder")
@@ -242,14 +241,13 @@ enum SessionTests {
 	}
 
 	/// F5.2: the owner's 900 pt window cut the menu off, and the menu covered most of the
-	/// window. In its widest state (zoom slider and Placebo button shown) the menu must fit
+	/// window. In its widest state (zoom slider shown) the menu must fit
 	/// the window width and stay a bar at the bottom.
 	@MainActor
 	static func streamMenuFits() throws {
 		try withScratchStore { settings in
 			let session = Session.StreamSession(settings: settings, input: IdleInput())
 			session.displayMode = .zoom
-			settings.videoPreset = .custom
 			let menu = Session.StreamMenuView(session: session, settings: settings,
 				disconnect: {}, sleep: {}, openSettings: {})
 			// The content without the full-width background: it must fit the width

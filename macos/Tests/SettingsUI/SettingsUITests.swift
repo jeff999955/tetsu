@@ -7,19 +7,13 @@ import CChiaki
 
 enum SettingsUITests {
 	static let all: [TestCase] = [
-		TestCase("deband preset: only the preset key changes", debandPreset),
-		TestCase("sigmoid preset: only the preset key changes", sigmoidPreset),
-		TestCase("peak detection preset: only the preset key changes", peakDetectionPreset),
-		TestCase("colour mapping preset: only the preset key changes", colorMappingPreset),
 		TestCase("export, import into a new store: values equal", exportImportDefaultProfile),
 		TestCase("export, import of a named profile", exportImportNamedProfile),
-		TestCase("placebo export, import: values equal", exportImportPlacebo),
 		TestCase("export and import skip keys that are no settings", exportSkipsOtherKeys),
 		TestCase("profile add, switch, delete change the values", profileAddSwitchDelete),
 		TestCase("profile rename moves the values", profileRename),
 		TestCase("key map: set, default, reset", keyMap),
 		TestCase("stream: resolution resets bitrate; slider values", streamValues),
-		TestCase("display: peak and contrast modes", displayValues),
 		TestCase("metal screen: the controls cover every metal key", metalControlKeys),
 		TestCase("metal screen: each picker and toggle writes its key", metalPickersAndToggles),
 		TestCase("metal screen: each slider writes its key", metalSliders),
@@ -48,109 +42,6 @@ enum SettingsUITests {
 		let store = SettingsStore(suiteName: TestEnvironment.scratchSuite)
 		try expect(store.dictionaryRepresentation().isEmpty, "scratch domain is not empty")
 		try body(store)
-	}
-
-	/// All placebo keys and values except `excluded`.
-	@MainActor
-	static func placeboValues(_ s: SettingsStore, excluding excluded: String) -> NSDictionary {
-		NSDictionary(dictionary: s.dictionaryRepresentation().filter {
-			$0.key.hasPrefix("placebo_settings.") && $0.key != excluded
-		})
-	}
-
-	/// Sets the preset to each value in turn. Checks the stored preset key, that no other
-	/// placebo key changes (Settings::SetPlacebo*Preset writes only its key), and that the
-	/// detail rows show only for Custom (the empty preset).
-	@MainActor
-	static func checkPreset<P: RawRepresentable & CaseIterable & Equatable>(
-		_ s: SettingsStore, key: String, presets: [P],
-		set: (P) -> Void, detailsVisible: () -> Bool
-	) throws where P.RawValue == String {
-		let before = placeboValues(s, excluding: key)
-		for preset in presets {
-			set(preset)
-			let raw = s.rawValue(key) as? String
-			if preset.rawValue.isEmpty {
-				try expect(raw == nil, "\(key): Custom must remove the key")
-				try expect(detailsVisible(), "\(key): details hidden for Custom")
-			} else {
-				try expectEqual(raw, preset.rawValue, key)
-				try expect(!detailsVisible(), "\(key): details shown for \(preset.rawValue)")
-			}
-			try expect(placeboValues(s, excluding: key).isEqual(before), "\(key): other placebo keys changed")
-		}
-	}
-
-	// MARK: Presets
-
-	@MainActor
-	static func debandPreset() throws {
-		try withScratchStore { s in
-			s.placeboDebandEnabled = true
-			s.placeboDebandIterations = 7
-			s.placeboDebandThreshold = 12.5
-			s.placeboDebandRadius = 30
-			s.placeboDebandGrain = 2.5
-			try checkPreset(s, key: "placebo_settings.deband_preset",
-				presets: [.default, .none, .default],
-				set: { s.placeboDebandPreset = $0 },
-				detailsVisible: { SettingsUI.PlaceboVisibility.debandDetails(s) })
-			try expectEqual(s.placeboDebandIterations, 7)
-			try expectEqual(s.placeboDebandRadius, 30)
-			s.placeboDebandEnabled = false
-			s.placeboDebandPreset = .none
-			try expect(!SettingsUI.PlaceboVisibility.debandDetails(s), "details shown while debanding is off")
-		}
-	}
-
-	@MainActor
-	static func sigmoidPreset() throws {
-		try withScratchStore { s in
-			s.placeboSigmoidEnabled = true
-			s.placeboSigmoidCenter = 0.6
-			s.placeboSigmoidSlope = 9.5
-			try checkPreset(s, key: "placebo_settings.sigmoid_preset",
-				presets: [.default, .none],
-				set: { s.placeboSigmoidPreset = $0 },
-				detailsVisible: { SettingsUI.PlaceboVisibility.sigmoidDetails(s) })
-			try expectEqual(s.placeboSigmoidCenter, 0.6)
-			try expectEqual(s.placeboSigmoidSlope, 9.5)
-		}
-	}
-
-	@MainActor
-	static func peakDetectionPreset() throws {
-		try withScratchStore { s in
-			s.placeboPeakDetectionEnabled = true
-			s.placeboPeakDetectionPeakSmoothingPeriod = 40
-			s.placeboPeakDetectionSceneThresholdLow = 2
-			s.placeboPeakDetectionSceneThresholdHigh = 5
-			s.placeboPeakDetectionPeakPercentile = 99.5
-			s.placeboPeakDetectionBlackCutoff = 3
-			s.placeboPeakDetectionAllowDelayedPeak = true
-			try checkPreset(s, key: "placebo_settings.peak_detect_preset",
-				presets: [.default, .highQuality, .none],
-				set: { s.placeboPeakDetectionPreset = $0 },
-				detailsVisible: { SettingsUI.PlaceboVisibility.peakDetectionDetails(s) })
-			try expectEqual(s.placeboPeakDetectionPeakSmoothingPeriod, 40)
-			try expectEqual(s.placeboPeakDetectionAllowDelayedPeak, true)
-		}
-	}
-
-	@MainActor
-	static func colorMappingPreset() throws {
-		try withScratchStore { s in
-			s.placeboColorMappingEnabled = true
-			s.placeboGamutMappingFunction = .softClip
-			s.placeboToneMappingFunction = .reinhard
-			s.placeboToneMappingContrastRecovery = 0.5
-			try checkPreset(s, key: "placebo_settings.color_map_preset",
-				presets: [.highQuality, .default, .none],
-				set: { s.placeboColorMappingPreset = $0 },
-				detailsVisible: { SettingsUI.PlaceboVisibility.colorMappingDetails(s) })
-			try expectEqual(s.placeboGamutMappingFunction, .softClip)
-			try expectEqual(s.placeboToneMappingFunction, .reinhard)
-		}
 	}
 
 	// MARK: Export and import
@@ -236,31 +127,6 @@ enum SettingsUITests {
 		try expect(comparable(target).isEqual(expected), "imported values differ from the exported ones")
 		target.currentProfile = ""
 		try expectEqual(target.audioVolume, 128) // the default profile is untouched
-	}
-
-	@MainActor
-	static func exportImportPlacebo() throws {
-		TestEnvironment.clearScratchSuite()
-		defer { TestEnvironment.clearScratchSuite() }
-		let file = temporaryFile()
-		defer { try? FileManager.default.removeItem(at: file) }
-
-		let source = SettingsStore(suiteName: TestEnvironment.scratchSuite)
-		source.initializePlaceboDefaultsIfNeeded()
-		source.placeboUpscaler = .fsr
-		source.placeboDebandThreshold = 8.5
-		source.placeboToneMappingFunction = .bt2390
-		let expected = NSDictionary(dictionary: SettingsUI.SettingsTransfer.exportPlacebo(source))
-		try SettingsUI.SettingsTransfer.write(SettingsUI.SettingsTransfer.exportPlacebo(source), to: file)
-
-		TestEnvironment.clearScratchSuite()
-		let target = SettingsStore(suiteName: TestEnvironment.scratchSuite)
-		target.placeboSigmoidSlope = 3 // a value the import must remove
-		SettingsUI.SettingsTransfer.importPlacebo(try SettingsUI.SettingsTransfer.read(file), into: target)
-		try expect(NSDictionary(dictionary: SettingsUI.SettingsTransfer.exportPlacebo(target)).isEqual(expected),
-			"imported placebo values differ")
-		try expectEqual(target.placeboUpscaler, .fsr)
-		try expectEqual(target.placeboSigmoidSlope, 6.5)
 	}
 
 	/// In the app's own domain, AppKit stores window frames and panel paths next to the
@@ -372,23 +238,7 @@ enum SettingsUITests {
 			try expectEqual(SettingsUI.AudioValues.bufferSliderValue(stored: 0), 5)
 			try expectEqual(SettingsUI.AudioValues.bufferStoredValue(slider: 3), 5760)
 			try expectEqual(SettingsUI.AudioValues.packetLossPercent(0.05), 5)
-			try expectEqual(SettingsUI.Decoders.available.first, "none")
-			try expectEqual(SettingsUI.Decoders.available.last, "auto")
-			try expectEqual(SettingsUI.Decoders.storedValue(for: "none"), "")
-			try expectEqual(SettingsUI.Decoders.selection(for: ""), "none")
 		}
-	}
-
-	static func displayValues() throws {
-		try expectEqual(SettingsUI.DisplayValues.peakMode(0), .auto)
-		try expectEqual(SettingsUI.DisplayValues.peakMode(400), .numeric)
-		try expectEqual(SettingsUI.DisplayValues.peakValue(for: .numeric), 1000)
-		try expectEqual(SettingsUI.DisplayValues.contrastMode(-1), .infinity)
-		try expectEqual(SettingsUI.DisplayValues.contrastMode(0), .auto)
-		try expectEqual(SettingsUI.DisplayValues.contrastValue(for: .infinity), -1)
-		try expectEqual(SettingsUI.DisplayValues.contrastValue(for: .numeric), 1000)
-		try expectEqual(SettingsUI.DisplayValues.primaries.count, 18)
-		try expectEqual(SettingsUI.DisplayValues.transfers.count, 17)
 	}
 
 	// MARK: Metal renderer screen (task U of docs/native-video)
@@ -425,9 +275,9 @@ enum SettingsUITests {
 			try expectEqual(s.rawValue("metal_settings.deband") as? Bool, false)
 			b.metalColorAdjustmentEnabled.wrappedValue = false
 			try expectEqual(s.rawValue("metal_settings.color_adjustment") as? Bool, false)
-			// The Metal controls leave the placebo keys alone (C6).
-			try expect(!s.dictionaryRepresentation().keys.contains { $0.hasPrefix("placebo_settings.") },
-				"a metal control wrote a placebo key")
+			// The Metal controls write only their own keys (C6).
+			try expect(s.dictionaryRepresentation().keys.allSatisfy { $0.hasPrefix("metal_settings.") },
+				"a metal control wrote another key")
 		}
 	}
 

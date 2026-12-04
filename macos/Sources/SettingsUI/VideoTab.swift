@@ -1,7 +1,6 @@
 // The "Video" tab of SettingsDialog.qml.
 
 import SwiftUI
-import CChiaki
 
 extension SettingsUI {
 	struct VideoTab: View {
@@ -35,20 +34,6 @@ extension SettingsUI {
 					MetalSettingsView(settings: settings)
 				}
 			}
-		}
-	}
-
-	/// The hardware decoder choices (QmlSettings::availableDecoders).
-	enum Decoders {
-		/// `SettingsStore.availableDecoders`.
-		static var available: [String] { SettingsStore.availableDecoders }
-
-		static func selection(for stored: String) -> String {
-			available.contains(stored) ? stored : available[0]
-		}
-
-		static func storedValue(for selection: String) -> String {
-			selection == available[0] ? "" : selection
 		}
 	}
 

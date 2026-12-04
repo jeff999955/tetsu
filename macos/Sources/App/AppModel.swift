@@ -27,7 +27,6 @@ final class AppModel: AppNavigating {
 		} else if !settings.importedLegacySettings {
 			settings.importLegacySettings()
 		}
-		settings.initializePlaceboDefaultsIfNeeded()
 		self.settings = settings
 
 		sdl = SDLRuntime.shared

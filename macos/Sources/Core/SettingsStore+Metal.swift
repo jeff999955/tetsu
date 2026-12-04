@@ -7,7 +7,7 @@
 //   so the values use plain plist types: strings for the enums, Bool, Int and Double.
 // - vsync and the zoom factor are not new settings: the Metal path reads the existing
 //   `vSyncEnabled` (`settings.vsync`) and `sZoomFactor` (`settings.zoom_factor`).
-// - The placebo keys stay untouched (task X decides in wave 3).
+// - The keys of the old renderer stay in the domain, unused (VD9).
 
 import Foundation
 import CChiakiMetalRender
@@ -47,7 +47,7 @@ extension SettingsStore {
 		}
 	}
 
-	/// `ChiakiMtlDebandPreset`: none uses the four deband values, default uses libplacebo's.
+	/// `ChiakiMtlDebandPreset`: none uses the four deband values, default uses the renderer's built-in values.
 	public enum MetalDebandPreset: String, CaseIterable, Sendable {
 		case none, `default`
 

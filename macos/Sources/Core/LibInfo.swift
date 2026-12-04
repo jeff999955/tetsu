@@ -1,5 +1,4 @@
 import CChiaki
-import CChiakiRender
 
 /// Facts about the linked lib/ (C). The idle screen shows them to prove that Swift links lib/.
 public enum LibInfo {
