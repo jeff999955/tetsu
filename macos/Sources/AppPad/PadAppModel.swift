@@ -3,7 +3,7 @@ import SwiftUI
 import ChiakiMacCore
 
 /// The iPad app's state: the settings, the stream session and the input. It implements
-/// `AppNavigating` for the shared views (contract C5). Task K's stub; task H fills it.
+/// `AppNavigating` for the shared views (contract C5).
 @Observable
 @MainActor
 final class PadAppModel: AppNavigating {
@@ -42,8 +42,11 @@ final class PadAppModel: AppNavigating {
 		input.setStreaming(false, isPS5: false)
 	}
 
+	/// True while the settings sheet shows.
+	var showSettings = false
+
+	/// The settings tabs in a sheet (PadRootView), from the host list or the stream menu.
 	func openSettings() {
-		AppLog.app.error("PadAppModel.openSettings: not implemented")
-		FileHandle.standardError.write(Data("[ChiakiPad] [E] openSettings: not implemented\n".utf8))
+		showSettings = true
 	}
 }

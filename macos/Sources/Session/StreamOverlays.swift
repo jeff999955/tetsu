@@ -34,8 +34,9 @@ extension Session {
 				AppLog.app.error("\(message(for: reason), privacy: .public)")
 			}
 			#else
-			// The iPad's quit dialog is task H's (Platform/iOS/Hosts)
+			// The host list shows it as a dialog (Platform/iOS/Hosts/PadLifecycle.swift)
 			AppLog.app.error("\(message(for: reason), privacy: .public)")
+			QuitDialogState.shared.message = message(for: reason)
 			#endif
 		}
 	}

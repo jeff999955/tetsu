@@ -1,10 +1,12 @@
 import SwiftUI
+import UIKit
 import ChiakiMacCore
 
-/// ChiakiPad.app (docs/ipados/README.md, contract C3). Task K's stub: it shows the existing
-/// hosts view. Task H fills the iPad flows (settings, stream, profile import).
+/// ChiakiPad.app (docs/ipados/README.md, contract C3): the hosts view, the stream and the
+/// settings sheet. Landscape only.
 @main
 struct ChiakiPadApp: App {
+	@UIApplicationDelegateAdaptor(PadAppDelegate.self) private var appDelegate
 	@State private var model = PadAppModel()
 
 	var body: some Scene {
@@ -12,5 +14,14 @@ struct ChiakiPadApp: App {
 			PadRootView(model: model)
 				.environment(\.appNavigator, model)
 		}
+	}
+}
+
+/// Landscape only (C3). The Info.plist lists the same orientations; this also holds when
+/// iPadOS treats the app as resizable.
+final class PadAppDelegate: NSObject, UIApplicationDelegate {
+	func application(_ application: UIApplication,
+		supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+		.landscape
 	}
 }

@@ -30,6 +30,15 @@
 	<true/>
 	<key>UILaunchScreen</key>
 	<dict/>
+	<!-- Landscape only (C3). iPadOS ignores the orientation list of a resizable app, so the
+	     app asks for full screen. PadAppDelegate also returns .landscape. -->
+	<key>UIRequiresFullScreen</key>
+	<true/>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
 	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array>
 		<string>UIInterfaceOrientationLandscapeLeft</string>

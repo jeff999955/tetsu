@@ -30,6 +30,9 @@ extension Session {
 		let navigator: any AppNavigating
 
 		@State private var showStopDialog = false
+		#if os(iOS)
+		@Environment(\.scenePhase) private var scenePhase
+		#endif
 		@State private var showConnectedBanner = false
 
 		private var host: String {
@@ -124,6 +127,14 @@ extension Session {
 			.onDisappear {
 				input.streamMenuRequested = nil
 			}
+			#if os(iOS)
+			// R4: the stream stops in the background; the screen stays on while it runs
+			.onChange(of: scenePhase) { _, phase in
+				Session.stopStreamInBackground(phase, navigator: navigator)
+			}
+			.onAppear { Session.keepScreenAwake(true) }
+			.onDisappear { Session.keepScreenAwake(false) }
+			#endif
 			.sheet(isPresented: Binding(get: { session.loginPinRequested }, set: { shown in
 				// A sheet closed without OK or Cancel (Escape) counts as Cancel, as in Qt
 				if !shown, session.loginPinRequested { endStream(sleep: false) }
