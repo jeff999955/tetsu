@@ -46,8 +46,11 @@ The agent must not reopen these.
 |---|---|
 | Targets | macOS, iOS and iPadOS. No tvOS. No visionOS. |
 | Distribution | None. Personal builds on the owner's own devices only. No App Store. |
-| Order | macOS ships first. The handheld work starts after that. |
-| iOS frontend | Deferred. The owner decides it after the SwiftUI macOS app (Step 4a). Do not choose it now. (2026-12-04: timing changed from "after macOS ships".) |
+| Order | macOS ships first. The handheld work starts after that. **iPadOS is the second target. iPhone comes last.** (2026-12-04) |
+| iPadOS frontend | **SwiftUI, shared with the macOS app.** Reuse the existing views. Do not spend time on new UI design. (2026-12-04; replaces "iOS frontend: deferred".) |
+| iPad hardware | M-series iPads only (iPad Pro and iPad Air with M1 or later). Minimum iPadOS 27.0. (2026-12-04) |
+| iPad input | DualSense only. No on-screen controls. (2026-12-04) |
+| Input and audio framework | GameController for controllers, AVAudioEngine for sound and microphone, on iPadOS first. The macOS app moves to them later, and SDL2 then leaves the build. (2026-12-04) |
 | macOS frontend | **Rewrite in SwiftUI**, macOS only for now, with full parity to the Qt app. The Qt app stays and builds until the owner accepts the parity check; then `gui/` and Qt are deleted. (2026-12-04; replaces "Keep the Qt 6 QML app. Do not rewrite it.") Plan: `docs/native-macos-ui/`. 2026-12-04: PARITY.md passes; delete `gui/` and Qt now (Step 4b, plan `docs/remove-qt/`). |
 | Video | Replace FFmpeg, libplacebo, Vulkan and MoltenVK with a direct VideoToolbox decoder and a Metal renderer, now, on macOS (Step 4c, plan `docs/native-video/`). (2026-12-04, later the same day; replaces "keep FFmpeg and libplacebo; VideoToolbox + Metal waits for the iOS work".) |
 | Repository | Private fork. It already exists. |
@@ -67,22 +70,22 @@ Done: Step 1 (pin and baseline), Step 2 (remove the non-Apple code), Step 3 item
 Step 4a (native macOS app in SwiftUI, `docs/native-macos-ui/`; PARITY.md passes), Step 4b (remove Qt, `docs/remove-qt/`) and Step 4c (native video: VideoToolbox and Metal,
 `docs/native-video/`; the owner accepted it on 2026-12-04).
 
-### Step 5. iOS spike
+### Step 5. iPadOS app
 
-Start this step only after Step 4a passes.
+Owner decision, 2026-12-04. Plan: `docs/ipados/README.md`.
 
-1. Build every library from source at a pinned version (the deferred Step 3 item 1). Use no vcpkg.
-   - Pure-CMake libraries come through `cmake/Dependencies.cmake` (CPM.cmake), as opus does.
-   - The autotools libraries come through a build script or `ExternalProject`.
-   - Move SDL2, speexdsp and OpenSSL. Homebrew cannot supply libraries for iOS. (After
-     Step 4c, FFmpeg, libplacebo, lcms2 and MoltenVK are not needed.)
-2. Compile `lib/` for `arm64-ios`.
-3. Connect one session from a real device.
-4. Do no UI work.
+1. Spike: build `lib/` and its libraries for iPadOS. A small app receives video frames on the
+   owner's iPad.
+2. Share the SwiftUI app's code between macOS and iPadOS. Add the iPad parts: a UIKit Metal
+   view, GameController input, AVAudioEngine sound.
+3. Move the macOS app to GameController and AVAudioEngine. Remove SDL2.
 
-Acceptance: the iPhone connects to the PS5 and receives video frames.
+Acceptance: the owner streams from the PS5 on the iPad with a DualSense, and accepts the
+plan's checklist.
 
-Report the result to the owner. The owner then decides the frontend question from Section 4.
+### Step 6. iPhone
+
+Start after Step 5. Mostly a layout change of the iPadOS app.
 
 ## 6. Notes to verify
 
