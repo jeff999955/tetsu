@@ -32,11 +32,11 @@ Metal renderer settings apply live.
 1. Done (2026-12-04): the owner tested task F. Checklist line 2.3 passes.
 2. Done: T merged. Owner: stream and compare with Sony's Remote Play app. Run
    `netstat -s -p udp | grep 'full socket'` before and after. Read `Takion AV drops` in the log. Then the owner streams and compares with Sony's Remote Play app.
-3. Owner: test "Wi-Fi packet loss" (`settings.packet_loss_reported_max`) at 100 %. If it helps,
+3. Not needed now (the owner did not change it; loss after T is very low). Owner: test "Wi-Fi packet loss" (`settings.packet_loss_reported_max`) at 100 %. If it helps,
    plan a default change.
 4. Done: X merged (ran in parallel with T; disjoint files).
-5. Owner: one last stream (SDR, HDR, reconnect).
-6. Coordinator: update README §6 counts, this file, and `PLAN.md` (Steps 4b and 4c done).
+5. Done: the owner's last stream: "all good, all smooth, all high quality".
+6. Done: README §6 counts, this file, `PLAN.md` (Steps 4b and 4c done).
 7. Ask the owner, then push the branch and open one PR to `apple-fork`.
 
 ## 3. Findings from the owner's tests

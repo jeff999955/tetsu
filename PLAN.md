@@ -64,7 +64,9 @@ Do the steps in order. Each step has an acceptance check. Do not start a step un
 check of the step before it passes.
 
 Done: Step 1 (pin and baseline), Step 2 (remove the non-Apple code), Step 3 items 2 and 3
-(macOS 27.0, C++ standard), Step 4 (harden macOS), and the removal of remote play.
+(macOS 27.0, C++ standard), Step 4 (harden macOS), the removal of remote play,
+Step 4b (remove Qt, `docs/remove-qt/`) and Step 4c (native video: VideoToolbox and Metal,
+`docs/native-video/`; the owner accepted it on 2026-12-04).
 
 ### Step 4a. Native macOS app in SwiftUI
 
@@ -77,22 +79,6 @@ The plan is `docs/native-macos-ui/README.md`.
 
 Acceptance: the owner accepts every line of `docs/native-macos-ui/PARITY.md`. Then a
 later plan deletes `gui/` and Qt.
-
-### Step 4b. Remove Qt
-
-Owner decision, 2026-12-04. Plan: `docs/remove-qt/README.md`.
-
-Acceptance: `gui/` is gone. The build needs no Qt. The tests pass with the same counts.
-
-### Step 4c. Native video: VideoToolbox and Metal
-
-Owner decision, 2026-12-04. Plan: `docs/native-video/README.md`.
-
-1. Decode with VideoToolbox directly, without FFmpeg.
-2. Render with Metal, without libplacebo, Vulkan or MoltenVK.
-
-Acceptance: the owner streams with the new path and accepts its checklist. Then FFmpeg,
-libplacebo, Vulkan and MoltenVK leave the build.
 
 ### Step 5. iOS spike
 

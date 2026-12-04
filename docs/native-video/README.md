@@ -163,6 +163,10 @@ decoder ("none") does not feed the Metal path.
 4. Merge P, then F.
 5. After Q1 is merged and CHECKLIST passes, run X.
 6. Expected chiaki-unit count after X: `113 − 7 (test/ffmpegdecoder.c) + D's new tests`.
+7. Actual (2026-12-04): after F `124 of 124`, `104 of 104 macOS tests passed`. After T
+   `128 of 128`. After X (fresh build, `02b29e35`): `121 of 121 (100%) tests successful`,
+   `85 of 85 macOS tests passed`, `ctest -R render` runs only `chiaki-metal-render-test` and
+   passes. T and X ran in parallel (disjoint files). The owner's last stream passed.
 
 ## 7. Risks
 
