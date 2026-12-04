@@ -24,6 +24,8 @@
 #include <chiaki/random.h>
 #include <chiaki/opusdecoder.h>
 #include <chiaki/opusencoder.h>
+#include <chiaki/videoframe.h>
+#include <chiaki/vtdecoder.h>
 
 #include <SDL.h>
 

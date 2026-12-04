@@ -22,6 +22,15 @@ module CChiaki {
 	header "../../lib/include/chiaki/random.h"
 	header "../../lib/include/chiaki/opusdecoder.h"
 	header "../../lib/include/chiaki/opusencoder.h"
+	header "../../lib/include/chiaki/videoframe.h"
+	header "../../lib/include/chiaki/vtdecoder.h"
+	export *
+}
+
+// The types that both renderers share (docs/native-video/README.md, C3). A module of its
+// own, so CChiakiRender and CChiakiMetalRender import one ChiakiRenderMode, not two.
+module CChiakiRenderCommon {
+	header "../RenderMetal/include/chiaki_render_common.h"
 	export *
 }
 
