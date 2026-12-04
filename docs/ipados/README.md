@@ -50,10 +50,10 @@ reuses the SwiftUI app in `macos/`. New UI design is out of scope.
 |---|---|---|---|---|
 | 0 | **S: spike, frames on the iPad** | [S-spike.md](S-spike.md) | `ipados/spike` | see the task file |
 | 1 | **K: skeleton and contract** | [K-skeleton.md](K-skeleton.md) | `ipados/skeleton` | see the task file |
-| 2 | **V: Metal stream view on UIKit** | written after K | `ipados/stream-view` | `macos/Sources/Platform/iOS/Stream/**`, the iOS branch in `macos/RenderMetal/src/**` |
-| 2 | **G: GameController input and feedback** | written after K | `ipados/gamecontroller` | `macos/Sources/Input/GameController/**`, its tests |
-| 2 | **A: AVAudioEngine sound and microphone** | written after K | `ipados/avaudio` | `macos/Sources/Session/AVAudio/**`, its tests |
-| 2 | **H: iPad app flows** | written after K | `ipados/app-flows` | `macos/Sources/AppPad/**`, `macos/Sources/Platform/iOS/Hosts/**` |
+| 2 | **V: Metal stream view on UIKit** | [V-stream-view.md](V-stream-view.md) | `ipados/stream-view` | `macos/Sources/Platform/iOS/Stream/**`, the iOS branch in `macos/RenderMetal/src/**` |
+| 2 | **G: GameController input and feedback** | [G-gamecontroller.md](G-gamecontroller.md) | `ipados/gamecontroller` | `macos/Sources/Input/GameController/**`, its tests |
+| 2 | **A: AVAudioEngine sound and microphone** | [A-avaudio.md](A-avaudio.md) | `ipados/avaudio` | `macos/Sources/Session/AVAudio/**`, its tests |
+| 2 | **H: iPad app flows** | [H-app-flows.md](H-app-flows.md) | `ipados/app-flows` | `macos/Sources/AppPad/**`, `macos/Sources/Platform/iOS/Hosts/**` |
 | 3 | **W: macOS moves to GameController and AVAudioEngine; SDL2 leaves** | written after the owner's iPad test | `ipados/mac-switch` | per the task file |
 
 S and K run alone, in order. V, G, A and H run in parallel. The coordinator writes their task
@@ -204,6 +204,11 @@ this version only. A change to a name here is a contract change: stop and report
   (`test/vtdecoder.c`, `TARGET_OS_SIMULATOR`).
 
 ## 6. Merge order and integration checks
+
+Spike accepted (2026-12-04): `ChiakiSpike.app` on the owner's iPad Pro 11-inch M4 decoded
+1920x1080 HEVC at 59.5 to 60.2 fps, lost 0. A free team must register a new iPad once with a
+device build (`-destination id=…`); H adds `-d` to the build script for this.
+Wave 2 test suites exist empty (`7d002cd8`): each task fills its own file, nobody edits the runner.
 
 1. S, then the owner installs it on the iPad and confirms frames (S §3).
 2. K. Build both platforms. Record the counts.
