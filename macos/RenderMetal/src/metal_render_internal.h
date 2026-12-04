@@ -181,6 +181,14 @@ typedef enum chiaki_mtl_scale_path_t
 ChiakiMtlScalePath chiaki_mtl_scale_path(const ChiakiMtlRenderParams *p, double src_w, double src_h,
 	uint32_t dst_w, uint32_t dst_h);
 
+/* The scale factor of the VideoToolbox super resolution (docs/super-resolution/) for a
+ * src_w x src_h frame that fills dest_w x dest_h view pixels, out of the count factors that
+ * VTLowLatencySuperResolutionScalerConfiguration supports for that source size: the smallest
+ * factor whose output is at least dest (within one pixel), else the largest. 0 (no super
+ * resolution) if dest is not larger than the source or no factor is above 1. */
+float chiaki_mtl_sr_pick_factor(const float *factors, size_t count, uint32_t src_w, uint32_t src_h,
+	double dest_w, double dest_h);
+
 /* ------------------------------------------------------------------------------------------
  * Statistics (stats.c)
  * ------------------------------------------------------------------------------------------ */
@@ -234,6 +242,16 @@ double chiaki_mtl_renderer_last_gpu_ms(ChiakiMtlRenderer *r);
 
 /* The scale path of the last draw (after fallbacks, for example MetalFX to Lanczos). */
 ChiakiMtlScalePath chiaki_mtl_renderer_last_scale_path(ChiakiMtlRenderer *r);
+
+/* True if VideoToolbox can run the low-latency super resolution here: the SDK has it (not the
+ * iOS Simulator) and VTLowLatencySuperResolutionScalerConfiguration.isSupported. */
+bool chiaki_mtl_super_resolution_supported(void);
+
+/* The super resolution of the last new frame that the renderer applied (use_frame): true if
+ * the frame went through it. *out_w and *out_h get the size of the current frame (the output
+ * of the super resolution, or the source size without it), *ms the processing time (0 without
+ * it). Any pointer may be NULL. Call it on the thread that draws (the offscreen tests). */
+bool chiaki_mtl_renderer_last_super_resolution(ChiakiMtlRenderer *r, uint32_t *out_w, uint32_t *out_h, double *ms);
 
 /* A new CAMetalLayer (retained, not in a window) for the layer path test. */
 void *chiaki_mtl_test_layer_create(void);

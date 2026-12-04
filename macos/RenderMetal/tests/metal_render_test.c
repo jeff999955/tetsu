@@ -497,6 +497,28 @@ static void test_scale_path_choice(void)
 	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 1280, 720) == CHIAKI_MTL_SCALE_DIRECT);
 }
 
+/* The super resolution factor rule (docs/super-resolution/): the smallest supported factor
+ * that fills the view, else the largest; none if the view is not larger. */
+static void test_sr_pick_factor(void)
+{
+	const float f720[] = { 1.5f };
+	const float f540[] = { 2.0f, 1.5f };
+	CHECK(chiaki_mtl_sr_pick_factor(f720, 1, 1280, 720, 1920, 1080) == 1.5f);
+	CHECK(chiaki_mtl_sr_pick_factor(f540, 2, 960, 540, 1440, 810) == 1.5f);
+	CHECK(chiaki_mtl_sr_pick_factor(f540, 2, 960, 540, 1920, 1080) == 2.0f);
+	CHECK(chiaki_mtl_sr_pick_factor(f540, 2, 960, 540, 1600, 900) == 2.0f);
+	/* no factor is enough: the largest */
+	CHECK(chiaki_mtl_sr_pick_factor(f540, 2, 640, 360, 1920, 1080) == 2.0f);
+	CHECK(chiaki_mtl_sr_pick_factor(f720, 1, 1280, 720, 3840, 2160) == 1.5f);
+	/* one pixel short by rounding is enough */
+	CHECK(chiaki_mtl_sr_pick_factor(f540, 2, 960, 540, 1441, 811) == 1.5f);
+	/* the view is not larger: none */
+	CHECK(chiaki_mtl_sr_pick_factor(f720, 1, 1280, 720, 1280, 720) == 0.0f);
+	CHECK(chiaki_mtl_sr_pick_factor(f720, 1, 1280, 720, 960, 540) == 0.0f);
+	/* no factor: none */
+	CHECK(chiaki_mtl_sr_pick_factor(NULL, 0, 1920, 1080, 3840, 2160) == 0.0f);
+}
+
 /* Renders the bars of kind k with one scaler setting to w x h in mode and checks the bars
  * and the path that the renderer used. */
 static void scale_case(ChiakiLog *log, const FrameKind *k, int upscaler, int downscaler, ChiakiRenderMode mode,
@@ -1191,6 +1213,7 @@ int main(int argc, char *argv[])
 	test_geometry();
 	test_modes(&log);
 	test_scale_path_choice();
+	test_sr_pick_factor();
 	test_scalers(&log);
 	test_deband_values();
 	test_deband_gradient(&log);

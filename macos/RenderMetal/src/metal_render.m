@@ -31,6 +31,25 @@
  * - The iOS Simulator SDK has no presented handler on MTLDrawable: there, the stats take
  *   the end of the command buffer as the present time.
  *
+ * Super resolution (docs/super-resolution/, upscaler CHIAKI_MTL_UPSCALER_VT_SUPER_RESOLUTION):
+ * - use_frame runs VideoToolbox's VTLowLatencySuperResolutionScaler on the decoded pixel
+ *   buffer, before map_frame. The larger pixel buffer then takes the path above as if the PS5
+ *   had sent it; MetalFX scales the rest up, the downscaler scales it down.
+ * - The factor is the smallest supported one whose output fills the frame's place in the view
+ *   (chiaki_mtl_sr_pick_factor), else the largest. None if the view is not larger.
+ * - The session starts on a serial dispatch queue (sr_queue): the ML model can take more than
+ *   500 ms to load. Until it is ready the frames take the MetalFX path. A change of the source
+ *   size or of the factor starts a new session; the old one ends on the same queue.
+ * - The render thread processes one frame at a time, synchronously (processWithParameters:
+ *   error:). Frames that come meanwhile wait in the pending slot, where the newest wins: at
+ *   most one frame is in the processor. Frames never wait on the main thread.
+ * - Fallback to MetalFX, logged once per reason: no API in this SDK (the iOS Simulator), not
+ *   supported on this device, a source over the maximum size or with a width or height that
+ *   is not a multiple of 16, a pixel format that the scaler does not take (10 bit, full
+ *   range), a session that does not start. A frame that fails is drawn without super
+ *   resolution, and super resolution stays off for the stream.
+ * - Every 5 s with super resolution, the log gets "Metal renderer: stats sr <mean> ms".
+ *
  * Threads (C3, as C4 of docs/native-macos-ui/README.md):
  * - present_frame (any thread) puts the frame into one pending slot and wakes the render
  *   thread. It never blocks: the caller holds the app's renderer slot lock. A frame that is
@@ -55,6 +74,14 @@
 #endif
 #import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 #import <QuartzCore/QuartzCore.h>
+#if !TARGET_OS_SIMULATOR && __has_include(<VideoToolbox/VTFrameProcessor_LowLatencySuperResolutionScaler.h>)
+#import <VideoToolbox/VideoToolbox.h>
+#define CHIAKI_MTL_HAS_VT_SR 1
+#else
+/* The iOS Simulator SDK has no VTFrameProcessor super resolution: the upscaler uses MetalFX */
+#define CHIAKI_MTL_HAS_VT_SR 0
+#endif
+#include <stdatomic.h>
 #if TARGET_OS_IOS
 #import <UIKit/UIKit.h>
 #endif
@@ -63,6 +90,7 @@
 
 #include <math.h>
 #include <pthread.h>
+#include <stdarg.h>
 #include <string.h>
 #include <time.h>
 
@@ -165,6 +193,49 @@ static void mapped_release(ChiakiMtlMapped *m)
 }
 
 /* ------------------------------------------------------------------------------------------
+ * A super resolution session (docs/super-resolution/)
+ * ------------------------------------------------------------------------------------------ */
+
+typedef enum chiaki_mtl_sr_state_t
+{
+	CHIAKI_MTL_SR_STARTING = 0,
+	CHIAKI_MTL_SR_READY = 1,
+	CHIAKI_MTL_SR_FAILED = 2
+} ChiakiMtlSrState;
+
+/* One VTFrameProcessor session for one source size and factor. The render thread makes it and
+ * reads state; sr_queue starts and ends the processor. error is set before state becomes
+ * FAILED. */
+@interface ChiakiMtlSrSession : NSObject
+{
+@public
+	uint32_t in_w, in_h;
+	float factor;
+	_Atomic int state;      /* ChiakiMtlSrState */
+	_Atomic bool cancelled; /* the render thread no longer wants it: do not start */
+	bool started;           /* render thread: the start is on sr_queue */
+	NSString *error;
+	double start_ms;
+	CVPixelBufferPoolRef pool;
+	uint32_t out_w, out_h;
+#if CHIAKI_MTL_HAS_VT_SR
+	VTLowLatencySuperResolutionScalerConfiguration *config;
+	VTFrameProcessor *processor;
+#endif
+}
+@end
+
+@implementation ChiakiMtlSrSession
+
+- (void)dealloc
+{
+	if(pool)
+		CVPixelBufferPoolRelease(pool);
+}
+
+@end
+
+/* ------------------------------------------------------------------------------------------
  * The renderer object
  * ------------------------------------------------------------------------------------------ */
 
@@ -217,6 +288,17 @@ static void mapped_release(ChiakiMtlMapped *m)
 	ChiakiMtlScalePath last_scale_path;
 	uint32_t frame_seed;          /* the deband random seed, one per draw */
 	double last_gpu_ms;           /* offscreen only */
+	/* super resolution (docs/super-resolution/) */
+	dispatch_queue_t sr_queue;     /* made with the first session */
+	ChiakiMtlSrSession *sr;        /* the session for the current source, or nil */
+	bool sr_disabled;              /* a frame failed: off for the rest of the stream */
+	char sr_note[256];             /* the last super resolution line in the log */
+	int64_t sr_pts;                /* presentation time stamps of the processor frames */
+	bool sr_last_applied;          /* the last new frame went through it */
+	double sr_last_ms;
+	double sr_sum_ms, sr_max_ms;   /* stats since sr_window_us */
+	uint32_t sr_count;
+	uint64_t sr_window_us;
 	/* what the layer is set up for (configure_layer) */
 	bool output_valid;
 	ChiakiMtlOutputKind output_kind;
@@ -236,6 +318,20 @@ static void mapped_release(ChiakiMtlMapped *m)
 	if(frame_pending)
 		chiaki_video_frame_release(&pending);
 	mapped_release(&current);
+	if(sr)
+	{
+		/* as sr_end: the processor ends on its queue */
+		ChiakiMtlSrSession *s = sr;
+		atomic_store(&s->cancelled, true);
+		sr = nil;
+		dispatch_async(sr_queue, ^{
+#if CHIAKI_MTL_HAS_VT_SR
+			[s->processor endSession];
+#else
+			(void)s;
+#endif
+		});
+	}
 	if(texture_cache)
 	{
 		CVMetalTextureCacheFlush(texture_cache, 0);
@@ -408,6 +504,321 @@ static bool map_frame(ChiakiMtlRendererObj *o, ChiakiVideoFrame *frame, uint64_t
 		return false;
 	}
 	return true;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Super resolution (docs/super-resolution/)
+ * ------------------------------------------------------------------------------------------ */
+
+#define CHIAKI_MTL_SR_STATS_US 5000000ULL
+#define CHIAKI_MTL_SR_ALIGN 16
+
+/* Logs "Metal renderer: super resolution <text>" if it differs from the last such line:
+ * each reason goes to the log once, and again only after another line. */
+static void sr_note(ChiakiMtlRendererObj *o, bool warning, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+static void sr_note(ChiakiMtlRendererObj *o, bool warning, const char *fmt, ...)
+{
+	char text[sizeof(o->sr_note)];
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(text, sizeof(text), fmt, ap);
+	va_end(ap);
+	if(strcmp(text, o->sr_note) == 0)
+		return;
+	strlcpy(o->sr_note, text, sizeof(o->sr_note));
+	if(warning)
+		CHIAKI_LOGW(o->log, "Metal renderer: super resolution %s", text);
+	else
+		CHIAKI_LOGI(o->log, "Metal renderer: super resolution %s", text);
+}
+
+/* Ends the current session: the processor ends on sr_queue, after a start that still runs. */
+static void sr_end(ChiakiMtlRendererObj *o)
+{
+	ChiakiMtlSrSession *s = o->sr;
+	if(!s)
+		return;
+	o->sr = nil;
+	atomic_store(&s->cancelled, true);
+	dispatch_async(o->sr_queue, ^{
+#if CHIAKI_MTL_HAS_VT_SR
+		[s->processor endSession];
+#else
+		(void)s;
+#endif
+	});
+}
+
+/* The four-character code of a pixel format and its meaning, for the log */
+static const char *pixel_format_text(OSType fmt, char *buf, size_t size)
+{
+	const char *what;
+	switch(fmt)
+	{
+		case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange: what = "8 bit 4:2:0 video range"; break;
+		case kCVPixelFormatType_420YpCbCr8BiPlanarFullRange: what = "8 bit 4:2:0 full range"; break;
+		case kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange: what = "10 bit 4:2:0 video range"; break;
+		case kCVPixelFormatType_420YpCbCr10BiPlanarFullRange: what = "10 bit 4:2:0 full range"; break;
+		default: what = "other"; break;
+	}
+	char cc[5];
+	for(int i = 0; i < 4; i++)
+	{
+		const char c = (char)((fmt >> (24 - 8 * i)) & 0xff);
+		cc[i] = (c >= 0x20 && c < 0x7f) ? c : '?';
+	}
+	cc[4] = '\0';
+	snprintf(buf, size, "%s (%s)", cc, what);
+	return buf;
+}
+
+#if CHIAKI_MTL_HAS_VT_SR
+static bool vt_sr_supported(void)
+{
+	static dispatch_once_t once;
+	static bool supported;
+	dispatch_once(&once, ^{
+		supported = VTLowLatencySuperResolutionScalerConfiguration.isSupported;
+	});
+	return supported;
+}
+
+/* A new session for in_w x in_h and factor, with its configuration. sr_start starts it. */
+static ChiakiMtlSrSession *sr_begin(ChiakiMtlRendererObj *o, uint32_t in_w, uint32_t in_h, float factor)
+{
+	if(!o->sr_queue)
+		o->sr_queue = dispatch_queue_create("chiaki-metal-super-resolution", DISPATCH_QUEUE_SERIAL);
+	ChiakiMtlSrSession *s = [ChiakiMtlSrSession new];
+	s->in_w = in_w;
+	s->in_h = in_h;
+	s->factor = factor;
+	atomic_init(&s->state, CHIAKI_MTL_SR_STARTING);
+	atomic_init(&s->cancelled, false);
+	s->config = [[VTLowLatencySuperResolutionScalerConfiguration alloc] initWithFrameWidth:in_w
+		frameHeight:in_h scaleFactor:factor];
+	if(!s->config)
+	{
+		s->error = @"no configuration";
+		atomic_store(&s->state, CHIAKI_MTL_SR_FAILED);
+	}
+	return s;
+}
+
+/* Starts the processor of s on sr_queue (once): the ML model can take more than a frame time. */
+static void sr_start(ChiakiMtlRendererObj *o, ChiakiMtlSrSession *s)
+{
+	if(s->started)
+		return;
+	s->started = true;
+	dispatch_async(o->sr_queue, ^{
+		if(atomic_load(&s->cancelled))
+			return;
+		const uint64_t t0 = chiaki_mtl_now_us();
+		/* The destination buffers: the scaler's attributes, IOSurface and Metal */
+		NSMutableDictionary *attrs = [s->config.destinationPixelBufferAttributes mutableCopy];
+		if(!attrs)
+			attrs = [NSMutableDictionary dictionary];
+		if(!attrs[(__bridge NSString *)kCVPixelBufferIOSurfacePropertiesKey])
+			attrs[(__bridge NSString *)kCVPixelBufferIOSurfacePropertiesKey] = @{};
+		attrs[(__bridge NSString *)kCVPixelBufferMetalCompatibilityKey] = @YES;
+		const uint32_t ow = [attrs[(__bridge NSString *)kCVPixelBufferWidthKey] unsignedIntValue];
+		const uint32_t oh = [attrs[(__bridge NSString *)kCVPixelBufferHeightKey] unsignedIntValue];
+		s->out_w = ow ? ow : (uint32_t)lround(s->in_w * (double)s->factor);
+		s->out_h = oh ? oh : (uint32_t)lround(s->in_h * (double)s->factor);
+		attrs[(__bridge NSString *)kCVPixelBufferWidthKey] = @(s->out_w);
+		attrs[(__bridge NSString *)kCVPixelBufferHeightKey] = @(s->out_h);
+		CVPixelBufferPoolRef pool = NULL;
+		const CVReturn pr = CVPixelBufferPoolCreate(kCFAllocatorDefault, NULL, (__bridge CFDictionaryRef)attrs, &pool);
+		if(pr != kCVReturnSuccess || !pool)
+		{
+			s->error = [NSString stringWithFormat:@"no pixel buffer pool for %ux%u (%d)", s->out_w, s->out_h, (int)pr];
+			atomic_store(&s->state, CHIAKI_MTL_SR_FAILED);
+			return;
+		}
+		s->pool = pool;
+		VTFrameProcessor *processor = [VTFrameProcessor new];
+		NSError *err = nil;
+		if(![processor startSessionWithConfiguration:s->config error:&err])
+		{
+			s->error = [NSString stringWithFormat:@"the session did not start: %@ (%ld)",
+				err.localizedDescription ?: @"unknown error", (long)err.code];
+			atomic_store(&s->state, CHIAKI_MTL_SR_FAILED);
+			return;
+		}
+		s->processor = processor;
+		s->start_ms = (double)(chiaki_mtl_now_us() - t0) / 1000.0;
+		atomic_store(&s->state, CHIAKI_MTL_SR_READY);
+	});
+}
+#endif
+
+/* Adds the time of one processed frame; logs the mean every CHIAKI_MTL_SR_STATS_US. */
+static void sr_stats_add(ChiakiMtlRendererObj *o, double ms)
+{
+	const uint64_t now = chiaki_mtl_now_us();
+	if(!o->sr_window_us)
+		o->sr_window_us = now;
+	o->sr_sum_ms += ms;
+	if(ms > o->sr_max_ms)
+		o->sr_max_ms = ms;
+	o->sr_count++;
+	if(now - o->sr_window_us < CHIAKI_MTL_SR_STATS_US)
+		return;
+	CHIAKI_LOGI(o->log, "Metal renderer: stats sr %.1f ms (mean of %u frames, max %.1f ms)",
+		o->sr_sum_ms / o->sr_count, o->sr_count, o->sr_max_ms);
+	o->sr_window_us = now;
+	o->sr_sum_ms = o->sr_max_ms = 0.0;
+	o->sr_count = 0;
+}
+
+/* The super resolution stage: replaces the pixel buffer of frame with a larger one for a view
+ * of view_w x view_h (render thread, or the offscreen test's thread). On any fallback the
+ * frame stays as it is. */
+static void super_resolve(ChiakiMtlRendererObj *o, ChiakiVideoFrame *frame, uint32_t view_w, uint32_t view_h)
+{
+	o->sr_last_applied = false;
+	o->sr_last_ms = 0.0;
+	if(o->params.upscaler != CHIAKI_MTL_UPSCALER_VT_SUPER_RESOLUTION)
+	{
+		if(o->sr)
+			sr_end(o);
+		o->sr_note[0] = '\0';
+		return;
+	}
+	CVPixelBufferRef in = frame->pixel_buffer;
+	if(!in || !view_w || !view_h || o->sr_disabled)
+		return;
+#if !CHIAKI_MTL_HAS_VT_SR
+	(void)view_w;
+	(void)view_h;
+	sr_note(o, true, "off: not in this SDK; using MetalFX");
+#else
+	if(!vt_sr_supported())
+	{
+		sr_note(o, true, "off: not supported on this device; using MetalFX");
+		return;
+	}
+	const uint32_t in_w = (uint32_t)CVPixelBufferGetWidth(in);
+	const uint32_t in_h = (uint32_t)CVPixelBufferGetHeight(in);
+	const OSType fmt = CVPixelBufferGetPixelFormatType(in);
+	char fmt_text[64];
+	pixel_format_text(fmt, fmt_text, sizeof(fmt_text));
+
+	NSArray<NSNumber *> *supported = [VTLowLatencySuperResolutionScalerConfiguration
+		supportedScaleFactorsForFrameWidth:in_w frameHeight:in_h];
+	if(!supported.count)
+	{
+		sr_end(o);
+		/* The limits of the smallest factor: the largest source that any factor takes */
+		float smallest = 0.0f;
+		for(NSNumber *f in VTLowLatencySuperResolutionScalerConfiguration.supportedScaleFactors)
+			if(smallest == 0.0f || f.floatValue < smallest)
+				smallest = f.floatValue;
+		const CMVideoDimensions mn = VTLowLatencySuperResolutionScalerConfiguration.minimumDimensions;
+		sr_note(o, true, "off: source %ux%u is outside the supported sizes (at least %dx%d; at most %ld pixels "
+			"per side and %ld pixels at factor %.2g); using MetalFX", in_w, in_h, mn.width, mn.height,
+			(long)[VTLowLatencySuperResolutionScalerConfiguration maximumDimensionForSpatialScaleFactor:smallest],
+			(long)[VTLowLatencySuperResolutionScalerConfiguration maximumPixelCountForSpatialScaleFactor:smallest],
+			(double)smallest);
+		return;
+	}
+	/* Measured on macOS 27 (docs/super-resolution/README.md): every frame of a source whose
+	 * width or height is not a multiple of 16 (960x540, 640x360) fails with -19730, although
+	 * the size is in the supported range. */
+	if(in_w % CHIAKI_MTL_SR_ALIGN || in_h % CHIAKI_MTL_SR_ALIGN)
+	{
+		sr_end(o);
+		sr_note(o, true, "off: source %ux%u: the scaler takes only widths and heights that are multiples of %d; "
+			"using MetalFX", in_w, in_h, CHIAKI_MTL_SR_ALIGN);
+		return;
+	}
+	float factors[16];
+	size_t n = 0;
+	for(NSNumber *f in supported)
+		if(n < sizeof(factors) / sizeof(factors[0]))
+			factors[n++] = f.floatValue;
+	ChiakiMtlRect dest;
+	chiaki_mtl_dest_rect(o->mode, o->params.zoom_factor, in_w, in_h, view_w, view_h, &dest);
+	const float factor = chiaki_mtl_sr_pick_factor(factors, n, in_w, in_h, dest.w, dest.h);
+	if(factor == 0.0f)
+	{
+		sr_end(o);
+		sr_note(o, false, "off: the view (%.0fx%.0f) is not larger than the source %ux%u",
+			dest.w, dest.h, in_w, in_h);
+		return;
+	}
+	if(!o->sr || o->sr->in_w != in_w || o->sr->in_h != in_h || o->sr->factor != factor)
+	{
+		sr_end(o);
+		o->sr = sr_begin(o, in_w, in_h, factor);
+	}
+	ChiakiMtlSrSession *s = o->sr;
+
+	bool format_ok = false;
+	for(NSNumber *f in s->config.frameSupportedPixelFormats)
+		if(f.unsignedIntValue == fmt)
+			format_ok = true;
+	if(!format_ok)
+	{
+		NSMutableString *list = [NSMutableString string];
+		for(NSNumber *f in s->config.frameSupportedPixelFormats)
+		{
+			char t[64];
+			[list appendFormat:@"%s%s", list.length ? ", " : "", pixel_format_text(f.unsignedIntValue, t, sizeof(t))];
+		}
+		sr_note(o, true, "off: pixel format %s is not supported (supported: %s); using MetalFX", fmt_text,
+			list.UTF8String);
+		return;
+	}
+	sr_start(o, s);
+
+	switch((ChiakiMtlSrState)atomic_load(&s->state))
+	{
+		case CHIAKI_MTL_SR_STARTING:
+			return; /* MetalFX until the session is ready */
+		case CHIAKI_MTL_SR_FAILED:
+			sr_note(o, true, "off: %s; using MetalFX", s->error.UTF8String);
+			return;
+		case CHIAKI_MTL_SR_READY:
+			break;
+	}
+
+	CVPixelBufferRef out = NULL;
+	const CVReturn pr = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, s->pool, &out);
+	VTFrameProcessorFrame *src = nil, *dst = nil;
+	if(pr == kCVReturnSuccess && out)
+	{
+		const CMTime pts = CMTimeMake(o->sr_pts++, 60);
+		src = [[VTFrameProcessorFrame alloc] initWithBuffer:in presentationTimeStamp:pts];
+		dst = [[VTFrameProcessorFrame alloc] initWithBuffer:out presentationTimeStamp:pts];
+	}
+	NSError *err = nil;
+	const uint64_t t0 = chiaki_mtl_now_us();
+	const bool ok = src && dst && [s->processor processWithParameters:
+		[[VTLowLatencySuperResolutionScalerParameters alloc] initWithSourceFrame:src destinationFrame:dst] error:&err];
+	const double ms = (double)(chiaki_mtl_now_us() - t0) / 1000.0;
+	if(!ok)
+	{
+		if(out)
+			CVPixelBufferRelease(out);
+		o->sr_disabled = true;
+		sr_end(o);
+		if(!src || !dst)
+			sr_note(o, true, "off for this stream: no destination buffer (%d); using MetalFX", (int)pr);
+		else
+			sr_note(o, true, "off for this stream: a frame failed: %s (%ld); using MetalFX",
+				(err.localizedDescription ?: @"unknown error").UTF8String, (long)err.code);
+		return;
+	}
+	CVBufferPropagateAttachments(in, out);
+	CVPixelBufferRelease(in);
+	frame->pixel_buffer = out;
+	o->sr_last_applied = true;
+	o->sr_last_ms = ms;
+	sr_note(o, false, "%ux%u to %ux%u factor %.2g, %s (session start %.0f ms)", in_w, in_h, s->out_w, s->out_h,
+		(double)factor, fmt_text, s->start_ms);
+	sr_stats_add(o, ms);
+#endif
 }
 
 /* ------------------------------------------------------------------------------------------
@@ -768,10 +1179,13 @@ static void configure_layer(ChiakiMtlRendererObj *o)
 		o->edr_headroom_current, o->edr_headroom_potential, text, sizeof(text)));
 }
 
-/* Applies a new frame: maps it into current. A frame that cannot be mapped, and a current
- * frame that was never drawn, count as dropped. */
-static void use_frame(ChiakiMtlRendererObj *o, ChiakiVideoFrame *frame, uint64_t arrival_us)
+/* Applies a new frame for a view of view_w x view_h: the super resolution, then maps it into
+ * current. A frame that cannot be mapped, and a current frame that was never drawn, count as
+ * dropped. */
+static void use_frame(ChiakiMtlRendererObj *o, ChiakiVideoFrame *frame, uint64_t arrival_us,
+	uint32_t view_w, uint32_t view_h)
 {
+	super_resolve(o, frame, view_w, view_h);
 	ChiakiMtlMapped m;
 	if(!map_frame(o, frame, arrival_us, &m))
 	{
@@ -851,7 +1265,7 @@ static void *render_thread(void *arg)
 				layer_end();
 			}
 			if(has_frame)
-				use_frame(o, &frame, arrival_us);
+				use_frame(o, &frame, arrival_us, o->view_w, o->view_h);
 			if(o->current.buffer)
 				configure_layer(o);
 			if((has_frame || changed) && o->current.buffer && o->view_w && o->view_h)
@@ -1101,7 +1515,7 @@ bool chiaki_mtl_renderer_render_offscreen(ChiakiMtlRenderer *r, ChiakiVideoFrame
 		{
 			const uint64_t arrival_us = chiaki_mtl_now_us();
 			chiaki_mtl_stats_add_lost(&o->stats->stats, arrival_us, frame->frames_lost);
-			use_frame(o, frame, arrival_us);
+			use_frame(o, frame, arrival_us, width, height);
 		}
 		if(!o->current.buffer)
 			return false;
@@ -1176,6 +1590,27 @@ double chiaki_mtl_renderer_last_gpu_ms(ChiakiMtlRenderer *r)
 ChiakiMtlScalePath chiaki_mtl_renderer_last_scale_path(ChiakiMtlRenderer *r)
 {
 	return r ? obj_of(r)->last_scale_path : CHIAKI_MTL_SCALE_DIRECT;
+}
+
+bool chiaki_mtl_super_resolution_supported(void)
+{
+#if CHIAKI_MTL_HAS_VT_SR
+	return vt_sr_supported();
+#else
+	return false;
+#endif
+}
+
+bool chiaki_mtl_renderer_last_super_resolution(ChiakiMtlRenderer *r, uint32_t *out_w, uint32_t *out_h, double *ms)
+{
+	ChiakiMtlRendererObj *o = r ? obj_of(r) : nil;
+	if(out_w)
+		*out_w = o ? o->current.width : 0;
+	if(out_h)
+		*out_h = o ? o->current.height : 0;
+	if(ms)
+		*ms = o ? o->sr_last_ms : 0.0;
+	return o && o->sr_last_applied;
 }
 
 void *chiaki_mtl_test_layer_create(void)
