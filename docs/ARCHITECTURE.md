@@ -2,10 +2,13 @@
 
 Written 2026-12-03 after Step 4, from a read of the source on branch `apple-fork`.
 Updated 2026-12-04 for Step 4b: `macos/` is the only app.
+Updated 2026-12-04 for task X of `docs/native-video/`: VideoToolbox decodes and Metal renders.
+FFmpeg, libplacebo, Vulkan and MoltenVK are gone.
 Purpose: understand the codebase before parts of it are replaced with Apple frameworks.
 Every replacement listed here is a candidate, not a decision; the owner decides (§7).
 
-The Qt app was deleted on 2026-12-04; see git history.
+The Qt app was deleted on 2026-12-04; see git history. The FFmpeg decoder, the Raspberry Pi
+decoder and the libplacebo renderer (`macos/Render/`) were deleted on 2026-12-04 (task X).
 
 Line counts are from `wc -l` on this branch. The `macos/` counts are from 2026-12-04.
 
@@ -18,15 +21,15 @@ Line counts are from `wc -l` on this branch. The `macos/` counts are from 2026-1
 │ Session: StreamSession ── Input: ControllerManager (SDL2: pads, gyro, touchpad, effects),    │
 │   │      │      │                KeyboardMouse                                                │
 │   │      │      └──► AudioOutput (SDL2 audio), DualSense haptics, Microphone (SDL2, speexdsp) │
-│   │      └──► VideoPath: FFmpeg decoder of lib/ ──► Render/ (CChiakiRender)                   │
-│   │                      libplacebo on Vulkan (MoltenVK) ──► MetalStreamView (CAMetalLayer)   │
+│   │      └──► VideoPath: VideoToolbox decoder of lib/ ──► RenderMetal/ (CChiakiMetalRender)   │
+│   │                      Metal and MetalFX ──► MetalStreamView (CAMetalLayer)                 │
 └───┼──────────────────────────────────────────────────────────────────────────────────────────┘
     │ callbacks ▲  │ chiaki_session_* calls (Bridge/: Clang module CChiaki)
 ┌───┴───────────┴──▼──────────────── lib/ (plain C) ───────────────────────────────────────────┐
 │ session ─ ctrl (TCP) ─ senkusha ─ streamconnection over takion (UDP)                         │
 │ frame processor + FEC (jerasure) ─ video/audio receivers ─ feedback sender                   │
 │ rpcrypt / gkcrypt / ecdh (OpenSSL) ─ regist ─ discovery                                      │
-│ optional helpers: ffmpegdecoder (FFmpeg), opus decoder/encoder (libopus)                     │
+│ helpers: vtdecoder (VideoToolbox, Apple only), opus decoder/encoder (libopus)                │
 │ platform shims: thread (pthreads), sock, stoppipe (pipe + select), time                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -34,16 +37,16 @@ Line counts are from `wc -l` on this branch. The `macos/` counts are from 2026-1
 | Part | Lines | Role |
 |---|---|---|
 | `lib/` core protocol | 16,766 (+3,191 headers) | Everything needed to talk to a PS4/PS5. Plain C, no UI. |
-| `lib/` helpers | 354 FFmpeg, 218 opus | Optional decoders. |
-| `macos/Sources/` Swift | 11,936 | The app `ChiakiMac.app`: screens, settings, session, input. |
-| `macos/Render/` C | 2,467 | The renderer `CChiakiRender`: libplacebo on Vulkan through MoltenVK. |
-| `macos/Tests/` Swift | 1,807 | `chiaki-macos-tests`: the tests over the app code. Step 4b expects 70 of 70. |
+| `lib/` helpers | 783 VideoToolbox (`vtdecoder.c`, `videoframe.c`), 218 opus | Decoders. |
+| `macos/Sources/` Swift | 10,976 | The app `ChiakiMac.app`: screens, settings, session, input. |
+| `macos/RenderMetal/` C, Objective-C, Metal | 2,460 | The renderer `CChiakiMetalRender`: Metal, MetalFX and MPS. |
+| `macos/Tests/` Swift | 2,047 | `chiaki-macos-tests`: the tests over the app code. |
 | `cli/` | 399 | `chiaki-cli`: discover and wake from the terminal. |
 | `test/` | 2,522 | Unit tests over `lib/`: 113 runs, the baseline oracle. |
 
 **The key boundary is `lib/`'s public API.** `lib/` hands out compressed video, decoded
 audio and events through callbacks, and takes controller state in. It knows nothing about
-screens, decoders or audio devices, except through the optional helpers. Any frontend
+screens, decoders or audio devices, except through the helpers. Any frontend
 (the SwiftUI app, a test harness) sits on this boundary.
 
 ## 2. `lib/`: the protocol core
@@ -62,7 +65,7 @@ screens, decoders or audio devices, except through the optional helpers. Any fro
 | Crypto | `rpcrypt.c` (2,428), `gkcrypt.c`, `ecdh.c`, `random.c`, `base64.c` | Session keys, stream encryption and MACs (§4.1). |
 | Pairing | `regist.c` | Registers the client with a console using the PIN from the console's screen. |
 | Discovery | `discovery.c`, `discoveryservice.c` | UDP broadcast to find consoles on the LAN, read their state, and wake them. |
-| Helpers | `ffmpegdecoder.c`, `opusdecoder.c`, `opusencoder.c` | FFmpeg video decoding (hardware where possible), Opus audio. |
+| Helpers | `vtdecoder.c`, `videoframe.c`, `opusdecoder.c`, `opusencoder.c` | VideoToolbox video decoding (Apple only), Opus audio. |
 | Platform | `thread.c`, `sock.c`, `stoppipe.c`, `time.c`, `log.c` | pthreads, BSD sockets, a self-pipe plus `select()` to interrupt blocking waits, clocks, logging. |
 
 ### 2.2 Session lifecycle (`session_thread_func`, `session.c:385`)
@@ -105,7 +108,7 @@ frontend must hand frames and events over to its own threads itself.
 
 | Target | Folder | Role |
 |---|---|---|
-| `CChiakiRender` | `Render/` | Static C library. Renders video frames with libplacebo on Vulkan through MoltenVK (`chiaki_render.h`). |
+| `CChiakiMetalRender` | `RenderMetal/` | Static C and Objective-C library. Renders video frames with Metal, MetalFX and MPS (`chiaki_metal_render.h`). |
 | `ChiakiMacCore` | `Sources/{Core,Session,Input,Hosts,SettingsUI}` | Static Swift library. All app code except `@main`. |
 | `ChiakiMac` | `Sources/App` | The app bundle `ChiakiMac.app`. |
 | `chiaki-macos-tests` | `Tests/` | The test runner of the app code. |
@@ -126,22 +129,25 @@ frontend must hand frames and events over to its own threads itself.
 - The keys keep the old names (`settings.bitrate_local_ps5`, `registered_hosts.1.rp_key`).
 - On the first start, `importLegacySettings()` copies the settings of the old app once.
   The key `imported_from_qt` records that the copy is done.
+- The keys of the removed renderer and decoder (`placebo_settings.*`, `settings.hw_decoder`,
+  `settings.video_pipeline` and others) stay in the domain, unused (VD9 of
+  `docs/native-video/README.md`). The Metal renderer keys have the prefix `metal_settings.`.
 
 ### 3.3 One video frame, end to end
 
 ```
 UDP packet ─► takion.c ─► frameprocessor.c (+ FEC) ─► videoreceiver.c
-  ─► video_sample_cb = chiaki_ffmpeg_decoder_video_sample_cb      (lib, FFmpeg)
-       FFmpeg decodes; hw_decoder "auto" resolves to "videotoolbox"
-       (macos/Sources/Session/ConnectConfig.swift)
-  ─► VideoPath pulls the AVFrame ─► chiaki_renderer_present_frame (macos/Render)
-  ─► libplacebo renders (scaling, colour mapping) on Vulkan through MoltenVK
+  ─► video_sample_cb = chiaki_vt_decoder_video_sample_cb          (lib, VideoToolbox)
+       VTDecompressionSession decodes to a CVPixelBuffer (NV12 or P010)
+  ─► frame callback on a VideoToolbox thread ─► VideoPath RendererSlot
+  ─► chiaki_mtl_renderer_present_frame                              (macos/RenderMetal)
+       CVMetalTextureCache (no copy), deband, colour adjustment, MetalFX or MPS scaling;
+       HDR through EDR on the CAMetalLayer (macOS tone-maps)
   ─► CAMetalLayer of MetalStreamView
 ```
 
-So on macOS the decode is already Apple hardware (VideoToolbox), reached through FFmpeg.
-The rendering goes through three layers (libplacebo, Vulkan, MoltenVK) before it reaches
-Metal. Plan `docs/native-video/` replaces FFmpeg and libplacebo. It is not done yet.
+Plan `docs/native-video/` made this path. Task X removed the old one (FFmpeg, libplacebo,
+Vulkan, MoltenVK) and the switch between them.
 
 ### 3.4 Audio and input
 
@@ -161,8 +167,8 @@ Metal. Plan `docs/native-video/` replaces FFmpeg and libplacebo. It is not done 
 | Library | Used by | For | Apple-native candidate | Notes |
 |---|---|---|---|---|
 | **OpenSSL** | `lib/` crypto: `ecdh.c`, `rpcrypt.c`, `gkcrypt.c`, `random.c` | AES-128-CFB, AES-128-GCM, AES-128-ECB, HMAC-SHA256, SHA-256, random, **ECDH on secp256k1** | CommonCrypto (AES modes, HMAC, SHA), `SecRandomCopyBytes` | **Apple has no secp256k1.** CryptoKit and Security only offer P-256/384/521 and Curve25519. Keep a small secp256k1 library (for example bitcoin-core `libsecp256k1`, MIT) for ECDH only. See §4.1. |
-| **FFmpeg** | `lib/ffmpegdecoder.c`; `macos/` `VideoPath.swift` and `macos/Render/` for the renderer hand-off | H.264/H.265 decode | **VideoToolbox** (`VTDecompressionSession`) | FFmpeg already calls VideoToolbox here. Going direct removes FFmpeg completely. `lib/` gives raw access units, so this is a new decoder behind `video_sample_cb`. |
-| **libplacebo + Vulkan + MoltenVK + shaderc + lcms2** | `macos/Render/` (`CChiakiRender`) | Rendering, scaling, colour and HDR mapping | **Metal** (`CAMetalLayer`) or `AVSampleBufferDisplayLayer` | The biggest dependency chain. `AVSampleBufferDisplayLayer` can take decoded or even compressed frames and display them with almost no code; Metal gives full control. |
+| ~~FFmpeg~~ | removed (task X) | H.264/H.265 decode | **VideoToolbox**: done, `lib/src/vtdecoder.c` | |
+| ~~libplacebo + Vulkan + MoltenVK + shaderc + lcms2~~ | removed (task X) | Rendering, scaling, colour and HDR mapping | **Metal**: done, `macos/RenderMetal/` | |
 | **SDL2** | `macos/`: `SDLRuntime`, `ControllerManager`, `ControllerFeedback`, `AudioOutput`, `Microphone` | Controllers, motion, touchpad, rumble, trigger effects, audio out, mic, DualSense haptics | **GameController** (`GCController`, `GCDualSenseGamepad`, `GCDualSenseAdaptiveTrigger`, `GCMotion`), **AVAudioEngine** / Audio Queue | GameController supports the DualSense touchpad, motion, adaptive triggers and light bar. Haptics: to verify (§6). |
 | **libopus** | `lib/opusdecoder.c`, `opusencoder.c` | Audio decode, mic encode | AudioToolbox (`AudioConverter` with `kAudioFormatOpus`) | To verify that the decoder handles Sony's stream. libopus is small and builds for iOS easily, so keeping it costs little. |
 | **speexdsp** | `macos/` `Microphone.swift` | Echo cancelling, noise suppression | Voice processing I/O unit (`setVoiceProcessingEnabled` on `AVAudioInputNode`) | The owner does not use the mic. Lowest priority. |
@@ -202,7 +208,7 @@ without the helpers), plus:
 - protobuf: nanopb;
 - Opus: libopus or AudioToolbox.
 
-It drops FFmpeg, libplacebo, Vulkan, MoltenVK, SDL2 and speexdsp.
+It drops SDL2 and speexdsp. FFmpeg, libplacebo, Vulkan and MoltenVK are already gone.
 
 ## 5. Corrections to earlier notes
 
@@ -210,9 +216,9 @@ It drops FFmpeg, libplacebo, Vulkan, MoltenVK, SDL2 and speexdsp.
   replace it. Both uses (`takion.c:273`, `:362`) sit inside
   `#if defined(__APPLE__) && TARGET_OS_OSX`, so iOS never compiles them. They only check for
   macOS older than 11, which the macOS 27 minimum makes dead code. They can be deleted.
-- **macOS video decode is already hardware.** `hw_decoder` defaults to `auto`, which
-  `ConnectConfig.swift` turns into FFmpeg's `videotoolbox` decoder. Replacing FFmpeg removes
-  a dependency; it does not add hardware decoding.
+- **macOS video decode was already hardware.** Before task X, `hw_decoder` "auto" chose
+  FFmpeg's `videotoolbox` decoder. The direct VideoToolbox decoder removed a dependency; it
+  did not add hardware decoding.
 
 ## 6. To verify before relying on it
 
@@ -220,7 +226,6 @@ It drops FFmpeg, libplacebo, Vulkan, MoltenVK, SDL2 and speexdsp.
 |---|---|
 | DualSense haptics through Apple frameworks. Upstream plays the haptics stream as USB audio on the controller. `GCController.haptics` (Core Haptics) is a different model. | Decides whether SDL2 or a raw audio path stays for haptics on macOS. On iOS, USB audio to the controller may not be available at all. |
 | AudioToolbox Opus decode of Sony's stream (channels, frame size). | Decides whether libopus can go. |
-| `AVSampleBufferDisplayLayer` latency against a Metal path. | Remote play is latency-sensitive; the simplest display path must be measured, not assumed. |
 | Which `lib/` symbols a Swift frontend needs, and whether a module map over `lib/include` is enough. | The cost of the first native frontend. |
 | Whether the PSN OAuth redirect works with `ASWebAuthenticationSession` (it uses an https redirect, not a custom scheme). | PSN login on iOS. |
 
@@ -228,8 +233,8 @@ It drops FFmpeg, libplacebo, Vulkan, MoltenVK, SDL2 and speexdsp.
 
 1. ~~Frontend~~: **decided, native.** `macos/` is the only app (PLAN §4, Steps 4a and 4b).
 2. **Order of replacement.** One possible order, from cheapest to hardest:
-   SDL2 controllers → GameController; FFmpeg → VideoToolbox; libplacebo → Metal or
-   `AVSampleBufferDisplayLayer` (these two: plan `docs/native-video/`, not done yet); SDL2 audio → AVAudioEngine; OpenSSL → CommonCrypto plus
+   SDL2 controllers → GameController; ~~FFmpeg → VideoToolbox; libplacebo → Metal~~ (done,
+   plan `docs/native-video/`); SDL2 audio → AVAudioEngine; OpenSSL → CommonCrypto plus
    secp256k1 (expected to be easy, §4.1).
 3. ~~Remote play over the internet~~: **decided 2026-12-03, removed** (§4.2).
 4. **Keep `lib/` in C?** Recommended: yes. It is portable, tested (113 runs), and native
