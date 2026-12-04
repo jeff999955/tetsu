@@ -53,7 +53,6 @@ enum CoreTests {
 			try expectEqual(s.codecPS4, .h264)
 			try expectEqual(s.audioVolume, 128) // SDL_MIX_MAXVOLUME
 			try expectEqual(s.audioBufferSize, 0)
-			try expectEqual(s.decoder, "auto")
 			try expectEqual(s.hideCursor, true)
 			try expectEqual(s.logSanitize, true)
 			try expectEqual(s.logVerbose, false)

@@ -1,7 +1,7 @@
 // Settings of the native video path (docs/native-video/README.md, C5 and C6).
 //
-// - One video path is left (task X): `VideoPipeline` has the value `native` only. The old
-//   key `settings.video_pipeline` stays in the domain, unused (VD9).
+// - One video path is left (task X): the VideoToolbox decoder and the Metal renderer. The
+//   old key `settings.video_pipeline` stays in the domain, unused (VD9).
 // - The Metal renderer settings are the ones that VD8 keeps. Their keys have the prefix
 //   `metal_settings.` and belong to the current profile. The app writes them, Qt never did,
 //   so the values use plain plist types: strings for the enums, Bool, Int and Double.
@@ -14,13 +14,6 @@ import CChiakiMetalRender
 
 extension SettingsStore {
 	// MARK: Types
-
-	/// The video path. Task X removed the switch (C5); the VideoToolbox decoder and the Metal
-	/// renderer are the only path.
-	public enum VideoPipeline: String, CaseIterable, Sendable {
-		/// The VideoToolbox decoder + the Metal renderer.
-		case native
-	}
 
 	/// `ChiakiMtlUpscaler`, in the order of the C enum.
 	public enum MetalUpscaler: String, CaseIterable, Sendable {

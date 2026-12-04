@@ -13,7 +13,7 @@ enum SessionTests {
 		TestCase("connect info: PS5 local profile from settings", ps5LocalProfile),
 		TestCase("connect info: PS5 remote profile with bitrate", ps5RemoteProfile),
 		TestCase("connect info: PS4 profile and H264 decoder", ps4ProfileAndDecoder),
-		TestCase("connect info: audio buffer, decoder name, volume", configValues),
+		TestCase("connect info: audio buffer, volume", configValues),
 		TestCase("audio ring: no loss and order across the wrap", ringOrder),
 		TestCase("audio ring: overflow drops the oldest bytes", ringOverflow),
 		TestCase("audio ring: data larger than the ring keeps its tail", ringOversize),
@@ -130,16 +130,10 @@ enum SessionTests {
 			let defaults = Session.Config(settings: s, info: info(CHIAKI_TARGET_PS5_1, host: "192.168.1.2"))
 			try expectEqual(defaults.audioBufferSize, 9600, "a stored 0 means 9600")
 			try expectEqual(defaults.audioVolume, 128)
-			try expectEqual(defaults.hardwareDecoder, "videotoolbox", "auto means videotoolbox")
 			try expect(defaults.enableDualSense)
 			s.audioBufferSize = 4800
-			s.decoder = "none"
 			let changed = Session.Config(settings: s, info: info(CHIAKI_TARGET_PS5_1, host: "192.168.1.2"))
 			try expectEqual(changed.audioBufferSize, 4800)
-			try expectEqual(changed.hardwareDecoder, nil, "none means the software decoder")
-			try expectEqual(Session.hardwareDecoderName("cuda"), "videotoolbox", "an unavailable name means auto")
-			try expectEqual(Session.hardwareDecoderName("auto", available: ["none", "auto"]), nil,
-				"auto without videotoolbox means the software decoder")
 		}
 	}
 

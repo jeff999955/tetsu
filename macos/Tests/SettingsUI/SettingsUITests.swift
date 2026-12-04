@@ -55,7 +55,7 @@ enum SettingsUITests {
 		s.packetLossReportedMax = 0.12
 		s.disconnectAction = .alwaysSleep
 		s.hideCursor = false
-		s.decoder = "videotoolbox"
+		s.setRawValue("videotoolbox", "settings.hw_decoder") // an old key (VD9) is copied as it is
 		s.streamMenuShortcut2 = 9
 		s.registeredHosts = [RegisteredHost(target: CHIAKI_TARGET_PS5_1, serverNickname: "PS5-Test",
 			serverMac: Data([1, 2, 3, 4, 5, 6]), rpRegistKey: Data(repeating: 0xab, count: 16),
@@ -65,12 +65,10 @@ enum SettingsUITests {
 		s.keyMapping = ["cross": "Space", "ps": "Home"]
 	}
 
-	/// The per-profile values without hw_decoder, which the export sets to "auto".
+	/// The per-profile values.
 	@MainActor
 	static func comparable(_ s: SettingsStore) -> NSDictionary {
-		var values = SettingsUI.SettingsTransfer.currentProfileValues(s)
-		values[SettingsUI.SettingsTransfer.decoderKey] = nil
-		return NSDictionary(dictionary: values)
+		NSDictionary(dictionary: SettingsUI.SettingsTransfer.currentProfileValues(s))
 	}
 
 	static func temporaryFile() -> URL {
@@ -98,7 +96,7 @@ enum SettingsUITests {
 		SettingsUI.SettingsTransfer.importProfile(try SettingsUI.SettingsTransfer.read(file), into: target)
 
 		try expect(comparable(target).isEqual(expected), "imported values differ from the exported ones")
-		try expectEqual(target.decoder, "auto")
+		try expectEqual(target.rawValue("settings.hw_decoder") as? String, "videotoolbox")
 		try expectEqual(target.currentProfile, "")
 		try expectEqual(target.audioVolume, 64)
 		try expectEqual(target.showStreamStats, false)
