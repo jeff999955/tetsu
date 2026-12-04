@@ -14,6 +14,9 @@ enum MetalSettingsTests {
 		TestCase("metal settings: keys belong to the current profile", profileScope),
 		TestCase("metal settings: VideoToolbox super resolution upscaler round trip", superResolutionValue),
 	]
+	// Task SR does not own the test runner (Tests/Runner/main.swift): the super resolution
+	// renderer tests (Tests/Stream/SuperResolutionTests.swift) run with this area.
+	+ SuperResolutionTests.all
 
 	@MainActor
 	static func withScratchStore(_ body: (SettingsStore) throws -> Void) throws {
