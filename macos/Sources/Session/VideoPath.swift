@@ -50,11 +50,14 @@ extension Session {
 	enum VideoPipelineFailure: Equatable, Sendable {
 		case metalRenderer
 		case vtDecoder
+		/// ffmpeg-metal needs FFmpeg's VideoToolbox frames; the decoder setting is "none".
+		case softwareDecoder
 
 		var description: String {
 			switch self {
 			case .metalRenderer: "the Metal renderer failed to start"
 			case .vtDecoder: "the VideoToolbox decoder failed to start"
+			case .softwareDecoder: "the software decoder does not feed the Metal renderer"
 			}
 		}
 	}
@@ -73,14 +76,18 @@ extension Session {
 	}
 
 	/// Chooses the pipeline. The checks run only when the requested pipeline needs them, in
-	/// this order: the Metal renderer (ffmpeg-metal, native), then the VideoToolbox decoder
-	/// (native). A failed check gives placebo.
-	static func resolveVideoPipeline(_ requested: VideoPipeline,
+	/// this order: a hardware FFmpeg decoder (ffmpeg-metal, C4), the Metal renderer
+	/// (ffmpeg-metal, native), then the VideoToolbox decoder (native). A failed check gives
+	/// placebo.
+	static func resolveVideoPipeline(_ requested: VideoPipeline, hardwareDecoder: Bool = true,
 		metalRendererWorks: () -> Bool, vtDecoderWorks: () -> Bool) -> VideoPipelineChoice {
 		switch requested {
 		case .placebo:
 			return VideoPipelineChoice(requested: requested, pipeline: .placebo, failure: nil)
 		case .ffmpegMetal, .native:
+			if requested == .ffmpegMetal && !hardwareDecoder {
+				return VideoPipelineChoice(requested: requested, pipeline: .placebo, failure: .softwareDecoder)
+			}
 			guard metalRendererWorks() else {
 				return VideoPipelineChoice(requested: requested, pipeline: .placebo, failure: .metalRenderer)
 			}
@@ -113,19 +120,6 @@ extension Session {
 		guard let r = chiaki_mtl_renderer_create(pointer, &p, log.pointer) else { return false }
 		chiaki_mtl_renderer_destroy(r)
 		return true
-	}
-
-	/// The requested pipeline of a new run: the stored setting of the app's settings domain
-	/// (`SettingsStore.fromEnvironment()`) and the environment override. Off the main thread
-	/// only the environment counts.
-	static func currentRequestedVideoPipeline(
-		environment: [String: String] = ProcessInfo.processInfo.environment) -> VideoPipeline {
-		if Thread.isMainThread {
-			return MainActor.assumeIsolated {
-				requestedVideoPipeline(settings: SettingsStore.fromEnvironment(), environment: environment)
-			}
-		}
-		return requestedVideoPipeline(setting: .placebo, environment: environment)
 	}
 }
 
@@ -206,12 +200,25 @@ extension Session {
 	/// callbacks (lib/ and VideoToolbox threads). Contract C6: final, `@unchecked Sendable`,
 	/// pointers behind a lock.
 	///
-	/// The view sets the placebo renderer (`set`) or the Metal renderer (`setMetal`). A frame
-	/// goes to the renderer that is set; with both set, the Metal renderer wins.
+	/// The decoder records its pipeline (`setPipeline`). The view reads `wantsMetal` and sets
+	/// the placebo renderer (`set`) or the Metal renderer (`setMetal`). A frame goes to the
+	/// renderer that is set; with both set, the Metal renderer wins.
 	final class RendererSlot: @unchecked Sendable {
 		private let lock = NSLock()
 		private var renderer: OpaquePointer?
 		private var metalRenderer: OpaquePointer?
+		private var pipeline: VideoPipeline = .placebo
+
+		/// `VideoDecoder` records the pipeline it chose, before the view makes its renderer.
+		func setPipeline(_ pipeline: VideoPipeline) {
+			lock.withLock { self.pipeline = pipeline }
+		}
+
+		/// True if the view must make the Metal renderer (ffmpeg-metal, native).
+		var wantsMetal: Bool { lock.withLock { pipeline != .placebo } }
+
+		/// The pipeline the decoder chose.
+		var currentPipeline: VideoPipeline { lock.withLock { pipeline } }
 
 		/// The view sets the renderer after `chiaki_renderer_create`, and clears it (nil)
 		/// before `chiaki_renderer_destroy`.
@@ -304,7 +311,7 @@ extension Session {
 		let choice: VideoPipelineChoice
 
 		/// - Parameters:
-		///   - pipeline: the requested pipeline; nil reads it (`currentRequestedVideoPipeline`).
+		///   - pipeline: the requested pipeline; nil uses `config.videoPipeline`.
 		///   - metalRendererWorks: the Metal renderer check; nil uses `probeMetalRenderer`.
 		///   - user: the run, for the frame callbacks.
 		init(config: Config, log: ChiakiLogBridge, slot: RendererSlot, user: UnsafeMutableRawPointer,
@@ -328,8 +335,8 @@ extension Session {
 			decoder = ffmpeg
 
 			var vt: UnsafeMutablePointer<ChiakiVtDecoder>?
-			let requested = pipeline ?? Session.currentRequestedVideoPipeline()
-			let choice = Session.resolveVideoPipeline(requested,
+			let requested = pipeline ?? config.videoPipeline
+			let choice = Session.resolveVideoPipeline(requested, hardwareDecoder: config.hardwareDecoder != nil,
 				metalRendererWorks: metalRendererWorks ?? { Session.probeMetalRenderer(log: log) },
 				vtDecoderWorks: {
 					let d = UnsafeMutablePointer<ChiakiVtDecoder>.allocate(capacity: 1)
@@ -344,6 +351,7 @@ extension Session {
 				})
 			vtDecoder = vt
 			self.choice = choice
+			slot.setPipeline(choice.pipeline)
 			Session.log(choice)
 		}
 
