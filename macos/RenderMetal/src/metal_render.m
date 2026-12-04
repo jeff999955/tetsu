@@ -20,6 +20,17 @@
  * the layer's colour space to match (BT.1886 gamma 2.4 for SDR, BT.2100 PQ or HLG with EDR
  * and RGBA16Float for HDR) and the HDR10 metadata. macOS does the tone mapping.
  *
+ * Platforms (docs/ipados/README.md, task V): the same file builds for macOS and iOS.
+ * - TARGET_OS_OSX guards the macOS-only API (CAMetalLayer.displaySyncEnabled). On iOS the
+ *   layer always syncs to the display, and vsync_enabled has no effect.
+ * - CHIAKI_MTL_HAS_METALFX is 0 without <MetalFX/MetalFX.h> (the iOS Simulator SDK). The
+ *   MetalFX upscaler then falls back to Lanczos and logs it once.
+ * - On iOS, create reads the EDR headroom of the view's screen (UIScreen) and the output
+ *   log line states it. The output kind does not depend on it: iOS, like macOS, tone maps
+ *   the EDR content to the display (VD6).
+ * - The iOS Simulator SDK has no presented handler on MTLDrawable: there, the stats take
+ *   the end of the command buffer as the present time.
+ *
  * Threads (C3, as C4 of docs/native-macos-ui/README.md):
  * - present_frame (any thread) puts the frame into one pending slot and wakes the render
  *   thread. It never blocks: the caller holds the app's renderer slot lock. A frame that is
@@ -29,13 +40,24 @@
  *   and the pending frame, then draws. Without a new frame, a request redraws the last one.
  */
 
+#include <TargetConditionals.h>
+
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreVideo/CoreVideo.h>
 #import <Metal/Metal.h>
+#if __has_include(<MetalFX/MetalFX.h>)
 #import <MetalFX/MetalFX.h>
+#define CHIAKI_MTL_HAS_METALFX 1
+#else
+/* The iOS Simulator SDK has no MetalFX (macos/CMakeLists.txt also drops it from the link) */
+#define CHIAKI_MTL_HAS_METALFX 0
+#endif
 #import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 #import <QuartzCore/QuartzCore.h>
+#if TARGET_OS_IOS
+#import <UIKit/UIKit.h>
+#endif
 
 #include "metal_render_internal.h"
 
@@ -184,7 +206,9 @@ static void mapped_release(ChiakiMtlMapped *m)
 	bool unsupported_format_logged;
 	bool map_failure_logged;
 	/* scalers (VD7) */
+#if CHIAKI_MTL_HAS_METALFX
 	id<MTLFXSpatialScaler> metalfx;
+#endif
 	bool metalfx_unsupported;
 	bool metalfx_failure_logged;
 	MPSImageLanczosScale *lanczos;
@@ -198,6 +222,10 @@ static void mapped_release(ChiakiMtlMapped *m)
 	ChiakiMtlOutputKind output_kind;
 	bool output_has_hdr_metadata;
 	ChiakiVideoHdrMetadata output_hdr_metadata;
+	/* EDR headroom of the display (display_headroom), 0 if unknown. Set before the render
+	 * thread starts, then only read. */
+	float edr_headroom_current;
+	float edr_headroom_potential;
 }
 @end
 
@@ -427,6 +455,7 @@ static id<MTLTexture> work_texture(ChiakiMtlRendererObj *o, id<MTLTexture> __str
 	return t;
 }
 
+#if CHIAKI_MTL_HAS_METALFX
 /* The MetalFX spatial scaler for iw x ih to ow x oh, made again when a size changes. nil if
  * MetalFX cannot do it (the caller then uses Lanczos). */
 static id<MTLFXSpatialScaler> metalfx_scaler(ChiakiMtlRendererObj *o, uint32_t iw, uint32_t ih, uint32_t ow, uint32_t oh)
@@ -466,6 +495,16 @@ static id<MTLFXSpatialScaler> metalfx_scaler(ChiakiMtlRendererObj *o, uint32_t i
 	o->metalfx = fx;
 	return fx;
 }
+#else
+/* No MetalFX in this SDK (the iOS Simulator): the caller uses Lanczos. Logged once. */
+static void metalfx_missing(ChiakiMtlRendererObj *o)
+{
+	if(o->metalfx_unsupported)
+		return;
+	o->metalfx_unsupported = true;
+	CHIAKI_LOGW(o->log, "Metal renderer: MetalFX is not in this SDK; using Lanczos");
+}
+#endif
 
 static void draw_quad(id<MTLRenderCommandEncoder> enc, id<MTLRenderPipelineState> ps, const ChiakiMtlQuad *quad)
 {
@@ -531,6 +570,9 @@ static bool encode_frame(ChiakiMtlRendererObj *o, id<MTLCommandBuffer> cb, id<MT
 	{
 		const uint32_t iw = (uint32_t)fmax(1.0, round(vis.src.w));
 		const uint32_t ih = (uint32_t)fmax(1.0, round(vis.src.h));
+		MTLTextureUsage in_usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+		MTLTextureUsage out_usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite | MTLTextureUsageRenderTarget;
+#if CHIAKI_MTL_HAS_METALFX
 		id<MTLFXSpatialScaler> fx = nil;
 		if(path == CHIAKI_MTL_SCALE_METALFX)
 		{
@@ -538,13 +580,18 @@ static bool encode_frame(ChiakiMtlRendererObj *o, id<MTLCommandBuffer> cb, id<MT
 			if(!fx)
 				path = CHIAKI_MTL_SCALE_LANCZOS;
 		}
-		MTLTextureUsage in_usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
-		MTLTextureUsage out_usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite | MTLTextureUsageRenderTarget;
 		if(fx)
 		{
 			in_usage |= fx.colorTextureUsage;
 			out_usage |= fx.outputTextureUsage;
 		}
+#else
+		if(path == CHIAKI_MTL_SCALE_METALFX)
+		{
+			metalfx_missing(o);
+			path = CHIAKI_MTL_SCALE_LANCZOS;
+		}
+#endif
 		id<MTLTexture> converted = work_texture(o, &o->converted_tex, iw, ih, in_usage);
 		scaled = work_texture(o, &o->scaled_tex, vis.dst_w, vis.dst_h, out_usage);
 		id<MTLRenderPipelineState> yuv_ps = pipeline(o, @"chiaki_mtl_yuv_fragment", MTLPixelFormatRGBA16Float);
@@ -562,6 +609,7 @@ static bool encode_frame(ChiakiMtlRendererObj *o, id<MTLCommandBuffer> cb, id<MT
 		[enc endEncoding];
 
 		/* Pass B: scale */
+#if CHIAKI_MTL_HAS_METALFX
 		if(fx)
 		{
 			fx.colorTexture = converted;
@@ -571,6 +619,7 @@ static bool encode_frame(ChiakiMtlRendererObj *o, id<MTLCommandBuffer> cb, id<MT
 			[fx encodeToCommandBuffer:cb];
 		}
 		else
+#endif
 		{
 			if(!o->lanczos)
 				o->lanczos = [[MPSImageLanczosScale alloc] initWithDevice:o->device];
@@ -749,6 +798,13 @@ static void draw_to_layer(ChiakiMtlRendererObj *o)
 	const uint64_t arrival_us = o->current.arrival_us;
 	o->current.arrival_us = 0;
 	const uint64_t submit_us = chiaki_mtl_now_us();
+#if TARGET_OS_SIMULATOR
+	/* The Simulator SDK has no presented handler: "on screen" is the command buffer's end */
+	[cb addCompletedHandler:^(id<MTLCommandBuffer> done) {
+		(void)done;
+		chiaki_mtl_stats_add_present(&box->stats, submit_us, chiaki_mtl_now_us(), arrival_us);
+	}];
+#else
 	[drawable addPresentedHandler:^(id<MTLDrawable> d) {
 		const CFTimeInterval t = d.presentedTime;
 		if(t > 0.0)
@@ -756,6 +812,7 @@ static void draw_to_layer(ChiakiMtlRendererObj *o)
 		else if(arrival_us)
 			chiaki_mtl_stats_add_dropped(&box->stats, chiaki_mtl_now_us(), 1);
 	}];
+#endif
 	[cb presentDrawable:drawable];
 	[cb commit];
 }
@@ -788,7 +845,9 @@ static void *render_thread(void *arg)
 				if(resized && o->view_w && o->view_h)
 					o->layer.drawableSize = CGSizeMake(o->view_w, o->view_h);
 				o->display_sync = o->params.vsync_enabled;
+#if TARGET_OS_OSX
 				o->layer.displaySyncEnabled = o->display_sync;
+#endif
 				layer_end();
 			}
 			if(has_frame)
@@ -806,6 +865,31 @@ static void *render_thread(void *arg)
 /* ------------------------------------------------------------------------------------------
  * Create and destroy
  * ------------------------------------------------------------------------------------------ */
+
+/* The EDR headroom of the screen that shows layer: *current now, *potential at most. 0 if
+ * unknown. Main thread only (UIKit).
+ * - iOS: UIScreen currentEDRHeadroom and potentialEDRHeadroom of the window of the view that
+ *   owns the layer (its delegate). A layer outside a window (the tests) gives 0.
+ * - macOS: not queried (0). macOS shows EDR content without the renderer knowing the screen. */
+static void display_headroom(CAMetalLayer *layer, float *current, float *potential)
+{
+	*current = 0.0f;
+	*potential = 0.0f;
+#if TARGET_OS_IOS
+	if(![NSThread isMainThread])
+		return;
+	id<CALayerDelegate> delegate = layer.delegate;
+	if(![(id)delegate isKindOfClass:[UIView class]])
+		return;
+	UIScreen *screen = ((UIView *)delegate).window.windowScene.screen;
+	if(!screen)
+		return;
+	*current = (float)screen.currentEDRHeadroom;
+	*potential = (float)screen.potentialEDRHeadroom;
+#else
+	(void)layer;
+#endif
+}
 
 static ChiakiMtlRendererObj *obj_create(id<MTLDevice> device, const ChiakiMtlRenderParams *p, ChiakiLog *log)
 {
@@ -860,11 +944,14 @@ ChiakiMtlRenderer *chiaki_mtl_renderer_create(void *ca_metal_layer, const Chiaki
 			return NULL;
 		o->layer = layer;
 		o->display_sync = o->params.vsync_enabled;
+		display_headroom(layer, &o->edr_headroom_current, &o->edr_headroom_potential);
 
 		layer_begin();
 		layer.device = device;
 		layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+#if TARGET_OS_OSX
 		layer.displaySyncEnabled = o->display_sync;
+#endif
 		layer_end();
 
 		if(pthread_create(&o->thread, NULL, render_thread, (__bridge void *)o) != 0)
@@ -1173,7 +1260,11 @@ void chiaki_mtl_test_layer_info(void *layer_ptr, ChiakiMtlTestLayerInfo *out)
 		out->drawable_w = (uint32_t)layer.drawableSize.width;
 		out->drawable_h = (uint32_t)layer.drawableSize.height;
 		out->pixel_format = (uint64_t)layer.pixelFormat;
+#if TARGET_OS_OSX
 		out->display_sync = layer.displaySyncEnabled;
+#else
+		out->display_sync = true; /* iOS: the layer always syncs to the display */
+#endif
 		out->wants_edr = layer.wantsExtendedDynamicRangeContent;
 		out->has_edr_metadata = layer.EDRMetadata != nil;
 		CGColorSpaceRef cs = layer.colorspace;

@@ -45,6 +45,10 @@ target_link_libraries(CChiakiMetalRender PUBLIC
 	"-framework MetalKit"
 	"-framework MetalFX"
 	"-framework MetalPerformanceShaders")
+if(IOS)
+	# metal_render.m reads the EDR headroom of the screen (UIScreen) on iOS
+	target_link_libraries(CChiakiMetalRender PUBLIC "-framework UIKit")
+endif()
 
 # ---------------------------------------------------------------------------------------
 # Shader resources

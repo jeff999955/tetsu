@@ -33,19 +33,9 @@ set_property(DIRECTORY PROPERTY COMPILE_DEFINITIONS "")
 add_subdirectory(RenderMetal)
 
 if(IOS)
-	# metal_render.m does not build for iOS yet (task V adds its iOS branch). While the stub
-	# Sources/Platform/iOS/Stream/RenderStub/chiaki_metal_render_stub.c exists, it replaces
-	# metal_render.m on iOS; task V deletes the stub, and then metal_render.m builds.
-	set(CHIAKI_IOS_RENDER_STUB "${CMAKE_CURRENT_SOURCE_DIR}/Sources/Platform/iOS/Stream/RenderStub/chiaki_metal_render_stub.c")
-	if(EXISTS "${CHIAKI_IOS_RENDER_STUB}")
-		get_target_property(_chiaki_render_sources CChiakiMetalRender SOURCES)
-		list(FILTER _chiaki_render_sources EXCLUDE REGEX "metal_render\\.m$")
-		list(APPEND _chiaki_render_sources "${CHIAKI_IOS_RENDER_STUB}")
-		set_property(TARGET CChiakiMetalRender PROPERTY SOURCES ${_chiaki_render_sources})
-		message(STATUS "iOS: the Metal renderer is the stub ${CHIAKI_IOS_RENDER_STUB}")
-	endif()
 	if(CHIAKI_IOS_SDK STREQUAL "iphonesimulator")
-		# The iOS Simulator SDK has no MetalFX framework
+		# The iOS Simulator SDK has no MetalFX framework. metal_render.m builds without it
+		# (__has_include) and falls back to Lanczos.
 		foreach(_prop LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
 			get_target_property(_chiaki_render_libs CChiakiMetalRender ${_prop})
 			list(REMOVE_ITEM _chiaki_render_libs "-framework MetalFX")
