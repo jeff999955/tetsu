@@ -7,7 +7,7 @@ One agent does this whole task. Read `AGENTS.md` (repo root) and
 |---|---|
 | Branch | `remove-remote/docs`, from `apple-fork` |
 | Worktree | `../chiaki-ng-wsD` |
-| Owns (edit only these) | `docs/**` **except** `docs/remove-remote-play/`; `HANDOVER.md`; `scripts/holepunch/` |
+| Owns (edit only these) | `docs/**` **except** `docs/remove-remote-play/`; `PLAN.md`; `scripts/holepunch/` |
 | Must not edit | code, CMake files, `docs/remove-remote-play/` (the plan itself), `AGENTS.md` |
 | Runs in parallel with | A (GUI), B (lib), C (build). **Merged last.** |
 
@@ -21,7 +21,7 @@ its build configuration. Three documents describe the code as it was:
   of 113 looks like lost tests.
 - `docs/ARCHITECTURE.md` lists `lib/src/remote/`, curl, json-c, libevent, miniupnpc and
   AIA as present.
-- `HANDOVER.md` Step 3 lists json-c, miniupnpc and curl's extra libraries as still to be
+- `PLAN.md` Step 3 lists json-c, miniupnpc and curl's extra libraries as still to be
   built for iOS.
 
 `scripts/holepunch/` also holds Go helpers whose only job is to fetch PSN tokens for
@@ -36,7 +36,7 @@ One commit per step, in this order. No build is needed.
 
 **D1. `docs/BASELINE.md`: add an "After removing remote play" section** near the top,
 after "Status". State:
-- remote play over the internet was removed by owner decision (HANDOVER §4 "Network
+- remote play over the internet was removed by owner decision (PLAN §4 "Network
   scope"; plan in `docs/remove-remote-play/`);
 - the expected test result is now **49 test functions, 113 runs**;
 - the 12 `aia` suite tests were removed together with the AIA certificate code, which existed
@@ -65,7 +65,7 @@ Leave the original §6 test table untouched: it is the historical record.
 - §4.3: the drop list no longer needs to mention curl, json-c, libevent and miniupnpc as
   dropped "with" remote play; they are gone.
 
-**D3. `HANDOVER.md` Step 3 status paragraph.**
+**D3. `PLAN.md` Step 3 status paragraph.**
 - Remove json-c, miniupnpc and "the Homebrew libraries the bundled curl links (libidn2,
   nghttp2, libpsl, libssh2)" from the list of libraries deferred to Step 5.
 - Keep SDL2, lcms2, FFmpeg, libplacebo, MoltenVK, speexdsp and OpenSSL.
@@ -89,7 +89,7 @@ All of these hold on branch `remove-remote/docs`:
    ```sh
    grep -nE "holepunch|curl|json-c|libevent|miniupnpc|aia" docs/ARCHITECTURE.md
    ```
-3. `HANDOVER.md` Step 3 no longer lists json-c, miniupnpc or curl's libraries.
+3. `PLAN.md` Step 3 no longer lists json-c, miniupnpc or curl's libraries.
 4. `git ls-files scripts/holepunch` is empty; `scripts/psn-account-id.*` still exist.
 5. Every relative link in the changed files points to an existing file.
 6. Four commits, D1 to D4, on `remove-remote/docs`. Nothing outside the owned files changed:

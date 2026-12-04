@@ -1,0 +1,228 @@
+# How a feature is built: the development cycle
+
+This file describes the full cycle of one feature, from the owner's decision to the merged
+PR. A feature is one step of `PLAN.md` (or a large part of one). Several branches build it.
+Each branch holds one small task. Some tasks run in parallel, some run in sequence.
+
+The cycle was used for Step 4a, the native SwiftUI app (`docs/native-macos-ui/`).
+That folder is the worked example. `AGENTS.md` has the rules for each single task agent.
+This file has the rules for the session that runs the whole cycle.
+
+## 1. Roles
+
+| Role | Who | Does |
+|---|---|---|
+| Owner | The person | Decides, reviews plans, tests with the real hardware, merges PRs into `apple-fork`. |
+| Coordinator | One Claude session | Writes the plan, starts the task agents, checks and merges their branches, builds, reports to the owner. |
+| Task agent | One agent per task | Does one task file in its own worktree. Never pushes, merges or rebases. |
+
+The coordinator does not do the work of a task itself. It writes small documentation
+changes (plan, contract, handover, checklist results) on the integration branch.
+
+## 2. Branches and folders
+
+| Item | Name (example) | Purpose |
+|---|---|---|
+| Plan branch | `plan/native-macos-ui` | The decision and the first plan, before the work starts. |
+| Integration branch | `native-ui/integration` | Holds the plan and every merged task. Its PR goes to `apple-fork`. |
+| Integration worktree | `../chiaki-ng-native-int` | The coordinator merges and builds here. |
+| Task branch | `native-ui/<task-name>` | One task. Starts from the integration branch at that moment. |
+| Task worktree | `../chiaki-ng-ws<ID>` | One per task. The coordinator creates it before the agent starts. |
+| Build folder | `build-ws<ID>` in the worktree | One per task. Never shared. |
+| Test settings domain | `com.chiaki.ChiakiMac.test-<id>` | One per task. Never the owner's real domain. |
+
+`apple-fork` does not change until the owner merges the PR.
+
+## 3. The cycle
+
+### Phase 1. Decision
+
+1. The owner decides the feature. Record the decision in `PLAN.md` §4 and in its step.
+2. Commit the decision alone, on the plan branch.
+
+### Phase 2. Plan
+
+1. Make a plan folder `docs/<feature>/`. Put these files in it:
+   - `README.md`: the index. See §4 of this file for its sections.
+   - One task file per task: `<ID>-<name>.md`. See §5 for the template.
+   - An acceptance checklist, such as `PARITY.md`. The owner works through it at the end.
+2. Split the work into waves:
+   - **Wave 0** makes the skeleton: every shared file, the build files, the shared types,
+     and a stub in each folder that a later task owns. Wave 0 runs alone.
+   - **Wave 1** tasks run in parallel. Each one owns its own folders. No two share a file.
+   - **Later waves** carry out the owner's decisions after a review (Phase 6).
+3. Write the **interface contract** in the README. Parallel tasks code against it only.
+4. Show the plan to the owner. Use a review page (dark HTML, one task at a time, one line per
+   step, technical details folded) if the plan is long.
+5. Put the owner's changes into the plan. Commit them ("Tighten the plan after review").
+
+### Phase 3. Integration branch
+
+1. Make the integration branch from `apple-fork` plus the plan commits.
+2. Make the integration worktree. Run a full build there once, and record the test counts.
+
+### Phase 4. Run a wave
+
+For each task of the wave:
+
+1. Create the worktree and the branch from the integration branch:
+   ```sh
+   git worktree add ../chiaki-ng-ws<ID> -b <feature>/<task> <feature>/integration
+   cd ../chiaki-ng-ws<ID> && git submodule update --init --recursive
+   ```
+2. Start one background agent with the brief in §6.
+3. Start all tasks of the wave at the same time. Do not wait for one before the next.
+
+When an agent reports:
+
+1. Read the report. Compare each check with the task file.
+2. Check the file set:
+   ```sh
+   git diff --name-only <feature>/integration...<feature>/<task>
+   ```
+   Every path must be in the task's "Owns" row. Refuse the branch otherwise.
+3. Merge it on the integration worktree:
+   ```sh
+   git -c commit.gpgsign=false merge --no-ff <feature>/<task> -m "Merge task <ID> (<what>) into …"
+   ```
+4. Build and test after **each** merge. Record the new test counts.
+5. Look for contract drift: new shared (non-private) names or changed signatures in the
+   branch diff that the contract does not list. Record them for the next contract update.
+6. Tell the owner the result in short: what changed, the counts, the deviations, and what
+   the owner must check by hand.
+
+A task that needs a change outside its file set stops and reports. Do not patch it from the
+coordinator. Make a follow-up task that owns the extra file (see Phase 6, spikes).
+
+If an agent stops on a usage limit, resume it with a message. Do not start a new agent:
+its work is in its worktree.
+
+### Phase 5. Push and PR
+
+1. Ask the owner before the first push.
+2. Push the integration branch. Open one PR into `apple-fork`.
+3. Later merges go into the same PR. The owner can allow later pushes to that PR.
+   If the permission check still blocks a push, give the owner the command:
+   `! git -C <integration worktree> push origin <feature>/integration`.
+
+### Phase 6. Open points and later waves
+
+1. Collect every open point from the agents' reports. Ask the owner to decide each one.
+2. Record the answers as numbered decisions (`D1`, `D2`, …) in the README. They are settled.
+3. Plan the next wave from them (`F1`, `F2`, …). Each task carries out one or more decisions.
+4. **Spike tasks** answer a cost question first (example: F3, the Xcode project). A spike
+   writes a report and commits no change outside its file set. If the result is good and
+   the owner agrees, a follow-up task does the work with the right file set (example: F4).
+5. A **refactor** that moves shared code (example: F2) runs after the tasks whose files it
+   changes are merged.
+6. Tasks that share a file run in sequence. Tasks with disjoint files run in parallel.
+
+### Phase 7. Owner acceptance test
+
+1. The owner runs the build from the integration worktree with the real hardware.
+   Tell the owner the exact command and which app to open.
+2. The owner works through the checklist and writes problems in a feedback file, with
+   screenshots, in the plan folder. The feedback file is not committed.
+3. The coordinator reads the code for each problem and finds the likely cause.
+4. Plan one feedback task (example: F5) with the problems, the likely causes and the fixes.
+   New owner choices become new decisions (D16, D17).
+5. The task agent must prove the cause, for example with a test that fails on the old code.
+6. Merge, build into the owner's build folder, and ask the owner to retest.
+7. When the owner confirms, mark the checklist lines and delete the feedback file and its
+   screenshots.
+
+### Phase 8. Close
+
+1. Update the feature's `handover.md`: state, test counts, next steps, leftovers.
+2. The owner merges the PR into `apple-fork`.
+3. Remove the task worktrees. First check that each one is clean and its branch is merged:
+   ```sh
+   git -C ../chiaki-ng-ws<ID> status --short --untracked-files=no
+   git merge-base --is-ancestor <feature>/<task> <feature>/integration && echo merged
+   git worktree remove --force ../chiaki-ng-ws<ID>
+   ```
+   (`--force` is needed only for the untracked build folder.)
+4. Delete the merged task branches after the PR is merged.
+5. Remove the finished step from `PLAN.md`. Keep one line that names it as done.
+
+## 4. The plan README
+
+The README of a plan folder has these sections:
+
+1. **Rules of this plan**: one task = one agent = one file; the waves; no task edits the
+   protected folders.
+2. **What stays and what is new**: one row per part.
+3. **The tasks**: one row per task with wave, file, branch and the "Owns" set.
+4. **Layout**: the folder tree, with the owner of each folder.
+5. **Interface contract** (C1, C2, …): build, identity, settings, APIs, protocols,
+   threads, names. A task that needs a change stops and reports.
+6. **Merge order and integration checks.**
+7. **Owner decisions** (D1, D2, …), after each review.
+8. **Later waves**: one table per wave.
+9. **Checks that only the owner can do.**
+
+## 5. The task file
+
+```markdown
+# Task <ID>: <title>
+
+One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) first.
+
+| | |
+|---|---|
+| Branch | `<feature>/<name>`, from `<feature>/integration` |
+| Worktree | `../chiaki-ng-ws<ID>` |
+| Owns (edit only these) | <paths> |
+| Must not edit | <paths> |
+| Runs in parallel with | <task IDs, or "Nothing"> |
+
+## 1. Why: the problem
+## 2. What to do          (numbered steps, one commit per step)
+## 3. Expected result      (checks the agent runs itself, with the exact expected output)
+```
+
+Also add "Likely causes (check them, do not trust them)" for a bug-fix task. Add "Not your
+check" for the checks that need the owner, the screen or the real hardware.
+
+## 6. The agent brief
+
+Give each agent this, and nothing that the task file already says:
+
+- the worktree path (already created) and the branch;
+- the task file path, and `AGENTS.md` and the plan README to read first;
+- the base branch, the build folder and the test settings domain;
+- the current test counts on the base (for example 113 of 113 and 66 of 66);
+- "Edit only your Owns row. If you need another file, stop and report.";
+- "One commit per step, with `git -c commit.gpgsign=false commit`" and the attribution line;
+- "No push, no PR, no merge, no rebase.";
+- the data rules (§7);
+- "Report per AGENTS.md §7: commits, the actual output of every check, deviations."
+
+## 7. Rules that protect the owner's data
+
+- Never run the app without a test settings domain. Delete the domain after the run.
+- Never read or write the owner's real settings domains. They hold pairing keys.
+- Agents do not start the old app if it writes the real settings.
+- Agents never pair, wake, sign in or stream. The owner does these.
+- The permission check can refuse `rm` and `git push`, for agents and for the coordinator.
+  Collect the leftovers (empty test `.plist` files, feedback files) and give the owner one
+  `rm` command. Give the push as a command too.
+
+## 8. Lessons from Step 4a
+
+- **Wave 0 is worth it.** Stubs in every later folder let all wave 1 tasks build alone.
+- **The contract drifts in the parallel wave.** The file-set check at merge does not catch
+  it. In Step 4a, the factory signatures, extra settings and new shared names differed from
+  C1–C8, and wave 1 put shared helpers in one area. After each parallel wave, plan a task that
+  matches the contract to the code (D6, F1) and a refactor for duplicated helpers (D5, F2).
+- **Agents cannot see the screen.** Layout, cursor and input-method problems were found only
+  by the owner. Plan an owner test before the PR is merged.
+- **A likely cause is not a cause.** F5's first guess (a timing race) was wrong. The agent's
+  failing test found the real cause.
+- **A spike must not commit outside its file set.** F3 tested a root CMake change, reverted
+  it and wrote the diff in its report. F4 then did it with the right file set.
+- **Do not let the coordinator and a task edit the same file at the same time.** The
+  coordinator waited for F2 (which owned the README contract) before it updated C1.
+- **Watch the test count.** It goes up with each task (60, 62, 66, 70). A different count
+  is a failure to investigate.
+- **Write a handover file before the session ends.** The next session starts from it.

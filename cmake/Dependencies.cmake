@@ -1,4 +1,4 @@
-# Libraries the fork builds itself from pinned sources (HANDOVER Step 3, no vcpkg).
+# Libraries the fork builds itself from pinned sources (PLAN Step 5 item 1, no vcpkg).
 #
 # Each library is a pinned release archive with its SHA-256. CPM.cmake fetches it at
 # configure time and builds it as part of this project, statically, with the same

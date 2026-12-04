@@ -8,13 +8,13 @@ One agent does this whole task. Read `AGENTS.md` (repo root) and
 | Branch | `remove-remote/lib`, from `apple-fork` |
 | Worktree | `../chiaki-ng-wsB` |
 | Owns (edit only these) | `lib/**` (including `lib/CMakeLists.txt`), `test/**`, `third-party/CMakeLists.txt`, `.gitmodules`, the `third-party/curl` submodule |
-| Must not edit | `gui/`, the root `CMakeLists.txt`, `cmake/`, `scripts/`, `docs/`, `HANDOVER.md` |
+| Must not edit | `gui/`, the root `CMakeLists.txt`, `cmake/`, `scripts/`, `docs/`, `PLAN.md` |
 | Runs in parallel with | A (GUI), C (build), D (docs). **Merged after A.** |
 
 ## 1. Why: the problem
 
 Remote play over the internet does not work for the owner, and the owner decided to drop it
-(HANDOVER §4 "Network scope"). In `lib/` it is the largest and most tangled part of the code:
+(PLAN §4 "Network scope"). In `lib/` it is the largest and most tangled part of the code:
 
 - `lib/src/remote/`: about 8,150 lines. `holepunch.c` alone is 6,348; then RUDP and STUN.
 - RUDP branches woven through the LAN code at every stage:
@@ -156,7 +156,7 @@ All of these hold on branch `remove-remote/lib`:
    libidn2, nghttp2, libpsl, libssh2.
 4. `git submodule status` shows no `third-party/curl`.
 5. Eight commits, B1 to B8 (nine with B9), on `remove-remote/lib`. Nothing outside the
-   owned files changed: `git diff --stat apple-fork -- gui cmake scripts docs HANDOVER.md CMakeLists.txt`
+   owned files changed: `git diff --stat apple-fork -- gui cmake scripts docs PLAN.md CMakeLists.txt`
    is empty.
 
 ## 4. Report back

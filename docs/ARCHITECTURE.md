@@ -147,7 +147,7 @@ Metal.
 | **jerasure, gf-complete** | `fec.c`, `frameprocessor.c` | Reed-Solomon FEC | none (Accelerate has no erasure codes) | Small and pure C. Keep. |
 | **nanopb** | `streamconnection.c`, `senkusha.c` | Takion protobuf messages | none needed | Pure C, generated code. Keep. Its generator is what needs `protoc` and Python at build time. |
 | **pthreads, BSD sockets, select** | `thread.c`, `sock.c`, `stoppipe.c` | | already native | These work as-is on macOS and iOS. |
-| **Qt 6** (Core, Gui, Quick, QML, Svg, Concurrent, Network, WebEngine) | all of `gui/` | UI, settings, networking, PSN login view | SwiftUI or AppKit/UIKit, `UserDefaults` and Keychain, `URLSession`, `ASWebAuthenticationSession` | The frontend decision (HANDOVER §4). WebEngine does not exist on iOS; `ASWebAuthenticationSession` covers the PSN login on all three devices. |
+| **Qt 6** (Core, Gui, Quick, QML, Svg, Concurrent, Network, WebEngine) | all of `gui/` | UI, settings, networking, PSN login view | SwiftUI or AppKit/UIKit, `UserDefaults` and Keychain, `URLSession`, `ASWebAuthenticationSession` | The frontend decision (PLAN §4). WebEngine does not exist on iOS; `ASWebAuthenticationSession` covers the PSN login on all three devices. |
 
 ### 4.1 Crypto: the seam already exists
 
@@ -205,7 +205,7 @@ It drops FFmpeg, libplacebo, Vulkan, MoltenVK, SDL2, speexdsp and Qt.
 
 ## 7. Open decisions for the owner
 
-1. **Frontend:** Qt or native. HANDOVER §4 defers this to after the iOS spike. A native
+1. **Frontend:** Qt or native. PLAN §4 defers this to after the iOS spike. A native
    frontend removes Qt, libplacebo, Vulkan, MoltenVK and SDL2 in one move, and serves macOS
    and iOS with one codebase.
 2. **Order of replacement.** One possible order, from cheapest to hardest:

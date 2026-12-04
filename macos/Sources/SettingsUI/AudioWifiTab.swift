@@ -1,0 +1,96 @@
+// The "Audio/Wifi" tab of SettingsDialog.qml.
+
+import SwiftUI
+
+extension SettingsUI {
+	struct AudioWifiTab: View {
+		@Bindable var settings: SettingsStore
+		/// The only owner of the audio device lists (contract C7).
+		private let sdl = SDLRuntime.shared
+
+		var body: some View {
+			Form {
+				Section {
+					Row("Output Device:", default: "(Auto)") {
+						devicePicker(\.audioOutDevice, devices: sdl.audioOutputDevices)
+					}
+					Row("Input Device:", default: "(Auto)") {
+						devicePicker(\.audioInDevice, devices: sdl.audioInputDevices)
+					}
+					SliderRow("Audio Buffer Size:",
+						value: Binding(
+							get: { AudioValues.bufferSliderValue(stored: settings.audioBufferSize) },
+							set: { settings.audioBufferSize = AudioValues.bufferStoredValue(slider: $0) }),
+						in: 1...10, step: 1, default: "(50 ms)") { value in
+						"\(Int((value * 10).rounded())) ms"
+					}
+					SliderRow("Audio Volume:", value: doubleBinding(settings, \.audioVolume),
+						in: 0...128, step: 1, default: "(100%)") { value in
+						"\(Int((value / 128 * 100).rounded()))% volume"
+					}
+					Row("Start Mic Unmuted:", default: "(Unchecked)") {
+						Toggle("", isOn: $settings.startMicUnmuted)
+					}
+					Row("Speech Processing:", default: "(Unchecked)", help: "Noise suppression + echo cancellation") {
+						Toggle("", isOn: $settings.speechProcessing)
+						Text("Noise suppression + echo cancellation")
+					}
+					if settings.speechProcessing {
+						SliderRow("Noise To Suppress:", value: doubleBinding(settings, \.noiseSuppressLevel),
+							in: 0...60, step: 1, default: "(6 dB)") { "\(Int($0.rounded())) dB" }
+						SliderRow("Echo To Suppress:", value: doubleBinding(settings, \.echoSuppressLevel),
+							in: 0...60, step: 1, default: "(30 dB)") { "\(Int($0.rounded())) dB" }
+					}
+				}
+				Section {
+					SliderRow("Weak Wifi Notification:", value: doubleBinding(settings, \.wifiDroppedNotif),
+						in: 0...100, step: 1, default: "(3%)") { ">= \(Int($0.rounded()))% dropped packets" }
+					SliderRow("Packet Loss Reported Max:",
+						value: Binding(
+							get: { Double(AudioValues.packetLossPercent(settings.packetLossReportedMax)) },
+							set: { settings.packetLossReportedMax = Double(Int($0.rounded())) / 100 }),
+						in: 0...100, step: 1, default: "(5%)") { "\(Int($0.rounded()))% packet loss" }
+					Row("Request IDR Frame on FEC Failure", default: "(Unchecked)") {
+						Toggle("", isOn: $settings.iDROnFECFailureEnabled)
+					}
+					Row("Show Stream Stats During Gameplay", default: "(Unchecked)") {
+						Toggle("", isOn: $settings.showStreamStats)
+					}
+				}
+			}
+			.formStyle(.grouped)
+			.onAppear { sdl.refreshAudioDevices() }
+		}
+
+		/// "Auto" stores "". A stored device that is not connected stays selectable.
+		private func devicePicker(_ keyPath: ReferenceWritableKeyPath<SettingsStore, String>, devices: [String]) -> some View {
+			let stored = settings[keyPath: keyPath]
+			let names = !stored.isEmpty && !devices.contains(stored) ? devices + [stored] : devices
+			return Picker("", selection: Binding(
+				get: { settings[keyPath: keyPath] },
+				set: { settings[keyPath: keyPath] = $0 })
+			) {
+				Text("Auto").tag("")
+				ForEach(names, id: \.self) { Text($0).tag($0) }
+			}
+		}
+	}
+
+	/// The value rules of the Audio/Wifi tab (SettingsDialog.qml, QmlSettings).
+	enum AudioValues {
+		/// One slider step is 1920 samples (10 ms). 0 (automatic) shows as 5.
+		static func bufferSliderValue(stored: Int) -> Double {
+			let steps = Double(stored) / 1920
+			return steps != 0 ? steps : 5
+		}
+
+		static func bufferStoredValue(slider: Double) -> Int {
+			Int(slider.rounded()) * 1920
+		}
+
+		/// QmlSettings gives QML the fraction times 100, truncated to an int.
+		static func packetLossPercent(_ fraction: Double) -> Int {
+			Int(fraction * 100 + 1e-9)
+		}
+	}
+}

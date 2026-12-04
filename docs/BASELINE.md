@@ -1,8 +1,8 @@
-# Baseline (HANDOVER Step 1)
+# Baseline (Step 1, done)
 
 Measured on 2026-12-03 against the **unchanged** upstream source.
 
-This file is the only record of how the code behaved before the fork changed it (HANDOVER §7.2). Every later step compares against §6.
+This file is the only record of how the code behaved before the fork changed it (PLAN §7.2). Every later step compares against §6.
 
 ## Status
 
@@ -19,7 +19,7 @@ This file is the only record of how the code behaved before the fork changed it 
 
 ## After removing remote play
 
-The owner removed remote play over the internet (HANDOVER §4 "Network scope"). The plan is in
+The owner removed remote play over the internet (PLAN §4 "Network scope"). The plan is in
 [remove-remote-play/README.md](remove-remote-play/README.md).
 
 **Expected test result from then on: 49 test functions, 113 runs** (`113 of 113 (100%)`).

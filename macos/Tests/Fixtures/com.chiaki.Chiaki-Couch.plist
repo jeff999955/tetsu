@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>controller_mappings.size</key>
+	<integer>0</integer>
+	<key>registered_hosts.1.ap_bssid</key>
+	<string></string>
+	<key>registered_hosts.1.ap_key</key>
+	<string></string>
+	<key>registered_hosts.1.ap_name</key>
+	<string></string>
+	<key>registered_hosts.1.ap_ssid</key>
+	<string></string>
+	<key>registered_hosts.1.console_pin</key>
+	<string></string>
+	<key>registered_hosts.1.rp_key</key>
+	<data>
+	RERERERERERERERERERERA==
+	</data>
+	<key>registered_hosts.1.rp_key_type</key>
+	<integer>0</integer>
+	<key>registered_hosts.1.rp_regist_key</key>
+	<data>
+	MzMzMzMzMzMzMzMzMzMzMw==
+	</data>
+	<key>registered_hosts.1.server_mac</key>
+	<data>
+	AgAAAAAD
+	</data>
+	<key>registered_hosts.1.server_nickname</key>
+	<string>PS4-COUCH</string>
+	<key>registered_hosts.1.target</key>
+	<integer>1000</integer>
+	<key>registered_hosts.size</key>
+	<integer>1</integer>
+	<key>settings.bitrate_local_ps5</key>
+	<integer>15000</integer>
+	<key>settings.psn_account_id</key>
+	<string>ZmFrZWlkMDI=</string>
+	<key>settings.resolution_local_ps5</key>
+	<string>1080p</string>
+	<key>version</key>
+	<integer>2</integer>
+</dict>
+</plist>

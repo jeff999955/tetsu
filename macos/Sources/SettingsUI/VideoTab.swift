@@ -1,0 +1,137 @@
+// The "Video" tab of SettingsDialog.qml.
+
+import SwiftUI
+import CChiaki
+
+extension SettingsUI {
+	struct VideoTab: View {
+		@Bindable var settings: SettingsStore
+		@State private var showPlacebo = false
+		@State private var showDisplay = false
+
+		// No window mode picker: the stream starts in a normal window (D14)
+		var body: some View {
+			Form {
+				Section {
+					Row("Hardware Decoder:", default: "(Auto)") {
+						Picker("", selection: decoderBinding) {
+							ForEach(Decoders.available, id: \.self) { name in
+								Text(name).tag(name)
+							}
+						}
+						.fixedSize()
+						Text("Zero-Copy")
+						Toggle("", isOn: $settings.useZeroCopy)
+					}
+					Row("Toggle Fullscreen on Double-click:", default: "(Unchecked)") {
+						Toggle("", isOn: $settings.fullscreenDoubleClick)
+					}
+					Row("Hide Cursor during Stream", default: "(Checked)") {
+						Toggle("", isOn: $settings.hideCursor)
+					}
+					Row("Vertical Sync:", default: "(Unchecked)") {
+						Toggle("", isOn: $settings.vSyncEnabled)
+					}
+				}
+				Section {
+					Row("Render Preset:", default: "(High Quality)") {
+						Picker("", selection: $settings.videoPreset) {
+							Text("Fast").tag(SettingsStore.VideoPreset.fast)
+							Text("Default").tag(SettingsStore.VideoPreset.default)
+							Text("High Quality").tag(SettingsStore.VideoPreset.highQuality)
+							Text("High Quality + Spatial Upscaling").tag(SettingsStore.VideoPreset.highQualitySpatial)
+							Text("High Quality + Advanced Spatial Upscaling").tag(SettingsStore.VideoPreset.highQualityAdvancedSpatial)
+							Text("Custom").tag(SettingsStore.VideoPreset.custom)
+						}
+					}
+					Row("Frame Delivery:", default: "(Direct Mapping)", help: "The Qt app restarts after a change. ChiakiMac applies it at the next start.") {
+						Picker("", selection: $settings.directFrameMapping) {
+							Text("Direct Mapping").tag(true)
+							Text("Frame Queue").tag(false)
+						}
+					}
+					Row("Frame Mixer:", default: "(None)") {
+						Picker("", selection: $settings.placeboFrameMixer) {
+							Text("None").tag(SettingsStore.PlaceboFrameMixer.none)
+							Text("Oversample").tag(SettingsStore.PlaceboFrameMixer.oversample)
+							Text("Hermite").tag(SettingsStore.PlaceboFrameMixer.hermite)
+							Text("Linear").tag(SettingsStore.PlaceboFrameMixer.linear)
+							Text("Cubic").tag(SettingsStore.PlaceboFrameMixer.cubic)
+						}
+						.disabled(settings.directFrameMapping)
+					}
+					// Vulkan is the only renderer: the OpenGL fallback is dropped (D14)
+					Row("Vulkan Deferred Swap:", default: "(Unchecked)") {
+						Toggle("", isOn: $settings.vulkanDeferredSwap)
+					}
+					if settings.videoPreset == .custom {
+						Row("Custom Renderer Settings") {
+							Button("Open") { showPlacebo = true }
+						}
+					}
+					Row("Display Settings") {
+						Button("Open") { showDisplay = true }
+					}
+				} footer: {
+					Text("Frame delivery changes apply at the next start of ChiakiMac.")
+						.font(.caption)
+						.foregroundStyle(.secondary)
+				}
+			}
+			.formStyle(.grouped)
+			.sheet(isPresented: $showPlacebo) {
+				SheetFrame(title: "Placebo Renderer Settings", isPresented: $showPlacebo) {
+					PlaceboSettingsView(settings: settings)
+				}
+			}
+			.sheet(isPresented: $showDisplay) {
+				SheetFrame(title: "Display Settings", isPresented: $showDisplay) {
+					DisplaySettingsView(settings: settings)
+				}
+			}
+		}
+
+		/// Qt: the index of the stored name, else 0; choosing index 0 ("none") stores "".
+		private var decoderBinding: Binding<String> {
+			Binding(
+				get: { Decoders.selection(for: settings.decoder) },
+				set: { settings.decoder = Decoders.storedValue(for: $0) })
+		}
+	}
+
+	/// The hardware decoder choices (QmlSettings::availableDecoders).
+	enum Decoders {
+		/// `SettingsStore.availableDecoders`.
+		static var available: [String] { SettingsStore.availableDecoders }
+
+		static func selection(for stored: String) -> String {
+			available.contains(stored) ? stored : available[0]
+		}
+
+		static func storedValue(for selection: String) -> String {
+			selection == available[0] ? "" : selection
+		}
+	}
+
+	/// A sheet with a title bar and a Close button, for the sub-screens.
+	struct SheetFrame<Content: View>: View {
+		let title: String
+		@Binding var isPresented: Bool
+		@ViewBuilder let content: () -> Content
+
+		var body: some View {
+			VStack(spacing: 0) {
+				HStack {
+					Text(title).font(.headline)
+					Spacer()
+					Button("Close") { isPresented = false }
+						.keyboardShortcut(.cancelAction)
+				}
+				.padding(12)
+				Divider()
+				content()
+			}
+			.frame(minWidth: 720, idealWidth: 780, minHeight: 560, idealHeight: 640)
+		}
+	}
+}

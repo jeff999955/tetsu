@@ -5,10 +5,11 @@ for macOS, iOS and iPadOS. Read these first:
 
 | File | What it holds |
 |---|---|
-| `HANDOVER.md` | The owner's goals, **settled decisions (§4)** and the ordered steps. Do not reopen a settled decision. |
+| `PLAN.md` | The owner's goals, **settled decisions (§4)** and the ordered steps. Do not reopen a settled decision. |
 | `docs/BASELINE.md` | Test results of the unchanged upstream code: the oracle for "did I break something". |
 | `docs/ARCHITECTURE.md` | How `lib/` and `gui/` work, and the Apple-native replacement candidates. |
-| `docs/<plan>/README.md` | The index of a multi-agent plan, when one is running (currently `docs/remove-remote-play/`). |
+| `docs/PROCESS.md` | The development cycle of a feature: plan, waves of parallel tasks, merges, PR, owner test. The coordinating session follows it. |
+| `docs/<plan>/README.md` | The index of a multi-agent plan, when one is running (currently `docs/native-macos-ui/`). |
 
 ## 1. How work is split
 
@@ -30,7 +31,7 @@ for macOS, iOS and iPadOS. Read these first:
   file set, and do not "fix" another task's files.
 - **Respect the plan's interface contract** (in the plan's `README.md`). Do not remove,
   rename or add public symbols beyond it. If the contract does not fit, stop and report.
-- Do not edit `HANDOVER.md`, `AGENTS.md` or a plan folder unless your task owns them.
+- Do not edit `PLAN.md`, `AGENTS.md` or a plan folder unless your task owns them.
 - Leave untracked files you did not create alone.
 
 ## 3. Git and worktrees
@@ -84,8 +85,8 @@ for macOS, iOS and iPadOS. Read these first:
   developer supplies Qt.
 - Home network only: remote play over the internet is being removed. Players outside the
   home use their own VPN and a manual host.
-- `lib/` is plain C and stays C. `gui/` is Qt 6 for now; the native frontend decision is
-  the owner's (HANDOVER §4).
+- `lib/` is plain C and stays C. `gui/` is the Qt 6 app. It stays until the SwiftUI app in
+  `macos/` reaches parity (PLAN §4, Step 4a; plan `docs/native-macos-ui/`).
 - `lib/include/chiaki/config.h` is a stale tracked file. Out-of-source builds shadow it; an
   in-source build would overwrite it.
 

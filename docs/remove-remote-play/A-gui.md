@@ -8,13 +8,13 @@ One agent does this whole task. Read `AGENTS.md` (repo root) and
 | Branch | `remove-remote/gui`, from `apple-fork` |
 | Worktree | `../chiaki-ng-wsA` |
 | Owns (edit only these) | `gui/**` |
-| Must not edit | `lib/`, `test/`, `cmake/`, any `CMakeLists.txt` outside `gui/`, `docs/`, `HANDOVER.md`, `scripts/` |
+| Must not edit | `lib/`, `test/`, `cmake/`, any `CMakeLists.txt` outside `gui/`, `docs/`, `PLAN.md`, `scripts/` |
 | Runs in parallel with | B (lib), C (build), D (docs) |
 
 ## 1. Why: the problem
 
 Remote play over the internet (PSN hole punching) does not work for the owner, and the
-owner decided to drop it (HANDOVER §4 "Network scope"). In the GUI it is:
+owner decided to drop it (PLAN §4 "Network scope"). In the GUI it is:
 - a token flow with Sony;
 - a list of consoles reachable only through PSN;
 - a session path that hole-punches through NAT;

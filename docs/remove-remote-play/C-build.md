@@ -8,12 +8,12 @@ One agent does this whole task. Read `AGENTS.md` (repo root) and
 | Branch | `remove-remote/build`, from `apple-fork` |
 | Worktree | `../chiaki-ng-wsC` |
 | Owns (edit only these) | the root `CMakeLists.txt`, `cmake/**`, `scripts/build-macos.sh` |
-| Must not edit | `lib/` (including `lib/CMakeLists.txt`), `gui/`, `test/`, `third-party/`, `.gitmodules`, `docs/`, `HANDOVER.md` |
+| Must not edit | `lib/` (including `lib/CMakeLists.txt`), `gui/`, `test/`, `third-party/`, `.gitmodules`, `docs/`, `PLAN.md` |
 | Runs in parallel with | A (GUI), B (lib), D (docs) |
 
 ## 1. Why: the problem
 
-The owner dropped remote play over the internet (HANDOVER §4 "Network scope"). Task B
+The owner dropped remote play over the internet (PLAN §4 "Network scope"). Task B
 removes the code and its linking inside `lib/`.
 
 What is left over is configuration that only existed to supply remote play's libraries:
@@ -84,7 +84,7 @@ All of these hold on branch `remove-remote/build`:
    ```
 4. `scripts/build-macos.sh -h` no longer lists json-c, libevent or miniupnpc.
 5. Four commits, C1 to C4, on `remove-remote/build`. Nothing outside the owned files
-   changed: `git diff --stat apple-fork -- lib gui test third-party .gitmodules docs HANDOVER.md`
+   changed: `git diff --stat apple-fork -- lib gui test third-party .gitmodules docs PLAN.md`
    is empty.
 
 ## 4. Report back
