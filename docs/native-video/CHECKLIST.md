@@ -20,8 +20,8 @@ Mark a line `[x]` when it passes. Write a problem in `feedback.md` (not committe
 - [-] 3.2 No stutter in a 120 Hz game on a 120 Hz screen. (Not applicable: at most 60 fps.)
 
 ## 4. Errors
-- [ ] 4.1 Packet loss: the picture recovers in under 1 s. No frozen frame.
-- [ ] 4.2 Stream end and a new stream: no crash, no leak in Activity Monitor.
+- [x] 4.1 Packet loss: the picture recovers in under 1 s. No frozen frame. (2026-12-04, with "Request IDR Frame on FEC Failure" on: 41 of 41 and 31 of 31 keyframe requests answered; recovery in a few frames.)
+- [x] 4.2 Stream end and a new stream: no crash, no leak in Activity Monitor. (2026-12-04: 3 streams in one app run; memory is freed; under 1 GB, about 10 % GPU at 1080p60 HDR. Reconnect hammers the PS5 with about 350 retries 6 ms apart: task F.)
 
 ## Notes from the owner's test (2026-12-04)
 
