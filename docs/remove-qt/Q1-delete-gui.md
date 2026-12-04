@@ -4,7 +4,7 @@ One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) firs
 
 | | |
 |---|---|
-| Branch | `remove-qt/delete-gui`, from `remove-qt/integration` |
+| Branch | `remove-qt/delete-gui`, from `plan/qt-and-native-video` |
 | Worktree | `../chiaki-ng-wsQ1` |
 | Owns (edit only these) | `gui/**`, root `CMakeLists.txt`, `third-party/CMakeLists.txt`, `third-party/cpp-steam-tools`, `.gitmodules`, `scripts/build-macos.sh`, `.github/workflows/**` |
 | Must not edit | `lib/`, `test/`, `cli/`, `macos/`, `docs/`, `PLAN.md`, `AGENTS.md`, `README.md` |

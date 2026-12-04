@@ -4,7 +4,7 @@ One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) firs
 
 | | |
 |---|---|
-| Branch | `native-video/vt-decoder`, from `native-video/integration` after V0 |
+| Branch | `native-video/vt-decoder`, from `plan/qt-and-native-video` after V0 |
 | Worktree | `../chiaki-ng-wsD` |
 | Owns (edit only these) | `lib/src/vtdecoder.c`, new `lib/src/vt_*.c` files, `test/vtdecoder.c` |
 | Must not edit | `lib/include/**` (the contract), `lib/CMakeLists.txt`, `macos/` |

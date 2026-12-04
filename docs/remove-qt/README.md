@@ -6,6 +6,19 @@ This plan deletes `gui/` and every Qt part of the build.
 
 Status: **reviewed** (2026-12-04). The owner's decisions are in §7.
 
+
+## Branches (owner decision, 2026-12-04)
+
+- Both plans (`docs/remove-qt/`, `docs/native-video/`) use **one** base branch:
+  `plan/qt-and-native-video`. There is no separate integration branch.
+- Each task agent makes its own worktree and branch from it:
+  ```sh
+  git worktree add ../chiaki-ng-ws<ID> -b <task branch> plan/qt-and-native-video
+  cd ../chiaki-ng-ws<ID> && git submodule update --init --recursive
+  ```
+- The coordinator merges each task branch into `plan/qt-and-native-video`. One PR goes from it
+  to `apple-fork` at the end, so the owner reviews the whole work together.
+
 ## 1. Rules of this plan
 
 1. One task = one agent = one file. Read `AGENTS.md` and `docs/PROCESS.md` first.
@@ -62,13 +75,12 @@ lib/  cli/  test/  macos/  cmake/  scripts/  third-party/ (nanopb, jerasure, gf-
 
 ## 6. Merge order and integration checks
 
-1. Merge Q1, Q2 and Q3 in any order into `remove-qt/integration`.
+1. Merge Q1, Q2 and Q3 in any order into `plan/qt-and-native-video`.
 2. Fresh build on a Mac **without Qt in the prefix path**: `scripts/build-macos.sh -b build-noqt`.
 3. Expect `113 of 113 (100%) tests successful` and `66 of 66` macOS tests.
 4. `ctest` in the build folder: `chiaki-render-test` passes.
 5. `ChiakiMac.app` starts on a test settings domain and finds the PS5.
-6. Merge order with the other plan: see `docs/native-video/README.md` §6. This plan goes
-   first into `apple-fork`, because native-video task X edits the same root files.
+6. Native-video task X starts only after Q1 is merged, because X edits the same root files.
 
 ## 7. Owner decisions (2026-12-04)
 

@@ -7,6 +7,19 @@ VideoToolbox decoder and a Metal renderer.
 
 Status: **reviewed** (2026-12-04). The owner accepted every recommendation in §8.
 
+
+## Branches (owner decision, 2026-12-04)
+
+- Both plans (`docs/remove-qt/`, `docs/native-video/`) use **one** base branch:
+  `plan/qt-and-native-video`. There is no separate integration branch.
+- Each task agent makes its own worktree and branch from it:
+  ```sh
+  git worktree add ../chiaki-ng-ws<ID> -b <task branch> plan/qt-and-native-video
+  cd ../chiaki-ng-ws<ID> && git submodule update --init --recursive
+  ```
+- The coordinator merges each task branch into `plan/qt-and-native-video`. One PR goes from it
+  to `apple-fork` at the end, so the owner reviews the whole work together.
+
 ## 1. Why one plan for the owner's items 2, 3 and 4
 
 - **Items 3 and 4 are one change.** Vulkan and MoltenVK are in the build only because
@@ -25,8 +38,8 @@ Status: **reviewed** (2026-12-04). The owner accepted every recommendation in §
 2. **The new path grows beside the old one.** Nothing old is deleted before wave 3. A
    setting chooses the path (C5). The owner compares both on the same PS5.
 3. `lib/` stays plain C. VideoToolbox, CoreMedia and CoreVideo are C APIs.
-4. Wave 3 (task X) runs only after plan `docs/remove-qt/` is merged, because X edits the same
-   root build files.
+4. Wave 3 (task X) runs only after remove-qt task Q1 is merged into
+   `plan/qt-and-native-video`, because X edits the same root build files.
 
 ## 3. What stays, what is new, what goes
 
@@ -147,8 +160,7 @@ decoder ("none") does not feed the Metal path.
 2. Merge D, M, U in any order. Build after each merge. Record the counts.
 3. The owner tests `ffmpeg-metal` and `native` against `placebo` (CHECKLIST.md).
 4. Merge P, then F.
-5. After `docs/remove-qt/` is merged into `apple-fork` and CHECKLIST passes: rebase nothing;
-   merge `apple-fork` into `native-video/integration`, then run X.
+5. After Q1 is merged and CHECKLIST passes, run X.
 6. Expected chiaki-unit count after X: `113 − 7 (test/ffmpegdecoder.c) + D's new tests`.
 
 ## 7. Risks

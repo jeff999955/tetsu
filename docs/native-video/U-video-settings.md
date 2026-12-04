@@ -4,7 +4,7 @@ One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) firs
 
 | | |
 |---|---|
-| Branch | `native-video/video-settings`, from `native-video/integration` after V0 |
+| Branch | `native-video/video-settings`, from `plan/qt-and-native-video` after V0 |
 | Worktree | `../chiaki-ng-wsU` |
 | Owns (edit only these) | `macos/Sources/SettingsUI/**`, `macos/Tests/SettingsUI/**` |
 | Must not edit | `macos/Sources/Core/**` (V0 wrote the keys) |

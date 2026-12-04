@@ -4,7 +4,7 @@ One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) firs
 
 | | |
 |---|---|
-| Branch | `native-video/post-processing`, from `native-video/integration` after M |
+| Branch | `native-video/post-processing`, from `plan/qt-and-native-video` after M |
 | Worktree | `../chiaki-ng-wsP` |
 | Owns (edit only these) | `macos/RenderMetal/src/**`, `macos/RenderMetal/shaders/**`, `macos/RenderMetal/tests/**` |
 | Must not edit | `macos/RenderMetal/include/**` |

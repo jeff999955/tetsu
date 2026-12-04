@@ -4,7 +4,7 @@ One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) firs
 
 | | |
 |---|---|
-| Branch | `native-video/skeleton`, from `native-video/integration` |
+| Branch | `native-video/skeleton`, from `plan/qt-and-native-video` |
 | Worktree | `../chiaki-ng-wsV0` |
 | Owns (edit only these) | the V0 row of README §4 |
 | Must not edit | `gui/`, root `CMakeLists.txt`, `scripts/`, `macos/Render/src/**`, `macos/Sources/SettingsUI/**`, `macos/Sources/Core/SettingsStore.swift`, `macos/Sources/Core/QtSettingsImport.swift`, `macos/Tests/Core/CoreTests.swift`, `macos/Sources/App/**` (remove-qt task Q3 owns them) |

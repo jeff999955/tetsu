@@ -4,7 +4,7 @@ One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) firs
 
 | | |
 |---|---|
-| Branch | `remove-qt/rename-import`, from `remove-qt/integration` |
+| Branch | `remove-qt/rename-import`, from `plan/qt-and-native-video` |
 | Worktree | `../chiaki-ng-wsQ3` |
 | Owns (edit only these) | `macos/Sources/Core/QtSettingsImport.swift` (renamed to `LegacySettingsImport.swift`), `macos/Sources/Core/SettingsStore.swift`, `macos/Sources/App/AppModel.swift`, `macos/Tests/Core/CoreTests.swift` |
 | Must not edit | every other file, also the fixtures and `macos/Sources/Core/SettingsStore+*.swift` |

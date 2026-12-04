@@ -4,7 +4,7 @@ One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) firs
 
 | | |
 |---|---|
-| Branch | `native-video/remove-old`, from `native-video/integration` after CHECKLIST passes and `apple-fork` (with remove-qt) is merged in |
+| Branch | `native-video/remove-old`, from `plan/qt-and-native-video` after CHECKLIST passes and Q1 is merged |
 | Worktree | `../chiaki-ng-wsX` |
 | Owns (edit only these) | `macos/Render/**`, `lib/src/ffmpegdecoder.c`, `lib/include/chiaki/ffmpegdecoder.h`, `lib/src/pidecoder.c`, `lib/include/chiaki/pidecoder.h`, `lib/CMakeLists.txt`, `test/ffmpegdecoder.c`, `test/CMakeLists.txt`, `test/main.c`, root `CMakeLists.txt`, `cmake/FindFFMPEG.cmake`, `scripts/build-macos.sh`, `macos/CMakeLists.txt`, `macos/Bridge/**`, `macos/Sources/Session/VideoPath.swift`, `macos/Sources/Core/**`, `macos/Sources/SettingsUI/**`, `macos/Tests/**`, `docs/ARCHITECTURE.md` |
 | Runs in parallel with | Nothing |

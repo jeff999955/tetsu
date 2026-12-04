@@ -4,7 +4,7 @@ One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) firs
 
 | | |
 |---|---|
-| Branch | `remove-qt/docs`, from `remove-qt/integration` |
+| Branch | `remove-qt/docs`, from `plan/qt-and-native-video` |
 | Worktree | `../chiaki-ng-wsQ2` |
 | Owns (edit only these) | `README.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, `.github/copilot-instructions.md` |
 | Must not edit | everything else, also `PLAN.md` and the record folders under `docs/` |
@@ -29,4 +29,4 @@ The documents describe `gui/` as a live part. After Q1 they are wrong.
 
 - `grep -n -i -E '\bqt\b|qml|gui/' AGENTS.md README.md docs/ARCHITECTURE.md .github/copilot-instructions.md`
   prints only the history lines that you name in your report.
-- No other file changed: `git diff --name-only remove-qt/integration...HEAD`.
+- No other file changed: `git diff --name-only plan/qt-and-native-video...HEAD`.
