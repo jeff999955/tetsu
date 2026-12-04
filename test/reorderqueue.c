@@ -222,6 +222,108 @@ static MunitResult test_reorder_queue_drop(const MunitParameter params[], void *
 	return MUNIT_OK;
 }
 
+static void drop_count(uint64_t seq_num, void *elem_user, void *cb_user)
+{
+	(*(uint64_t *)cb_user)++;
+}
+
+static MunitResult test_reorder_queue_burst_late(const MunitParameter params[], void *test_user)
+{
+	// As the Takion video queue: 512 entries, drop strategy BEGIN, pull after every push.
+	// A burst of 200 packets where packet 5 comes last loses nothing and keeps the order.
+	ChiakiReorderQueue queue;
+	ChiakiErrorCode err = chiaki_reorder_queue_init_16(&queue, 9, 0xff00);
+	munit_assert_int(err, ==, CHIAKI_ERR_SUCCESS);
+	chiaki_reorder_queue_set_drop_strategy(&queue, CHIAKI_REORDER_QUEUE_DROP_STRATEGY_BEGIN);
+	uint64_t drops = 0;
+	chiaki_reorder_queue_set_drop_cb(&queue, drop_count, &drops);
+
+	const uint64_t first = 0xff00; // wraps around 0xffff
+	const uint64_t burst = 200;
+	uint64_t pulled_count = 0;
+	for(uint64_t i=0; i<=burst; i++)
+	{
+		if(i == 5)
+			continue;
+		uint64_t n = i == burst ? 5 : i;
+		chiaki_reorder_queue_push(&queue, (ChiakiSeqNum16)(first + n), (void *)(size_t)n);
+		uint64_t seq_num;
+		void *user;
+		while(chiaki_reorder_queue_pull(&queue, &seq_num, &user))
+		{
+			munit_assert_uint64(seq_num, ==, (ChiakiSeqNum16)(first + pulled_count));
+			munit_assert_uint64((uint64_t)(size_t)user, ==, pulled_count);
+			pulled_count++;
+		}
+		if(i < 5)
+			munit_assert_uint64(pulled_count, ==, i + 1);
+		else if(i < burst)
+			munit_assert_uint64(pulled_count, ==, 5);
+	}
+	munit_assert_uint64(pulled_count, ==, burst);
+	munit_assert_uint64(drops, ==, 0);
+	munit_assert_uint64(queue.drop_count_late, ==, 0);
+	munit_assert_uint64(queue.drop_count_overflow, ==, 0);
+	munit_assert_uint64(chiaki_reorder_queue_count(&queue), ==, 0);
+
+	chiaki_reorder_queue_fini(&queue);
+	return MUNIT_OK;
+}
+
+static MunitResult test_reorder_queue_drop_counters(const MunitParameter params[], void *test_user)
+{
+	ChiakiReorderQueue queue;
+	ChiakiErrorCode err = chiaki_reorder_queue_init_16(&queue, 2, 10);
+	munit_assert_int(err, ==, CHIAKI_ERR_SUCCESS);
+	chiaki_reorder_queue_set_drop_strategy(&queue, CHIAKI_REORDER_QUEUE_DROP_STRATEGY_BEGIN);
+	uint64_t drops = 0;
+	chiaki_reorder_queue_set_drop_cb(&queue, drop_count, &drops);
+	munit_assert_uint64(queue.drop_count_late, ==, 0);
+	munit_assert_uint64(queue.drop_count_overflow, ==, 0);
+
+	// received twice: counted once as late
+	chiaki_reorder_queue_push(&queue, 11, (void *)1);
+	chiaki_reorder_queue_push(&queue, 11, (void *)1);
+	munit_assert_uint64(queue.drop_count_late, ==, 1);
+	munit_assert_uint64(queue.drop_count_overflow, ==, 0);
+	munit_assert_uint64(drops, ==, 1);
+
+	// too old: counted once as late
+	chiaki_reorder_queue_push(&queue, 9, (void *)1);
+	munit_assert_uint64(queue.drop_count_late, ==, 2);
+	munit_assert_uint64(queue.drop_count_overflow, ==, 0);
+	munit_assert_uint64(drops, ==, 2);
+
+	// queue holds 10 (missing) and 11; pushing 15 needs 10..15, more than 4 slots:
+	// the missing 10 goes without a count, the received 11 is counted once as overflow,
+	// then the empty queue moves to 15
+	chiaki_reorder_queue_push(&queue, 15, (void *)1);
+	munit_assert_uint64(queue.drop_count_late, ==, 2);
+	munit_assert_uint64(queue.drop_count_overflow, ==, 1);
+	munit_assert_uint64(drops, ==, 3);
+	munit_assert_uint64(queue.begin, ==, 15);
+	munit_assert_uint64(chiaki_reorder_queue_count(&queue), ==, 1);
+
+	// drop strategy END: 16 fits, 19 does not and is dropped, counted once as overflow
+	chiaki_reorder_queue_set_drop_strategy(&queue, CHIAKI_REORDER_QUEUE_DROP_STRATEGY_END);
+	chiaki_reorder_queue_push(&queue, 16, (void *)1);
+	munit_assert_uint64(drops, ==, 3);
+	chiaki_reorder_queue_push(&queue, 19, (void *)1);
+	munit_assert_uint64(queue.drop_count_late, ==, 2);
+	munit_assert_uint64(queue.drop_count_overflow, ==, 2);
+	munit_assert_uint64(drops, ==, 4);
+	munit_assert_uint64(chiaki_reorder_queue_count(&queue), ==, 2);
+
+	// an explicit drop and the drops in fini are not counted
+	chiaki_reorder_queue_drop(&queue, 1);
+	munit_assert_uint64(drops, ==, 5);
+	munit_assert_uint64(queue.drop_count_late, ==, 2);
+	munit_assert_uint64(queue.drop_count_overflow, ==, 2);
+
+	chiaki_reorder_queue_fini(&queue);
+	return MUNIT_OK;
+}
+
 
 MunitTest tests_reorder_queue[] = {
 	{
@@ -235,6 +337,22 @@ MunitTest tests_reorder_queue[] = {
 	{
 		"/reorder_queue_drop",
 		test_reorder_queue_drop,
+		NULL,
+		NULL,
+		MUNIT_TEST_OPTION_NONE,
+		NULL
+	},
+	{
+		"/reorder_queue_burst_late",
+		test_reorder_queue_burst_late,
+		NULL,
+		NULL,
+		MUNIT_TEST_OPTION_NONE,
+		NULL
+	},
+	{
+		"/reorder_queue_drop_counters",
+		test_reorder_queue_drop_counters,
 		NULL,
 		NULL,
 		MUNIT_TEST_OPTION_NONE,
