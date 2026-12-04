@@ -41,6 +41,12 @@ Metal renderer settings apply live.
 
 ## 3. Findings from the owner's tests
 
+- T stream (2026-12-04, `~/chiaki-x.log`, build `build-plan-x`): the owner says "very good".
+  Receive buffer 4194304 bytes. 0 `dropping AV`, 0 `FEC failed`, 1 corrupt frame (FEC repaired
+  it), `Takion AV drops: overflow 0, timeout-skip 8, late 0`. The F log (`~/chiaki-f.log`, about
+  8 times shorter) had 145 drops, 79 FEC failures, 298 corrupt-frame reports.
+  At start, 19 "Remote is already in use" answers, 1 s apart (F step 3), then the session started.
+
 - Decided (2026-12-04, coordinator's pick at the owner's request): T keeps an early skip of a
   missing packet, made because the queue was full, in `overflow`. `timeout-skip` counts only
   skips after the full 16 ms. So `overflow` > 0 means the queue is too small; `timeout-skip`
