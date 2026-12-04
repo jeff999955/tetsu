@@ -30,6 +30,7 @@
  */
 
 #import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import <CoreVideo/CoreVideo.h>
 #import <Metal/Metal.h>
 #import <MetalFX/MetalFX.h>
@@ -38,7 +39,6 @@
 
 #include "metal_render_internal.h"
 
-#include <dlfcn.h>
 #include <math.h>
 #include <pthread.h>
 #include <string.h>
@@ -78,67 +78,23 @@ void chiaki_mtl_set_resource_dir(const char *dir)
 @end
 
 /* ------------------------------------------------------------------------------------------
- * CoreGraphics at run time
- *
- * RenderMetal/CMakeLists.txt does not link CoreGraphics (the app gets it through AppKit,
- * chiaki-metal-render-test does not). QuartzCore loads CoreGraphics, so the few functions
- * that the renderer needs are looked up with dlsym. With CoreGraphics in the link line,
- * these could be direct calls.
+ * Colour spaces (CoreGraphics is in the link line of CChiakiMetalRender)
  * ------------------------------------------------------------------------------------------ */
-
-static void *cg_symbol(const char *name)
-{
-	void *sym = dlsym(RTLD_DEFAULT, name);
-	if(sym)
-		return sym;
-	void *handle = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_LAZY);
-	return handle ? dlsym(handle, name) : NULL;
-}
-
-static CFStringRef cg_colorspace_name(CGColorSpaceRef cs)
-{
-	static CFStringRef (*fn)(CGColorSpaceRef);
-	if(!fn)
-		fn = (CFStringRef (*)(CGColorSpaceRef))cg_symbol("CGColorSpaceGetName");
-	return fn && cs ? fn(cs) : NULL;
-}
-
-typedef CGColorSpaceRef (*CgCreateWithNameFn)(CFStringRef);
-typedef CGColorSpaceRef (*CgCreateCalibratedFn)(const CGFloat *white, const CGFloat *black,
-	const CGFloat *gamma, const CGFloat *matrix);
-
-/* The value of a CoreGraphics CFStringRef constant (kCGColorSpace*), or NULL. */
-static CFStringRef cg_constant(const char *name)
-{
-	CFStringRef *p = (CFStringRef *)cg_symbol(name);
-	return p ? *p : NULL;
-}
 
 /* The layer colour space of an output kind (retained), or NULL. SDR: BT.1886 as a pure
  * gamma 2.4 (like libplacebo's default BT.1886 with a black display). */
 static CGColorSpaceRef output_colorspace(ChiakiMtlOutputKind kind)
 {
-	static CgCreateWithNameFn create_named;
-	static CgCreateCalibratedFn create_calibrated;
-	if(!create_named)
-		create_named = (CgCreateWithNameFn)cg_symbol("CGColorSpaceCreateWithName");
-	if(!create_calibrated)
-		create_calibrated = (CgCreateCalibratedFn)cg_symbol("CGColorSpaceCreateCalibratedRGB");
 	switch(kind)
 	{
 		case CHIAKI_MTL_OUTPUT_PQ:
+			return CGColorSpaceCreateWithName(kCGColorSpaceITUR_2100_PQ);
 		case CHIAKI_MTL_OUTPUT_HLG:
-		{
-			CFStringRef name = cg_constant(kind == CHIAKI_MTL_OUTPUT_PQ
-				? "kCGColorSpaceITUR_2100_PQ" : "kCGColorSpaceITUR_2100_HLG");
-			return create_named && name ? create_named(name) : NULL;
-		}
+			return CGColorSpaceCreateWithName(kCGColorSpaceITUR_2100_HLG);
 		case CHIAKI_MTL_OUTPUT_SDR_2020:
 		case CHIAKI_MTL_OUTPUT_SDR_709:
 		default:
 		{
-			if(!create_calibrated)
-				return NULL;
 			double m[9];
 			chiaki_mtl_rgb_to_xyz(kind == CHIAKI_MTL_OUTPUT_SDR_2020, m);
 			CGFloat matrix[9];
@@ -147,7 +103,7 @@ static CGColorSpaceRef output_colorspace(ChiakiMtlOutputKind kind)
 			const CGFloat white[3] = { (CGFloat)(0.3127 / 0.3290), 1.0, (CGFloat)((1.0 - 0.3127 - 0.3290) / 0.3290) };
 			const CGFloat black[3] = { 0.0, 0.0, 0.0 };
 			const CGFloat gamma[3] = { 2.4, 2.4, 2.4 };
-			return create_calibrated(white, black, gamma, matrix);
+			return CGColorSpaceCreateCalibratedRGB(white, black, gamma, matrix);
 		}
 	}
 }
@@ -1155,30 +1111,44 @@ void chiaki_mtl_test_layer_destroy(void *layer)
 	}
 }
 
+/* The CoreGraphics colour space constant of its name (the names that
+ * chiaki-metal-render-test passes), or NULL. */
+static CFStringRef test_colorspace_constant(const char *name)
+{
+	static const struct { const char *name; const CFStringRef *value; } table[] = {
+		{ "kCGColorSpaceSRGB", &kCGColorSpaceSRGB },
+		{ "kCGColorSpaceLinearSRGB", &kCGColorSpaceLinearSRGB },
+		{ "kCGColorSpaceExtendedLinearSRGB", &kCGColorSpaceExtendedLinearSRGB },
+		{ "kCGColorSpaceExtendedSRGB", &kCGColorSpaceExtendedSRGB },
+		{ "kCGColorSpaceDisplayP3", &kCGColorSpaceDisplayP3 },
+		{ "kCGColorSpaceITUR_709", &kCGColorSpaceITUR_709 },
+		{ "kCGColorSpaceITUR_2020", &kCGColorSpaceITUR_2020 },
+		{ "kCGColorSpaceITUR_2100_PQ", &kCGColorSpaceITUR_2100_PQ },
+		{ "kCGColorSpaceITUR_2100_HLG", &kCGColorSpaceITUR_2100_HLG },
+	};
+	for(size_t i = 0; name && i < sizeof(table) / sizeof(table[0]); i++)
+		if(strcmp(table[i].name, name) == 0)
+			return *table[i].value;
+	return NULL;
+}
+
 bool chiaki_mtl_test_convert_color(ChiakiMtlOutputKind src_kind, const char *dst_name, const double rgb[3],
 	double out[3])
 {
-	CgCreateWithNameFn create_named = (CgCreateWithNameFn)cg_symbol("CGColorSpaceCreateWithName");
-	CGColorRef (*color_create)(CGColorSpaceRef, const CGFloat *) =
-		(CGColorRef (*)(CGColorSpaceRef, const CGFloat *))cg_symbol("CGColorCreate");
-	CGColorRef (*match)(CGColorSpaceRef, CGColorRenderingIntent, CGColorRef, CFDictionaryRef) =
-		(CGColorRef (*)(CGColorSpaceRef, CGColorRenderingIntent, CGColorRef, CFDictionaryRef))
-		cg_symbol("CGColorCreateCopyByMatchingToColorSpace");
-	const CGFloat *(*components)(CGColorRef) = (const CGFloat *(*)(CGColorRef))cg_symbol("CGColorGetComponents");
-	CFStringRef name = cg_constant(dst_name);
-	if(!create_named || !color_create || !match || !components || !name)
+	CFStringRef name = test_colorspace_constant(dst_name);
+	if(!name)
 		return false;
 	CGColorSpaceRef src = output_colorspace(src_kind);
-	CGColorSpaceRef dst = create_named(name);
+	CGColorSpaceRef dst = CGColorSpaceCreateWithName(name);
 	bool ok = false;
 	if(src && dst)
 	{
 		const CGFloat in[4] = { (CGFloat)rgb[0], (CGFloat)rgb[1], (CGFloat)rgb[2], 1.0 };
-		CGColorRef c = color_create(src, in);
-		CGColorRef m = c ? match(dst, kCGRenderingIntentDefault, c, NULL) : NULL;
+		CGColorRef c = CGColorCreate(src, in);
+		CGColorRef m = c ? CGColorCreateCopyByMatchingToColorSpace(dst, kCGRenderingIntentDefault, c, NULL) : NULL;
 		if(m)
 		{
-			const CGFloat *v = components(m);
+			const CGFloat *v = CGColorGetComponents(m);
 			for(int i = 0; i < 3; i++)
 				out[i] = (double)v[i];
 			ok = true;
@@ -1207,7 +1177,7 @@ void chiaki_mtl_test_layer_info(void *layer_ptr, ChiakiMtlTestLayerInfo *out)
 		out->wants_edr = layer.wantsExtendedDynamicRangeContent;
 		out->has_edr_metadata = layer.EDRMetadata != nil;
 		CGColorSpaceRef cs = layer.colorspace;
-		CFStringRef name = cg_colorspace_name(cs);
+		CFStringRef name = cs ? CGColorSpaceGetName(cs) : NULL;
 		if(name)
 			CFStringGetCString(name, out->colorspace, sizeof(out->colorspace), kCFStringEncodingUTF8);
 		else if(cs)

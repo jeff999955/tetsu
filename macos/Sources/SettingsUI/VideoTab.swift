@@ -22,15 +22,17 @@ extension SettingsUI {
 							}
 						}
 					}
-					Row("Hardware Decoder:", default: "(Auto)") {
-						Picker("", selection: decoderBinding) {
-							ForEach(Decoders.available, id: \.self) { name in
-								Text(name).tag(name)
+					// No Zero-Copy toggle: it had no effect on any pipeline. useZeroCopy and its
+					// key stay until task X removes FFmpeg.
+					if VideoPipelineValues.showsHardwareDecoder(settings) {
+						Row("Hardware Decoder:", default: "(Auto)") {
+							Picker("", selection: decoderBinding) {
+								ForEach(Decoders.available, id: \.self) { name in
+									Text(name).tag(name)
+								}
 							}
+							.fixedSize()
 						}
-						.fixedSize()
-						Text("Zero-Copy")
-						Toggle("", isOn: $settings.useZeroCopy)
 					}
 					Row("Toggle Fullscreen on Double-click:", default: "(Unchecked)") {
 						Toggle("", isOn: $settings.fullscreenDoubleClick)
@@ -161,6 +163,12 @@ extension SettingsUI {
 		/// The "Metal Renderer Settings: Open" row shows for ffmpeg-metal and native.
 		@MainActor static func showsMetalRows(_ s: SettingsStore) -> Bool {
 			s.videoPipeline != .placebo
+		}
+
+		/// The "Hardware Decoder" row is for FFmpeg; the native pipeline decodes with
+		/// VideoToolbox, so the row hides there.
+		@MainActor static func showsHardwareDecoder(_ s: SettingsStore) -> Bool {
+			s.videoPipeline != .native
 		}
 
 		/// ffmpeg-metal with the software decoder ("none") falls back to placebo (C4).

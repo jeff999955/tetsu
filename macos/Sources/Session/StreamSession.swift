@@ -415,8 +415,10 @@ extension Session {
 	enum RetryPolicy {
 		/// SESSION_RETRY_SECONDS.
 		static let retrySeconds: TimeInterval = 20
-		/// Qt passes SESSION_RETRY_SECONDS / 3 (integer 6) to a millisecond timer: 6 ms.
-		static let retryDelay: TimeInterval = 0.006
+		/// The pause before the next try. Qt passed SESSION_RETRY_SECONDS / 3 (6) to a
+		/// millisecond timer, so it retried every 6 ms while the PS5 answered "Remote is
+		/// already in use" (357 tries in the owner's test). 1 s gives the PS5 time to free it.
+		static let retryDelay: TimeInterval = 1
 
 		/// Start again after an error quit that came before the first connect, within 20 s of
 		/// the first start.
@@ -572,6 +574,11 @@ extension Session {
 			// The decoder comes first, as in the Qt constructor (streamsession.cpp:198).
 			let video = try VideoDecoder(config: config, log: log, slot: renderer, user: user)
 			self.video = video
+			// One line per stream with the pipeline after the fallback checks. os.Logger lines
+			// do not reach the terminal, so the line also goes to stderr.
+			let pipelineLine = "Video pipeline: \(video.choice.pipeline.rawValue)"
+			AppLog.app.notice("\(pipelineLine, privacy: .public)")
+			FileHandle.standardError.write(Data("[ChiakiMac] [I] \(pipelineLine)\n".utf8))
 
 			let err = chiaki_session_init(session, &ci, log.pointer)
 			guard err == CHIAKI_ERR_SUCCESS else {

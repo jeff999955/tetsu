@@ -38,6 +38,7 @@ target_include_directories(CChiakiMetalRender PRIVATE "${CMAKE_CURRENT_SOURCE_DI
 target_link_libraries(CChiakiMetalRender PUBLIC
 	chiaki-lib
 	"-framework Foundation"
+	"-framework CoreGraphics"
 	"-framework QuartzCore"
 	"-framework CoreVideo"
 	"-framework Metal"

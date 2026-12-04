@@ -72,6 +72,11 @@ enum CoreTests {
 			try expectEqual(s.sZoomFactor, -1)
 			try expectEqual(s.packetLossReportedMax, 0.05)
 			try expectEqual(s.wifiDroppedNotif, 3)
+			// Not Qt's default (false): task F of docs/native-video turns it on
+			try expectEqual(s.iDROnFECFailureEnabled, true)
+			s.setRawValue(false, "settings.idr_on_fec_failure")
+			try expectEqual(s.iDROnFECFailureEnabled, false)
+			s.setRawValue(nil, "settings.idr_on_fec_failure")
 			try expectEqual(s.noiseSuppressLevel, 6)
 			try expectEqual(s.echoSuppressLevel, 30)
 			try expectEqual(s.dpadTouchIncrement, 30)
