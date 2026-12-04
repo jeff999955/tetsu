@@ -30,11 +30,11 @@ Line counts are from `wc -l` on this branch.
 
 | Part | Lines | Role |
 |---|---|---|
-| `lib/` core protocol | 18,081 (+3,850 headers) | Everything needed to talk to a PS4/PS5. Plain C, no UI. |
+| `lib/` core protocol | 16,766 (+3,191 headers) | Everything needed to talk to a PS4/PS5. Plain C, no UI. |
 | `lib/` helpers | 354 FFmpeg, 218 opus | Optional decoders. |
 | `gui/` C++ and Obj-C | 23,331 | The Qt app. `qmlmainwindow.cpp` alone is 7,764 (window plus renderer). |
 | `gui/` QML | 11,270 | Screens. `SettingsDialog.qml` is 3,248. |
-| `test/` | 2,879 | Unit tests over `lib/`: 125 runs, the baseline oracle. |
+| `test/` | 2,522 | Unit tests over `lib/`: 113 runs, the baseline oracle. |
 
 **The key boundary is `lib/`'s public API.** `lib/` hands out compressed video, decoded
 audio and events through callbacks, and takes controller state in. It knows nothing about
@@ -60,7 +60,7 @@ screens, decoders or audio devices, except through the optional helpers. Any fro
 | Helpers | `ffmpegdecoder.c`, `opusdecoder.c`, `opusencoder.c` | FFmpeg video decoding (hardware where possible), Opus audio. |
 | Platform | `thread.c`, `sock.c`, `stoppipe.c`, `time.c`, `log.c` | pthreads, BSD sockets, a self-pipe plus `select()` to interrupt blocking waits, clocks, logging. |
 
-### 2.2 Session lifecycle (`session_thread_func`, `session.c:430`)
+### 2.2 Session lifecycle (`session_thread_func`, `session.c:385`)
 
 1. Session request over HTTP. On an RP-version mismatch, retry with the console's version.
 2. Init `rpcrypt` with the nonce and the "morning" key from registration.
@@ -97,13 +97,13 @@ frontend must hand frames and events over to its own threads itself.
 
 | Class | File | Role |
 |---|---|---|
-| `QmlBackend` | `qmlbackend.cpp` (2,522) | Bridge between QML and everything else: hosts, discovery, registration, wake, PSN tokens and remote hosts, starting a stream. Also the WebEngine request interceptor for the PSN login view. |
+| `QmlBackend` | `qmlbackend.cpp` (1,933) | Bridge between QML and everything else: hosts, discovery, registration, wake, PSN login for the account ID, starting a stream. Also the WebEngine request interceptor for the PSN login view. |
 | `StreamSession` | `streamsession.cpp` (2,303) | Owns one `ChiakiSession`. Builds the connect info, creates the FFmpeg decoder, plays audio (SDL2), runs DualSense haptics through the controller's USB audio device, the mic path with speexdsp echo cancelling, keyboard and mouse to controller mapping. |
 | `QmlMainWindow` | `qmlmainwindow.cpp` (7,764) | The window. Hosts QML on a `QQuickWindow` and renders video with libplacebo on Vulkan (through MoltenVK on Apple) or OpenGL, with a fallback between them. Most of the file is renderer setup, frame pacing and latency statistics. |
 | `ControllerManager`, `Controller` | `controllermanager.cpp` (984) | SDL2 game controllers: buttons, sticks, touchpad, gyro and accelerometer, rumble, DualSense trigger effects (`SDL_GameControllerSendEffect`). |
 | `Settings`, `QmlSettings` | `settings.cpp` (2,503), `qmlsettings.cpp` (2,068) | All settings and profiles in `QSettings`; registered hosts with their keys; QML-facing wrapper. |
 | `DiscoveryManager` | `discoverymanager.cpp` | Wraps `chiaki_discovery_service` for the host list. |
-| `PSNAccountID`, `PSNToken`, `JsonRequester` | `psn*.cpp`, `jsonrequester.cpp` | OAuth with Sony through Qt Network: account id, access and refresh tokens. |
+| `PSNAccountID`, `JsonRequester` | `psnaccountid.cpp`, `jsonrequester.cpp` | OAuth with Sony through Qt Network: exchanges the login code for the account ID. No token is stored. |
 | `MacWakeSleep` | `macWakeSleep.cpp` | Reacts to the Mac sleeping and waking. |
 | `macMicPermission` | `macMicPermission.m` | Asks macOS for microphone access. The app's only Obj-C. |
 | Others | `sessionlog.cpp`, `qmlsvgprovider.cpp`, `qmlcontroller.cpp`, `host.cpp` | Logs, icons, QML controller navigation, host data. |
@@ -213,5 +213,5 @@ It drops FFmpeg, libplacebo, Vulkan, MoltenVK, SDL2, speexdsp and Qt.
    `AVSampleBufferDisplayLayer`; SDL2 audio → AVAudioEngine; OpenSSL → CommonCrypto plus
    secp256k1 (expected to be easy, §4.1).
 3. ~~Remote play over the internet~~: **decided 2026-12-03, removed** (§4.2).
-4. **Keep `lib/` in C?** Recommended: yes. It is portable, tested (125 runs), and native
+4. **Keep `lib/` in C?** Recommended: yes. It is portable, tested (113 runs), and native
    code can call it directly. Replace what is around it, not the protocol.

@@ -72,8 +72,13 @@ Leftover grep, run from the repo root:
 
 ```sh
 grep -rniE "holepunch|rudp|psn_token|refresh_token|curl|json_object|event2|miniupnpc|chiaki_aia" \
-  lib gui cli test cmake CMakeLists.txt third-party/CMakeLists.txt scripts/build-macos.sh
+  lib gui cli test cmake CMakeLists.txt third-party/CMakeLists.txt scripts/build-macos.sh \
+  --exclude='*.svg' --exclude=fec_test_cases.inl --exclude-dir=munit | grep -v HOSTUNREACH
 ```
+
+The exclusions remove false matches that are not code: base64 image data in
+`gui/res/chiaking_macos.svg`, base64 test data in `test/fec_test_cases.inl`, the munit
+submodule's CI script, and the `EHOSTUNREACH` errno names in `lib/src/stoppipe.c`.
 
 ## Overall expected result
 

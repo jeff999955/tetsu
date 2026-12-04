@@ -51,9 +51,8 @@ endif()
 target_link_libraries(OpenSSL_Crypto INTERFACE crypto ssl)
 target_include_directories(OpenSSL_Crypto INTERFACE "${OPENSSL_INSTALL_DIR}/include")
 
-# Create standard OpenSSL::* IMPORTED INTERFACE targets for find_package(OpenSSL) consumers
-# (e.g. bundled curl). Using IMPORTED INTERFACE avoids file-existence checks that IMPORTED
-# STATIC would require, and IMPORTED targets are excluded from curl's export sets.
+# Create standard OpenSSL::* IMPORTED INTERFACE targets for find_package(OpenSSL) consumers.
+# Using IMPORTED INTERFACE avoids file-existence checks that IMPORTED STATIC would require.
 file(MAKE_DIRECTORY "${OPENSSL_INSTALL_DIR}/include")
 
 if(NOT TARGET OpenSSL::Crypto)
