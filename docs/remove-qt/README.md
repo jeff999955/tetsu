@@ -4,7 +4,7 @@ Written 2026-12-04. Owner decision: PLAN §4 "macOS frontend" and PLAN Step 4b.
 PARITY.md of `docs/native-macos-ui/` passes. `ChiakiMac.app` replaces the Qt app.
 This plan deletes `gui/` and every Qt part of the build.
 
-Status: **reviewed** (2026-12-04). The owner's decisions are in §7.
+Status: **done** on `plan/qt-and-native-video` (2026-12-04). The owner's decisions are in §7.
 
 
 ## Branches (owner decision, 2026-12-04)
@@ -94,6 +94,9 @@ These are settled. Do not reopen them.
 | QD4 | The `cpp-steam-tools` submodule | Delete it. |
 
 ## 8. Checks that only the owner can do
+
+Result 2026-12-04: the owner streamed with `build-plan-q` (Q1, Q2 and Q3 merged). Host list,
+stream, video, sound and controller work. Unit tests 113 of 113, macOS tests 70 of 70.
 
 - Stream once with `ChiakiMac.app` from the new build.
 - Remove Qt from the Mac (`brew uninstall qt@6`) if the owner wants. The build no longer needs it.
