@@ -21,12 +21,20 @@ file(GLOB CHIAKI_METAL_RENDER_SHADERS CONFIGURE_DEPENDS
 file(GLOB CHIAKI_METAL_RENDER_TEST_SOURCES CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/tests/*.c")
 
-enable_language(OBJC)
+# The .m files compile as C with clang's -x objective-c and ARC. enable_language(OBJC) is not
+# used: it would also claim gui/src/macMicPermission.m, whose folder does not enable OBJC,
+# and the configure step fails (CMAKE_OBJC_COMPILE_OBJECT not set).
+set(_chiaki_metal_objc_sources ${CHIAKI_METAL_RENDER_SOURCES})
+list(FILTER _chiaki_metal_objc_sources INCLUDE REGEX "\\.m$")
+if(_chiaki_metal_objc_sources)
+	set_source_files_properties(${_chiaki_metal_objc_sources} PROPERTIES
+		LANGUAGE C
+		COMPILE_OPTIONS "-x;objective-c;-fobjc-arc")
+endif()
 
 add_library(CChiakiMetalRender STATIC ${CHIAKI_METAL_RENDER_SOURCES})
 target_include_directories(CChiakiMetalRender PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_include_directories(CChiakiMetalRender PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_compile_options(CChiakiMetalRender PRIVATE "$<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>")
 target_link_libraries(CChiakiMetalRender PUBLIC
 	chiaki-lib
 	"-framework Foundation"
