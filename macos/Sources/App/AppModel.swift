@@ -24,8 +24,8 @@ final class AppModel: AppNavigating {
 			// A test domain: never copy the owner's real Qt settings (pairing keys, PSN
 			// account ID) into it.
 			AppLog.app.notice("Settings domain \(suite, privacy: .public) from \(SettingsStore.suiteEnvironmentVariable, privacy: .public); the Qt import is skipped")
-		} else if !settings.importedFromQt {
-			settings.importFromQt()
+		} else if !settings.importedLegacySettings {
+			settings.importLegacySettings()
 		}
 		settings.initializePlaceboDefaultsIfNeeded()
 		self.settings = settings

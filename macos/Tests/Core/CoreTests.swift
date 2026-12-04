@@ -38,7 +38,7 @@ enum CoreTests {
 		try body(store)
 	}
 
-	static var fixtures: QtSettingsSource {
+	static var fixtures: LegacySettingsSource {
 		.directory(TestEnvironment.fixturesURL)
 	}
 
@@ -98,7 +98,7 @@ enum CoreTests {
 			try expectEqual(s.currentProfile, "")
 			try expectEqual(s.profiles, [])
 			try expectEqual(s.registeredHosts, [])
-			try expectEqual(s.importedFromQt, false)
+			try expectEqual(s.importedLegacySettings, false)
 			// Reading never writes
 			try expect(s.dictionaryRepresentation().isEmpty, "a getter wrote a key")
 		}
@@ -130,7 +130,7 @@ enum CoreTests {
 	@MainActor
 	static func importRegisteredHost() throws {
 		try withScratchStore { s in
-			try expect(s.importFromQt(from: fixtures), "first import returned false")
+			try expect(s.importLegacySettings(from: fixtures), "first import returned false")
 			let hosts = s.registeredHosts
 			try expectEqual(hosts.count, 1)
 			let h = hosts[0]
@@ -151,7 +151,7 @@ enum CoreTests {
 	@MainActor
 	static func importArrays() throws {
 		try withScratchStore { s in
-			s.importFromQt(from: fixtures)
+			s.importLegacySettings(from: fixtures)
 			try expectEqual(s.rawValue("registered_hosts.size") as? Int, 1)
 			try expectEqual(s.manualHosts, [ManualHost(id: 0, host: "192.0.2.10", registered: true, registeredMac: Data([0x02, 0, 0, 0, 0, 0x01]))])
 			try expectEqual(s.hiddenHosts, [HiddenHost(serverMac: Data([0x02, 0, 0, 0, 0, 0x02]), serverNickname: "PS4-HIDDEN")])
@@ -165,7 +165,7 @@ enum CoreTests {
 	@MainActor
 	static func importProfile() throws {
 		try withScratchStore { s in
-			s.importFromQt(from: fixtures)
+			s.importLegacySettings(from: fixtures)
 			try expectEqual(s.rawValue("profile_data.Couch.settings.bitrate_local_ps5") as? Int, 15000)
 			// Default profile
 			try expectEqual(s.bitrateLocalPS5, 30000)
@@ -194,7 +194,7 @@ enum CoreTests {
 	@MainActor
 	static func importPlacebo() throws {
 		try withScratchStore { s in
-			s.importFromQt(from: fixtures)
+			s.importLegacySettings(from: fixtures)
 			try expectEqual(s.rawValue("placebo_settings.deband") as? String, "no")
 			try expectEqual(s.placeboDebandEnabled, false)
 			try expectEqual(s.placeboUpscaler, .fsr)
@@ -218,7 +218,7 @@ enum CoreTests {
 	@MainActor
 	static func importQtStringForms() throws {
 		try withScratchStore { s in
-			s.importFromQt(from: fixtures)
+			s.importLegacySettings(from: fixtures)
 			// @ByteArray(...) becomes Data
 			try expectEqual(s.rawValue("settings.auto_connect_mac") as? Data, Data("ABCDEF".utf8))
 			try expectEqual(s.autoConnectMac, Data("ABCDEF".utf8))
@@ -232,20 +232,20 @@ enum CoreTests {
 			try expectEqual(s.resolutionRemotePS5, .p540)
 			try expectEqual(s.addSteamShortcutAsk, false)
 		}
-		try expectEqual(QtValue.byteArray(fromQtString: "@ByteArray()"), Data())
-		try expectEqual(QtValue.byteArray(fromQtString: "plain"), nil)
+		try expectEqual(LegacyValue.byteArray(fromQtString: "@ByteArray()"), Data())
+		try expectEqual(LegacyValue.byteArray(fromQtString: "plain"), nil)
 	}
 
 	@MainActor
 	static func secondImportChangesNothing() throws {
 		try withScratchStore { s in
-			try expect(s.importFromQt(from: fixtures))
-			try expectEqual(s.importedFromQt, true)
+			try expect(s.importLegacySettings(from: fixtures))
+			try expectEqual(s.importedLegacySettings, true)
 			let first = s.dictionaryRepresentation() as NSDictionary
 			// Change a value after the import: a second import must not reset it
 			s.bitrateLocalPS5 = 12345
 			let changed = s.dictionaryRepresentation() as NSDictionary
-			try expect(!s.importFromQt(from: fixtures), "second import returned true")
+			try expect(!s.importLegacySettings(from: fixtures), "second import returned true")
 			try expect(s.dictionaryRepresentation() as NSDictionary == changed, "second import changed the domain")
 			try expect(first != changed)
 			try expectEqual(s.bitrateLocalPS5, 12345)
@@ -258,12 +258,12 @@ enum CoreTests {
 			.filter { $0.pathExtension == "plist" }
 		let before = try files.map { try Data(contentsOf: $0) }
 		var domainsRead: [String] = []
-		let source = QtSettingsSource { domain in
+		let source = LegacySettingsSource { domain in
 			domainsRead.append(domain)
 			return fixtures.readDomain(domain)
 		}
 		try withScratchStore { s in
-			s.importFromQt(from: source)
+			s.importLegacySettings(from: source)
 		}
 		let after = try files.map { try Data(contentsOf: $0) }
 		try expect(before == after, "a fixture file changed")
