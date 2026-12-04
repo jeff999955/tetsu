@@ -5,17 +5,25 @@ import SwiftUI
 extension SettingsUI {
 	struct AudioWifiTab: View {
 		@Bindable var settings: SettingsStore
+		#if os(macOS)
 		/// The only owner of the audio device lists (contract C7).
 		private let sdl = SDLRuntime.shared
+		private var audioOutputDevices: [String] { sdl.audioOutputDevices }
+		private var audioInputDevices: [String] { sdl.audioInputDevices }
+		#else
+		// iPadOS picks the route itself (AVAudioSession): only "Auto" (task A)
+		private var audioOutputDevices: [String] { [] }
+		private var audioInputDevices: [String] { [] }
+		#endif
 
 		var body: some View {
 			Form {
 				Section {
 					Row("Output Device:", default: "(Auto)") {
-						devicePicker(\.audioOutDevice, devices: sdl.audioOutputDevices)
+						devicePicker(\.audioOutDevice, devices: audioOutputDevices)
 					}
 					Row("Input Device:", default: "(Auto)") {
-						devicePicker(\.audioInDevice, devices: sdl.audioInputDevices)
+						devicePicker(\.audioInDevice, devices: audioInputDevices)
 					}
 					SliderRow("Audio Buffer Size:",
 						value: Binding(
@@ -59,7 +67,9 @@ extension SettingsUI {
 				}
 			}
 			.formStyle(.grouped)
+			#if os(macOS)
 			.onAppear { sdl.refreshAudioDevices() }
+			#endif
 		}
 
 		/// "Auto" stores "". A stored device that is not connected stays selectable.

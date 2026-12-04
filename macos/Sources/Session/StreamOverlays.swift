@@ -1,6 +1,8 @@
 // Overlays and dialogs of the stream screen (gui/src/qml/StreamView.qml).
 
+#if os(macOS)
 import AppKit
+#endif
 import SwiftUI
 import CChiaki
 
@@ -20,6 +22,7 @@ extension Session {
 		}
 
 		static func show(_ reason: StreamQuitReason) {
+			#if os(macOS)
 			let alert = NSAlert()
 			alert.alertStyle = .warning
 			alert.messageText = "Session has quit"
@@ -30,6 +33,10 @@ extension Session {
 			} else {
 				AppLog.app.error("\(message(for: reason), privacy: .public)")
 			}
+			#else
+			// The iPad's quit dialog is task H's (Platform/iOS/Hosts)
+			AppLog.app.error("\(message(for: reason), privacy: .public)")
+			#endif
 		}
 	}
 }
