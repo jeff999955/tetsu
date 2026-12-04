@@ -58,6 +58,32 @@ uint8_t chiaki_mtl_effective_matrix(const ChiakiVideoColor *c);
 bool chiaki_mtl_yuv_convert_init(ChiakiMtlYuvConvert *out, const ChiakiVideoColor *c,
 	unsigned bit_depth, uint32_t luma_width);
 
+/* What the layer shows (VD6). The shader output is R'G'B' in the frame's transfer; the layer
+ * colour space tells macOS how to show it. No tone mapping in the renderer. */
+typedef enum chiaki_mtl_output_kind_t
+{
+	CHIAKI_MTL_OUTPUT_SDR_709 = 0,  /* BT.709 primaries, BT.1886 (gamma 2.4), BGRA8 */
+	CHIAKI_MTL_OUTPUT_SDR_2020 = 1, /* BT.2020 primaries, BT.1886 (gamma 2.4), BGRA8 */
+	CHIAKI_MTL_OUTPUT_PQ = 2,       /* ITU-R BT.2100 PQ, RGBA16Float, EDR, HDR10 metadata */
+	CHIAKI_MTL_OUTPUT_HLG = 3       /* ITU-R BT.2100 HLG, RGBA16Float, EDR */
+} ChiakiMtlOutputKind;
+
+ChiakiMtlOutputKind chiaki_mtl_output_kind(const ChiakiVideoColor *c);
+
+static inline bool chiaki_mtl_output_is_hdr(ChiakiMtlOutputKind k)
+{
+	return k == CHIAKI_MTL_OUTPUT_PQ || k == CHIAKI_MTL_OUTPUT_HLG;
+}
+
+/* The HDR10 static metadata as the SEI payloads that CAEDRMetadata takes (big-endian):
+ * mdcv: mastering display colour volume (H.265 D.2.28; primaries in the order G, B, R),
+ * clli: content light level information (D.2.35). */
+void chiaki_mtl_hdr10_sei(const ChiakiVideoHdrMetadata *m, uint8_t mdcv[24], uint8_t clli[4]);
+
+/* RGB to XYZ (D65 white, Y of white = 1) of BT.709 or BT.2020 primaries, in the order that
+ * CGColorSpaceCreateCalibratedRGB takes: Xr, Yr, Zr, Xg, Yg, Zg, Xb, Yb, Zb. */
+void chiaki_mtl_rgb_to_xyz(bool bt2020, double m[9]);
+
 /* ------------------------------------------------------------------------------------------
  * Geometry (geometry.c)
  * ------------------------------------------------------------------------------------------ */
@@ -119,7 +145,7 @@ typedef struct chiaki_mtl_test_layer_info_t
 	bool display_sync;
 	bool wants_edr;
 	bool has_edr_metadata;
-	char colorspace[96];       /* CGColorSpace name, "" if none or unnamed */
+	char colorspace[96];       /* CGColorSpace name, "" if none, "(unnamed)" */
 } ChiakiMtlTestLayerInfo;
 
 void chiaki_mtl_test_layer_info(void *layer, ChiakiMtlTestLayerInfo *out);

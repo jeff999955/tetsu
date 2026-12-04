@@ -10,6 +10,10 @@
  * Frame path: CVPixelBuffer planes -> CVMetalTextureCache textures (no copy) -> YUV to R'G'B'
  * in chiaki_mtl_yuv_fragment -> drawable of the CAMetalLayer.
  *
+ * Colour (VD6): the shader writes R'G'B' in the frame's own transfer. configure_layer sets
+ * the layer's colour space to match (BT.1886 gamma 2.4 for SDR, BT.2100 PQ or HLG with EDR
+ * and RGBA16Float for HDR) and the HDR10 metadata. macOS does the tone mapping.
+ *
  * Threads (C3, as C4 of docs/native-macos-ui/README.md):
  * - present_frame (any thread) puts the frame into one pending slot and wakes the render
  *   thread. It never blocks: the caller holds the app's renderer slot lock. A frame that is
@@ -69,6 +73,60 @@ static CFStringRef cg_colorspace_name(CGColorSpaceRef cs)
 	if(!fn)
 		fn = (CFStringRef (*)(CGColorSpaceRef))cg_symbol("CGColorSpaceGetName");
 	return fn && cs ? fn(cs) : NULL;
+}
+
+typedef CGColorSpaceRef (*CgCreateWithNameFn)(CFStringRef);
+typedef CGColorSpaceRef (*CgCreateCalibratedFn)(const CGFloat *white, const CGFloat *black,
+	const CGFloat *gamma, const CGFloat *matrix);
+
+/* The value of a CoreGraphics CFStringRef constant (kCGColorSpace*), or NULL. */
+static CFStringRef cg_constant(const char *name)
+{
+	CFStringRef *p = (CFStringRef *)cg_symbol(name);
+	return p ? *p : NULL;
+}
+
+/* The layer colour space of an output kind (retained), or NULL. SDR: BT.1886 as a pure
+ * gamma 2.4 (like libplacebo's default BT.1886 with a black display). */
+static CGColorSpaceRef output_colorspace(ChiakiMtlOutputKind kind)
+{
+	static CgCreateWithNameFn create_named;
+	static CgCreateCalibratedFn create_calibrated;
+	if(!create_named)
+		create_named = (CgCreateWithNameFn)cg_symbol("CGColorSpaceCreateWithName");
+	if(!create_calibrated)
+		create_calibrated = (CgCreateCalibratedFn)cg_symbol("CGColorSpaceCreateCalibratedRGB");
+	switch(kind)
+	{
+		case CHIAKI_MTL_OUTPUT_PQ:
+		case CHIAKI_MTL_OUTPUT_HLG:
+		{
+			CFStringRef name = cg_constant(kind == CHIAKI_MTL_OUTPUT_PQ
+				? "kCGColorSpaceITUR_2100_PQ" : "kCGColorSpaceITUR_2100_HLG");
+			return create_named && name ? create_named(name) : NULL;
+		}
+		case CHIAKI_MTL_OUTPUT_SDR_2020:
+		case CHIAKI_MTL_OUTPUT_SDR_709:
+		default:
+		{
+			if(!create_calibrated)
+				return NULL;
+			double m[9];
+			chiaki_mtl_rgb_to_xyz(kind == CHIAKI_MTL_OUTPUT_SDR_2020, m);
+			CGFloat matrix[9];
+			for(int i = 0; i < 9; i++)
+				matrix[i] = (CGFloat)m[i];
+			const CGFloat white[3] = { (CGFloat)(0.3127 / 0.3290), 1.0, (CGFloat)((1.0 - 0.3127 - 0.3290) / 0.3290) };
+			const CGFloat black[3] = { 0.0, 0.0, 0.0 };
+			const CGFloat gamma[3] = { 2.4, 2.4, 2.4 };
+			return create_calibrated(white, black, gamma, matrix);
+		}
+	}
+}
+
+static MTLPixelFormat output_pixel_format(ChiakiMtlOutputKind kind)
+{
+	return chiaki_mtl_output_is_hdr(kind) ? MTLPixelFormatRGBA16Float : MTLPixelFormatBGRA8Unorm;
 }
 
 /* ------------------------------------------------------------------------------------------
@@ -136,6 +194,11 @@ static void mapped_release(ChiakiMtlMapped *m)
 	bool display_sync;
 	ChiakiMtlMapped current;  /* the frame on screen, kept for redraws */
 	bool unsupported_format_logged;
+	/* what the layer is set up for (configure_layer) */
+	bool output_valid;
+	ChiakiMtlOutputKind output_kind;
+	bool output_has_hdr_metadata;
+	ChiakiVideoHdrMetadata output_hdr_metadata;
 }
 @end
 
@@ -385,18 +448,6 @@ static bool encode_frame(ChiakiMtlRendererObj *o, id<MTLCommandBuffer> cb, id<MT
  * Render thread
  * ------------------------------------------------------------------------------------------ */
 
-/* Layer property changes from the render thread go into an explicit transaction. */
-static void layer_begin(void)
-{
-	[CATransaction begin];
-	[CATransaction setDisableActions:YES];
-}
-
-static void layer_end(void)
-{
-	[CATransaction commit];
-}
-
 /* Moves the requests into the render state. Mutex held. Sets *frame (and returns true) if a
  * frame was pending. */
 static bool take_requests_locked(ChiakiMtlRendererObj *o, ChiakiVideoFrame *frame, uint64_t *arrival_us,
@@ -430,6 +481,72 @@ static bool take_requests_locked(ChiakiMtlRendererObj *o, ChiakiVideoFrame *fram
 	memset(&o->pending, 0, sizeof(o->pending));
 	o->frame_pending = false;
 	return true;
+}
+
+/* Layer property changes from the render thread go into an explicit transaction. */
+static void layer_begin(void)
+{
+	[CATransaction begin];
+	[CATransaction setDisableActions:YES];
+}
+
+static void layer_end(void)
+{
+	[CATransaction commit];
+}
+
+/* Sets up the layer for the current frame (VD6): pixel format, colour space, EDR and the
+ * HDR10 metadata. Only when they change. */
+static void configure_layer(ChiakiMtlRendererObj *o)
+{
+	const ChiakiVideoColor *c = &o->current.color;
+	const ChiakiMtlOutputKind kind = chiaki_mtl_output_kind(c);
+	const bool has_meta = kind == CHIAKI_MTL_OUTPUT_PQ && c->has_hdr_metadata;
+	if(o->output_valid && o->output_kind == kind && o->output_has_hdr_metadata == has_meta
+		&& (!has_meta || memcmp(&o->output_hdr_metadata, &c->hdr_metadata, sizeof(c->hdr_metadata)) == 0))
+		return;
+	o->output_valid = true;
+	o->output_kind = kind;
+	o->output_has_hdr_metadata = has_meta;
+	if(has_meta)
+		o->output_hdr_metadata = c->hdr_metadata;
+
+	CAEDRMetadata *edr = nil;
+	if(kind == CHIAKI_MTL_OUTPUT_PQ)
+	{
+		NSData *display = nil, *content = nil;
+		if(has_meta)
+		{
+			uint8_t mdcv[24], clli[4];
+			chiaki_mtl_hdr10_sei(&c->hdr_metadata, mdcv, clli);
+			display = [NSData dataWithBytes:mdcv length:sizeof(mdcv)];
+			if(c->hdr_metadata.max_cll || c->hdr_metadata.max_fall)
+				content = [NSData dataWithBytes:clli length:sizeof(clli)];
+		}
+		/* The buffer holds PQ code values: 1.0 is 10000 cd/m^2 */
+		edr = [CAEDRMetadata HDR10MetadataWithDisplayInfo:display contentInfo:content opticalOutputScale:10000.0f];
+	}
+	else if(kind == CHIAKI_MTL_OUTPUT_HLG)
+		edr = [CAEDRMetadata HLGMetadata];
+
+	CGColorSpaceRef cs = output_colorspace(kind);
+	if(!cs)
+		CHIAKI_LOGW(o->log, "Metal renderer: no colour space for output kind %d", (int)kind);
+	if(o->layer)
+	{
+		layer_begin();
+		o->layer.pixelFormat = output_pixel_format(kind);
+		o->layer.colorspace = cs;
+		o->layer.wantsExtendedDynamicRangeContent = chiaki_mtl_output_is_hdr(kind);
+		o->layer.EDRMetadata = edr;
+		layer_end();
+	}
+	if(cs)
+		CFRelease(cs);
+	CHIAKI_LOGI(o->log, "Metal renderer: output %s%s",
+		kind == CHIAKI_MTL_OUTPUT_PQ ? "HDR PQ (EDR)" : kind == CHIAKI_MTL_OUTPUT_HLG ? "HDR HLG (EDR)"
+		: kind == CHIAKI_MTL_OUTPUT_SDR_2020 ? "SDR BT.2020" : "SDR BT.709",
+		has_meta ? ", HDR10 metadata" : "");
 }
 
 /* Applies a new frame: maps it into current. */
@@ -488,6 +605,8 @@ static void *render_thread(void *arg)
 			}
 			if(has_frame)
 				use_frame(o, &frame, arrival_us);
+			if(o->current.buffer)
+				configure_layer(o);
 			if((has_frame || changed) && o->current.buffer && o->view_w && o->view_h)
 				draw_to_layer(o);
 			CVMetalTextureCacheFlush(o->texture_cache, 0);
@@ -697,8 +816,9 @@ bool chiaki_mtl_renderer_render_offscreen(ChiakiMtlRenderer *r, ChiakiVideoFrame
 			use_frame(o, frame, now_us());
 		if(!o->current.buffer)
 			return false;
+		configure_layer(o);
 
-		const MTLPixelFormat format = MTLPixelFormatBGRA8Unorm;
+		const MTLPixelFormat format = output_pixel_format(o->output_kind);
 		MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format
 			width:width height:height mipmapped:NO];
 		td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
@@ -717,12 +837,25 @@ bool chiaki_mtl_renderer_render_offscreen(ChiakiMtlRenderer *r, ChiakiVideoFrame
 			return false;
 		}
 
-		uint8_t *px = malloc((size_t)width * height * 4);
+		const size_t n = (size_t)width * height;
+		if(format == MTLPixelFormatRGBA16Float)
+		{
+			__fp16 *px = malloc(n * 4 * sizeof(__fp16));
+			if(!px)
+				return false;
+			[target getBytes:px bytesPerRow:(NSUInteger)width * 4 * sizeof(__fp16)
+				fromRegion:MTLRegionMake2D(0, 0, width, height) mipmapLevel:0];
+			for(size_t i = 0; i < n * 4; i++)
+				rgba[i] = (float)px[i];
+			free(px);
+			return true;
+		}
+		uint8_t *px = malloc(n * 4);
 		if(!px)
 			return false;
 		[target getBytes:px bytesPerRow:(NSUInteger)width * 4
 			fromRegion:MTLRegionMake2D(0, 0, width, height) mipmapLevel:0];
-		for(size_t i = 0; i < (size_t)width * height; i++)
+		for(size_t i = 0; i < n; i++)
 		{
 			rgba[i * 4 + 0] = px[i * 4 + 2] / 255.0f;
 			rgba[i * 4 + 1] = px[i * 4 + 1] / 255.0f;
@@ -770,5 +903,7 @@ void chiaki_mtl_test_layer_info(void *layer_ptr, ChiakiMtlTestLayerInfo *out)
 		CFStringRef name = cg_colorspace_name(cs);
 		if(name)
 			CFStringGetCString(name, out->colorspace, sizeof(out->colorspace), kCFStringEncodingUTF8);
+		else if(cs)
+			strlcpy(out->colorspace, "(unnamed)", sizeof(out->colorspace));
 	}
 }

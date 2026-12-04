@@ -5,7 +5,8 @@
  * src/metal_render_internal.h) and checks known pixel values. The test frames are 75 % colour
  * bars, made here with the forward YUV formulas (independent of the renderer's matrices):
  * - SDR: NV12, BT.709, limited range;
- * - HDR: P010, BT.2020, PQ, limited range.
+ * - HDR: P010, BT.2020, PQ, limited range. The renderer draws its PQ code values to an
+ *   RGBA16Float target (no tone mapping, VD6), so the bars come back as they went in.
  * Exit code 0 means pass.
  */
 
@@ -128,6 +129,18 @@ static bool make_bars_frame(const FrameKind *k, int w, int h, ChiakiVideoFrame *
 		out->color.color_primaries = 9;
 		out->color.transfer_characteristics = 16;
 		out->color.matrix_coefficients = 9;
+		/* P3 D65 mastering display, 1000 cd/m^2 */
+		ChiakiVideoHdrMetadata *m = &out->color.hdr_metadata;
+		out->color.has_hdr_metadata = true;
+		m->display_primaries_x[0] = 34000; m->display_primaries_y[0] = 16000;
+		m->display_primaries_x[1] = 13250; m->display_primaries_y[1] = 34500;
+		m->display_primaries_x[2] = 7500; m->display_primaries_y[2] = 3000;
+		m->white_point_x = 15635;
+		m->white_point_y = 16450;
+		m->max_display_mastering_luminance = 10000000;
+		m->min_display_mastering_luminance = 50;
+		m->max_cll = 1000;
+		m->max_fall = 400;
 	}
 	out->color.full_range = false;
 	return true;
@@ -266,6 +279,49 @@ static void test_convert_1to1(ChiakiLog *log, const FrameKind *k, const char *na
 	}
 	free(rgba);
 	chiaki_mtl_renderer_destroy(r);
+}
+
+static void test_hdr_helpers(void)
+{
+	ChiakiVideoColor c;
+	memset(&c, 0, sizeof(c));
+	c.color_primaries = 1;
+	c.transfer_characteristics = 1;
+	CHECK(chiaki_mtl_output_kind(&c) == CHIAKI_MTL_OUTPUT_SDR_709);
+	c.color_primaries = 9;
+	CHECK(chiaki_mtl_output_kind(&c) == CHIAKI_MTL_OUTPUT_SDR_2020);
+	c.transfer_characteristics = 16;
+	CHECK(chiaki_mtl_output_kind(&c) == CHIAKI_MTL_OUTPUT_PQ);
+	c.transfer_characteristics = 18;
+	CHECK(chiaki_mtl_output_kind(&c) == CHIAKI_MTL_OUTPUT_HLG);
+
+	/* SEI payloads: big-endian, primaries G, B, R */
+	ChiakiVideoHdrMetadata m;
+	memset(&m, 0, sizeof(m));
+	m.display_primaries_x[0] = 0x0102; m.display_primaries_y[0] = 0x0304; /* R */
+	m.display_primaries_x[1] = 0x1112; m.display_primaries_y[1] = 0x1314; /* G */
+	m.display_primaries_x[2] = 0x2122; m.display_primaries_y[2] = 0x2324; /* B */
+	m.white_point_x = 0x3132;
+	m.white_point_y = 0x3334;
+	m.max_display_mastering_luminance = 0x41424344;
+	m.min_display_mastering_luminance = 0x51525354;
+	m.max_cll = 0x6162;
+	m.max_fall = 0x6364;
+	uint8_t mdcv[24], clli[4];
+	chiaki_mtl_hdr10_sei(&m, mdcv, clli);
+	static const uint8_t want_mdcv[24] = {
+		0x11, 0x12, 0x13, 0x14, 0x21, 0x22, 0x23, 0x24, 0x01, 0x02, 0x03, 0x04,
+		0x31, 0x32, 0x33, 0x34, 0x41, 0x42, 0x43, 0x44, 0x51, 0x52, 0x53, 0x54 };
+	static const uint8_t want_clli[4] = { 0x61, 0x62, 0x63, 0x64 };
+	CHECK(memcmp(mdcv, want_mdcv, 24) == 0);
+	CHECK(memcmp(clli, want_clli, 4) == 0);
+
+	/* The Y row of RGB to XYZ is the luma weights of the matrix */
+	double x[9];
+	chiaki_mtl_rgb_to_xyz(false, x);
+	CHECK(fabs(x[1] - 0.2126) < 1e-3 && fabs(x[4] - 0.7152) < 1e-3 && fabs(x[7] - 0.0722) < 1e-3);
+	chiaki_mtl_rgb_to_xyz(true, x);
+	CHECK(fabs(x[1] - 0.2627) < 1e-3 && fabs(x[4] - 0.6780) < 1e-3 && fabs(x[7] - 0.0593) < 1e-3);
 }
 
 static bool rect_eq(const ChiakiMtlRect *r, double x, double y, double w, double h)
@@ -408,6 +464,22 @@ static void test_layer_path(ChiakiLog *log)
 		info.wants_edr, info.colorspace);
 	CHECK(info.drawable_w == 640 && info.drawable_h == 360);
 	CHECK(info.display_sync);
+	/* The last frame was HDR (PQ): RGBA16Float, EDR, PQ colour space, HDR10 metadata */
+	CHECK(info.pixel_format == 115 /* MTLPixelFormatRGBA16Float */);
+	CHECK(info.wants_edr && info.has_edr_metadata);
+	CHECK(strstr(info.colorspace, "2100_PQ") != NULL);
+
+	/* An SDR frame switches back */
+	ChiakiVideoFrame sdr;
+	CHECK(make_bars_frame(&kind_sdr, SRC_W, SRC_H, &sdr));
+	chiaki_mtl_renderer_present_frame(r, &sdr);
+	wait_ms(100);
+	chiaki_mtl_test_layer_info(layer, &info);
+	printf("     layer after SDR: pixel format %llu, EDR %d, colour space \"%s\"\n",
+		(unsigned long long)info.pixel_format, info.wants_edr, info.colorspace);
+	CHECK(info.pixel_format == 80 /* MTLPixelFormatBGRA8Unorm */);
+	CHECK(!info.wants_edr && !info.has_edr_metadata);
+	CHECK(strcmp(info.colorspace, "(unnamed)") == 0);
 
 	params.vsync_enabled = false;
 	chiaki_mtl_renderer_set_params(r, &params);
@@ -443,6 +515,7 @@ int main(int argc, char *argv[])
 	test_yuv_matrix();
 	test_convert_1to1(&log, &kind_sdr, "SDR NV12");
 	test_convert_1to1(&log, &kind_hdr, "HDR P010");
+	test_hdr_helpers();
 	test_geometry();
 	test_modes(&log);
 	test_layer_path(&log);
