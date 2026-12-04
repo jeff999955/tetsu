@@ -19,12 +19,17 @@ Counts at `7e07a874` (all four merged). Coordinator builds: `build-ipad-mac`, `b
 - Simulator: `chiaki-unit` `116 of 116` (5 skipped); app tests `100 of 100 iPadOS tests passed`
   (10 skipped).
 - Unsigned device build: passes.
-- **Mac `chiaki-unit`: `119 of 121`.** `takion/video_burst_late_packet` and
-  `takion/video_drop_counters` fail on every binary now, also on binaries that gave 121 earlier
-  (wsK). No branch changed `lib/` or `test/`. Cause found: one loopback UDP `sendto` takes
-  65 to 100 us on this Mac now (normal: a few us). 512 sends take 33 ms; the tests need them
-  in less than the 16 ms reorder timeout. The kernel drop counter does not grow. Likely
-  source: the Tailscale network extension or the running Discord call. Open point O6.
+- **Deviation: all four merges went in with the Mac oracle at `119 of 121`, not `121 of 121`.**
+  `takion/video_burst_late_packet` and `takion/video_drop_counters` fail. No branch changed
+  `lib/` or `test/`. The wsK binary, which gave 121 earlier today, fails now too. At load 4,
+  five runs of `chiaki-unit /chiaki/takion` gave 5 of 7 once and 6 of 7 four times: the
+  failure is flaky. Both tests need about 200 to 512 loopback sends within the 16 ms
+  reorder timeout. A Python loop measured 65 to 100 us per loopback `sendto`, with no quiet
+  baseline to compare. The kernel drop counter did not grow. Likely environmental (the Mac
+  is in use: a call, a network extension), **not proven**. Open point O6.
+- Merged Mac app (`build-ipad-mac`, test domain `test-int`, 6 s): no crash. Only discovery
+  send errors and the app's "Allow ChiakiMac in … Local Network" message: the unsigned app
+  from this new build folder has no Local Network permission. Agent A saw the same.
 
 ## 1a. Open points from wave 2 (the owner decides; then D2, D3, …)
 
@@ -40,8 +45,10 @@ Counts at `7e07a874` (all four merged). Coordinator builds: `build-ipad-mac`, `b
   at volume 0 the output writes nothing and calls no `echo` (as SDL). H's iOS helpers
   `PadLifecycle.swift`, `ProfileFiles.swift` live in `Platform/iOS/Hosts/`. H uses
   `UIRequiresFullScreen` (deprecated) to get landscape.
-- O6. The two Mac takion tests depend on loopback send speed. Rerun with Tailscale off and no
-  call. If they still fail: a small task makes them independent of send speed.
+- O6. The two Mac takion tests are flaky on this Mac now. The owner reruns
+  `build-ipad-mac/test/chiaki-unit /chiaki/takion` once with Discord closed and the
+  Tailscale extension off. If they still fail: a small task makes them independent of send
+  speed.
 - Owner risks to watch: no GameController keys (`GCSupportedGameControllers`) in `Info.plist` (check 3.1);
   no audio prebuffer (crackle on Wi-Fi jitter); sound and mic are two engines in one session;
   motion axes copied from SDL's GameController driver, not checked on hardware; trigger effects
