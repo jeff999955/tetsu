@@ -22,6 +22,7 @@ enum SettingsUITests {
 		TestCase("display: peak and contrast modes", displayValues),
 		TestCase("video pipeline: each choice writes settings.video_pipeline", videoPipelineChoices),
 		TestCase("video pipeline: placebo rows only for placebo", videoPipelinePlaceboRows),
+		TestCase("video pipeline: hardware decoder row hidden for native", videoPipelineDecoderRow),
 		TestCase("metal screen: the controls cover every metal key", metalControlKeys),
 		TestCase("metal screen: each picker and toggle writes its key", metalPickersAndToggles),
 		TestCase("metal screen: each slider writes its key", metalSliders),
@@ -422,6 +423,19 @@ enum SettingsUITests {
 			try expect(!SettingsUI.VideoPipelineValues.showsPlaceboRows(s), "placebo rows shown for native")
 			s.videoPipeline = .placebo
 			try expect(SettingsUI.VideoPipelineValues.showsPlaceboRows(s), "placebo rows hidden for placebo")
+		}
+	}
+
+	@MainActor
+	static func videoPipelineDecoderRow() throws {
+		try withScratchStore { s in
+			try expect(SettingsUI.VideoPipelineValues.showsHardwareDecoder(s), "decoder row hidden for placebo")
+			s.videoPipeline = .ffmpegMetal
+			try expect(SettingsUI.VideoPipelineValues.showsHardwareDecoder(s), "decoder row hidden for ffmpeg-metal")
+			s.videoPipeline = .native
+			try expect(!SettingsUI.VideoPipelineValues.showsHardwareDecoder(s), "decoder row shown for native")
+			// The zero-copy setting stays (task X removes it with FFmpeg)
+			try expectEqual(s.useZeroCopy, true)
 		}
 	}
 
