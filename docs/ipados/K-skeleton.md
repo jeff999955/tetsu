@@ -7,7 +7,7 @@ One agent does this whole task. Read `AGENTS.md`, [README.md](README.md) and
 |---|---|
 | Branch | `ipados/skeleton`, from `plan/ipados` after S is merged |
 | Worktree | `../chiaki-ng-wsK` |
-| Owns (edit only these) | `macos/CMakeLists.txt`, `macos/Bridge/**`, `macos/Sources/Core/Contracts.swift`, the files K moves into `macos/Sources/Platform/**`, new stubs in `macos/Sources/Platform/iOS/**`, `macos/Sources/AppPad/**` (new), `macos/Sources/Input/GameController/**` (stubs only), `macos/Sources/Session/AVAudio/**` (stubs only), `#if os(macOS)` lines in shared files, `macos/Tests/Runner/**`, `ipados/Info.plist.in` (new), `scripts/build-ipados.sh`, root `CMakeLists.txt`, `docs/ipados/README.md` §5 (the contract only) |
+| Owns (edit only these) | `macos/CMakeLists.txt`, `macos/Bridge/**`, `macos/Sources/Core/Contracts.swift`, the files K moves into `macos/Sources/Platform/**`, new stubs in `macos/Sources/Platform/iOS/**`, `macos/Sources/AppPad/**` (new), `macos/Sources/Input/GameController/**` (stubs only), `macos/Sources/Session/AVAudio/**` (stubs only), `#if os(macOS)` lines in shared files, `macos/Tests/Runner/**`, `ipados/Info.plist.in` (new), `scripts/build-ipados.sh`, `test/vtdecoder.c` (the Simulator skip in step 5 only), root `CMakeLists.txt`, `docs/ipados/README.md` §5 (the contract only) |
 | Must not edit | `lib/**`, `macos/RenderMetal/src/**`, the behaviour of the macOS app |
 | Runs in parallel with | Nothing |
 
@@ -35,7 +35,10 @@ Make one commit per step.
    `@main` of `ChiakiPad.app`, showing the existing hosts view.
 4. **iPad app target.** `ChiakiPad.app` per C3, built by `macos/CMakeLists.txt` on iOS, with
    the Metal shaders as resources. `scripts/build-ipados.sh` builds it (device and Simulator).
-5. **Tests on iOS (C9).** Build `chiaki-macos-tests` for the Simulator and run it with
+5. **Tests on iOS (C9).** First: S found that 5 `vtdecoder` tests fail in the Simulator
+   (`hdr10_metadata`, `loss_h264`, `loss_hevc10`, `lost_frame_hevc10`, `pps_change`): the
+   Simulator has only software codecs. Skip exactly these 5 when `TARGET_OS_SIMULATOR`, with a
+   comment. The owner's device test checks the hardware decoder. Then: Build `chiaki-macos-tests` for the Simulator and run it with
    `xcrun simctl`. Tests that need macOS-only code are skipped on iOS by `#if os(macOS)`;
    list them.
 6. **Contract.** Write the real names (protocols, factories, targets, folders) into §5 of
@@ -47,7 +50,7 @@ Make one commit per step.
   `85 of 85 macOS tests passed` (or more, if you add protocol tests; state the number).
 - Mac app run with `CHIAKI_MAC_SETTINGS_SUITE=com.chiaki.ChiakiMac.test-K` for 5 s: no new error.
 - iOS Simulator: `scripts/build-ipados.sh -s -b build-wsK-sim` builds `ChiakiPad.app` and
-  `ChiakiSpike.app`. `chiaki-unit` prints `121 of 121`. The app tests print
+  `ChiakiSpike.app`. `chiaki-unit` prints `116 of 116` (5 Simulator skips). The app tests print
   `N of N iPadOS tests passed`; state N and the skipped tests.
 - iOS device (unsigned): `scripts/build-ipados.sh -b build-wsK-ios` builds `ChiakiPad.app`.
 - `ChiakiPad.app` starts in the Simulator and shows the hosts view. The log has only the
