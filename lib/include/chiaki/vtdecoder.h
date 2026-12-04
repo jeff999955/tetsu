@@ -9,8 +9,8 @@
  *   H.265 Main10 (HDR).
  * - The frame callback runs on a VideoToolbox thread and takes ownership of the frame.
  *   It never goes to the main actor (contract C6 of docs/native-macos-ui/README.md).
- * - pts and duration follow chiaki_ffmpeg_decoder: the same synthetic clock from the sample
- *   arrival time and max_fps.
+ * - pts and duration come from a synthetic clock: the sample arrival time and max_fps
+ *   (clock_next in lib/src/vtdecoder.c).
  */
 
 #ifndef CHIAKI_VTDECODER_H

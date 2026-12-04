@@ -9,8 +9,8 @@
  *
  * - Parameter sets: a VPS or SPS change makes a new session. A PPS-only change keeps the
  *   session if VideoToolbox accepts the new format description.
- * - pts and duration: the synthetic clock of chiaki_ffmpeg_decoder (sample arrival time and
- *   max_fps), in microseconds.
+ * - pts and duration: a synthetic clock (clock_next) from the sample arrival time and
+ *   max_fps, in microseconds.
  * - Colour: CICP from the pixel buffer attachments (from the VUI), else from the format
  *   description. HDR10 static metadata from the SEI messages 137 and 144, which VideoToolbox
  *   does not pass on. The last values stay for the later frames.
@@ -69,7 +69,7 @@ struct chiaki_vt_decoder_impl_t
 	bool has_hdr;                  /* hdr holds the last HDR10 SEI values */
 	ChiakiVideoHdrMetadata hdr;
 
-	/* Synthetic clock, as in chiaki_ffmpeg_decoder (microseconds). */
+	/* Synthetic clock of clock_next (microseconds). */
 	int64_t clock_pts_us;
 	double clock_frame_duration_us;
 	double clock_candidate_duration_us;
@@ -572,9 +572,9 @@ static double default_frame_duration_us(unsigned int max_fps)
 }
 
 /*
- * The synthetic clock of chiaki_ffmpeg_decoder_video_sample_cb: the frame duration follows
- * the sample arrival time when it differs from the current one by 20 % or more for three
- * samples in a row, clamped to [1/max_fps, 1/15] s. Lost frames move the pts forward.
+ * The synthetic clock: the frame duration follows the sample arrival time when it differs
+ * from the current one by 20 % or more for three samples in a row, clamped to
+ * [1/max_fps, 1/15] s. Lost frames move the pts forward.
  * Returns the pts of this sample and sets *duration_us.
  */
 static int64_t clock_next(ChiakiVtDecoder *d, int32_t frames_lost, int64_t *duration_us)

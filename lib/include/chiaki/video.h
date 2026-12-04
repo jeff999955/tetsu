@@ -19,7 +19,9 @@ typedef struct chiaki_video_profile_t
 } ChiakiVideoProfile;
 
 /**
- * Padding for FFMPEG
+ * Zero bytes after each video sample that lib/ passes to a ChiakiVideoSampleCallback
+ * (chiaki/session.h). The VideoToolbox decoder copies each sample and does not need them;
+ * the callback contract still promises them.
  */
 #define CHIAKI_VIDEO_BUFFER_PADDING_SIZE 64
 
