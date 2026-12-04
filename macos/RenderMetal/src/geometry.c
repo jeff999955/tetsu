@@ -1,6 +1,6 @@
 /*
  * Geometry of the Metal renderer, without Metal: where the frame goes in the view (render
- * mode, zoom_factor) and which part of it is visible.
+ * mode, zoom_factor), which part of it is visible, and which scaler draws it.
  *
  * The rules are those of the libplacebo renderer (macos/Render/src/render.c):
  * - normal: keep the aspect ratio, fit inside the view, centred;
@@ -104,4 +104,27 @@ void chiaki_mtl_quad_init(ChiakiMtlQuad *q, uint32_t dst_x, uint32_t dst_y, uint
 	q->src[1] = (float)(src->y / src_h);
 	q->src[2] = (float)((src->x + src->w) / src_w);
 	q->src[3] = (float)((src->y + src->h) / src_h);
+}
+
+ChiakiMtlScalePath chiaki_mtl_scale_path(const ChiakiMtlRenderParams *p, double src_w, double src_h,
+	uint32_t dst_w, uint32_t dst_h)
+{
+	if(src_w <= 0.0 || src_h <= 0.0)
+		return CHIAKI_MTL_SCALE_DIRECT;
+	const double sx = dst_w / src_w, sy = dst_h / src_h;
+	if(fabs(sx - 1.0) < 1e-3 && fabs(sy - 1.0) < 1e-3)
+		return CHIAKI_MTL_SCALE_DIRECT;
+	if(sx >= 1.0 - 1e-3 && sy >= 1.0 - 1e-3)
+	{
+		switch(p->upscaler)
+		{
+			case CHIAKI_MTL_UPSCALER_METALFX:
+				return CHIAKI_MTL_SCALE_METALFX;
+			case CHIAKI_MTL_UPSCALER_LANCZOS:
+				return CHIAKI_MTL_SCALE_LANCZOS;
+			default:
+				return CHIAKI_MTL_SCALE_DIRECT;
+		}
+	}
+	return p->downscaler == CHIAKI_MTL_DOWNSCALER_LANCZOS ? CHIAKI_MTL_SCALE_LANCZOS : CHIAKI_MTL_SCALE_DIRECT;
 }

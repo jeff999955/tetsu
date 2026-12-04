@@ -115,6 +115,20 @@ bool chiaki_mtl_visible_part(const ChiakiMtlRect *dest, uint32_t src_w, uint32_t
 void chiaki_mtl_quad_init(ChiakiMtlQuad *q, uint32_t dst_x, uint32_t dst_y, uint32_t dst_w, uint32_t dst_h,
 	uint32_t target_w, uint32_t target_h, const ChiakiMtlRect *src, uint32_t src_w, uint32_t src_h);
 
+/* How the visible part of the frame reaches its view size (VD7). */
+typedef enum chiaki_mtl_scale_path_t
+{
+	CHIAKI_MTL_SCALE_DIRECT = 0,  /* one pass, bilinear (also for equal sizes) */
+	CHIAKI_MTL_SCALE_METALFX = 1, /* MetalFX spatial scaler (upscaling only) */
+	CHIAKI_MTL_SCALE_LANCZOS = 2  /* MPSImageLanczosScale */
+} ChiakiMtlScalePath;
+
+/* The path that the params choose for src_w x src_h frame pixels on dst_w x dst_h view
+ * pixels: the upscaler if both axes grow (or stay), else the downscaler. Equal sizes (within
+ * 0.1 %) take the direct path. */
+ChiakiMtlScalePath chiaki_mtl_scale_path(const ChiakiMtlRenderParams *p, double src_w, double src_h,
+	uint32_t dst_w, uint32_t dst_h);
+
 /* ------------------------------------------------------------------------------------------
  * Test hooks (metal_render.m). Only tests/ calls them.
  * ------------------------------------------------------------------------------------------ */
@@ -132,6 +146,9 @@ ChiakiMtlRenderer *chiaki_mtl_renderer_create_offscreen(const ChiakiMtlRenderPar
  * target to rgba (width * height * 4 floats, rows from the top). Returns false on failure. */
 bool chiaki_mtl_renderer_render_offscreen(ChiakiMtlRenderer *r, ChiakiVideoFrame *frame,
 	uint32_t width, uint32_t height, float *rgba);
+
+/* The scale path of the last draw (after fallbacks, for example MetalFX to Lanczos). */
+ChiakiMtlScalePath chiaki_mtl_renderer_last_scale_path(ChiakiMtlRenderer *r);
 
 /* A new CAMetalLayer (retained, not in a window) for the layer path test. */
 void *chiaki_mtl_test_layer_create(void);

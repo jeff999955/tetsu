@@ -8,7 +8,8 @@
  * The opaque ChiakiMtlRenderer is a retained ChiakiMtlRendererObj (CFBridgingRetain).
  *
  * Frame path: CVPixelBuffer planes -> CVMetalTextureCache textures (no copy) -> YUV to R'G'B'
- * in chiaki_mtl_yuv_fragment -> drawable of the CAMetalLayer.
+ * in chiaki_mtl_yuv_fragment -> scaler (MetalFX, MPS Lanczos or bilinear) -> drawable of
+ * the CAMetalLayer.
  *
  * Colour (VD6): the shader writes R'G'B' in the frame's own transfer. configure_layer sets
  * the layer's colour space to match (BT.1886 gamma 2.4 for SDR, BT.2100 PQ or HLG with EDR
@@ -26,11 +27,14 @@
 #import <Foundation/Foundation.h>
 #import <CoreVideo/CoreVideo.h>
 #import <Metal/Metal.h>
+#import <MetalFX/MetalFX.h>
+#import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 #import <QuartzCore/QuartzCore.h>
 
 #include "metal_render_internal.h"
 
 #include <dlfcn.h>
+#include <math.h>
 #include <pthread.h>
 #include <string.h>
 #include <time.h>
@@ -194,6 +198,14 @@ static void mapped_release(ChiakiMtlMapped *m)
 	bool display_sync;
 	ChiakiMtlMapped current;  /* the frame on screen, kept for redraws */
 	bool unsupported_format_logged;
+	/* scalers (VD7) */
+	id<MTLFXSpatialScaler> metalfx;
+	bool metalfx_unsupported;
+	bool metalfx_failure_logged;
+	MPSImageLanczosScale *lanczos;
+	id<MTLTexture> converted_tex; /* pass A output */
+	id<MTLTexture> scaled_tex;    /* scaler output */
+	ChiakiMtlScalePath last_scale_path;
 	/* what the layer is set up for (configure_layer) */
 	bool output_valid;
 	ChiakiMtlOutputKind output_kind;
@@ -406,8 +418,75 @@ static id<MTLRenderCommandEncoder> begin_pass(id<MTLCommandBuffer> cb, id<MTLTex
 	return [cb renderCommandEncoderWithDescriptor:pass];
 }
 
-/* Draws the visible part of the current frame into target (the view), with the render mode.
- * The rest of target is black. */
+/* A private RGBA16Float texture of w x h with at least usage, kept in *slot while it fits. */
+static id<MTLTexture> work_texture(ChiakiMtlRendererObj *o, id<MTLTexture> __strong *slot, uint32_t w, uint32_t h,
+	MTLTextureUsage usage)
+{
+	id<MTLTexture> t = *slot;
+	if(t && t.width == w && t.height == h && (t.usage & usage) == usage)
+		return t;
+	MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float
+		width:w height:h mipmapped:NO];
+	td.usage = usage;
+	td.storageMode = MTLStorageModePrivate;
+	t = [o->device newTextureWithDescriptor:td];
+	*slot = t;
+	return t;
+}
+
+/* The MetalFX spatial scaler for iw x ih to ow x oh, made again when a size changes. nil if
+ * MetalFX cannot do it (the caller then uses Lanczos). */
+static id<MTLFXSpatialScaler> metalfx_scaler(ChiakiMtlRendererObj *o, uint32_t iw, uint32_t ih, uint32_t ow, uint32_t oh)
+{
+	if(o->metalfx_unsupported)
+		return nil;
+	id<MTLFXSpatialScaler> fx = o->metalfx;
+	if(fx && fx.inputWidth == iw && fx.inputHeight == ih && fx.outputWidth == ow && fx.outputHeight == oh)
+		return fx;
+	o->metalfx = nil;
+	if(![MTLFXSpatialScalerDescriptor supportsDevice:o->device])
+	{
+		o->metalfx_unsupported = true;
+		CHIAKI_LOGW(o->log, "Metal renderer: MetalFX is not supported on this device; using Lanczos");
+		return nil;
+	}
+	MTLFXSpatialScalerDescriptor *desc = [MTLFXSpatialScalerDescriptor new];
+	desc.colorTextureFormat = MTLPixelFormatRGBA16Float;
+	desc.outputTextureFormat = MTLPixelFormatRGBA16Float;
+	desc.inputWidth = iw;
+	desc.inputHeight = ih;
+	desc.outputWidth = ow;
+	desc.outputHeight = oh;
+	/* SDR (gamma) and PQ code values are both perceptual values in [0, 1] */
+	desc.colorProcessingMode = MTLFXSpatialScalerColorProcessingModePerceptual;
+	fx = [desc newSpatialScalerWithDevice:o->device];
+	if(!fx)
+	{
+		if(!o->metalfx_failure_logged)
+		{
+			o->metalfx_failure_logged = true;
+			CHIAKI_LOGW(o->log, "Metal renderer: no MetalFX scaler for %ux%u to %ux%u; using Lanczos",
+				iw, ih, ow, oh);
+		}
+		return nil;
+	}
+	o->metalfx = fx;
+	return fx;
+}
+
+static void draw_quad(id<MTLRenderCommandEncoder> enc, id<MTLRenderPipelineState> ps, const ChiakiMtlQuad *quad)
+{
+	[enc setRenderPipelineState:ps];
+	[enc setVertexBytes:quad length:sizeof(*quad) atIndex:0];
+	[enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+}
+
+/* Draws the visible part of the current frame into target (the view), with the render mode
+ * and the scaler (VD7). The rest of target is black.
+ * - direct: one pass, YUV to R'G'B' with bilinear sampling straight into target;
+ * - MetalFX or Lanczos: pass A converts the visible source part 1:1 into a work texture, the
+ *   scaler writes a second work texture of the visible view size, and a last pass copies it
+ *   into target. The drawable is framebufferOnly, so the scalers cannot write it. */
 static bool encode_frame(ChiakiMtlRendererObj *o, id<MTLCommandBuffer> cb, id<MTLTexture> target)
 {
 	const ChiakiMtlMapped *m = &o->current;
@@ -416,9 +495,6 @@ static bool encode_frame(ChiakiMtlRendererObj *o, id<MTLCommandBuffer> cb, id<MT
 	ChiakiMtlYuvConvert conv;
 	if(!chiaki_mtl_yuv_convert_init(&conv, &m->color, m->bit_depth, m->width))
 		return false;
-	id<MTLRenderPipelineState> yuv_ps = pipeline(o, @"chiaki_mtl_yuv_fragment", target.pixelFormat);
-	if(!yuv_ps)
-		return false;
 
 	const uint32_t tw = (uint32_t)target.width, th = (uint32_t)target.height;
 	ChiakiMtlRect dest;
@@ -426,18 +502,87 @@ static bool encode_frame(ChiakiMtlRendererObj *o, id<MTLCommandBuffer> cb, id<MT
 	ChiakiMtlVisible vis;
 	const bool visible = chiaki_mtl_visible_part(&dest, m->width, m->height, tw, th, &vis);
 
+	ChiakiMtlScalePath path = visible
+		? chiaki_mtl_scale_path(&o->params, vis.src.w, vis.src.h, vis.dst_w, vis.dst_h)
+		: CHIAKI_MTL_SCALE_DIRECT;
+
+	id<MTLTexture> scaled = nil;
+	if(path != CHIAKI_MTL_SCALE_DIRECT)
+	{
+		const uint32_t iw = (uint32_t)fmax(1.0, round(vis.src.w));
+		const uint32_t ih = (uint32_t)fmax(1.0, round(vis.src.h));
+		id<MTLFXSpatialScaler> fx = nil;
+		if(path == CHIAKI_MTL_SCALE_METALFX)
+		{
+			fx = metalfx_scaler(o, iw, ih, vis.dst_w, vis.dst_h);
+			if(!fx)
+				path = CHIAKI_MTL_SCALE_LANCZOS;
+		}
+		MTLTextureUsage in_usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+		MTLTextureUsage out_usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite | MTLTextureUsageRenderTarget;
+		if(fx)
+		{
+			in_usage |= fx.colorTextureUsage;
+			out_usage |= fx.outputTextureUsage;
+		}
+		id<MTLTexture> converted = work_texture(o, &o->converted_tex, iw, ih, in_usage);
+		scaled = work_texture(o, &o->scaled_tex, vis.dst_w, vis.dst_h, out_usage);
+		id<MTLRenderPipelineState> yuv_ps = pipeline(o, @"chiaki_mtl_yuv_fragment", MTLPixelFormatRGBA16Float);
+		if(!converted || !scaled || !yuv_ps)
+			return false;
+
+		/* Pass A: the visible source part, 1:1 */
+		id<MTLRenderCommandEncoder> enc = begin_pass(cb, converted);
+		ChiakiMtlQuad quad;
+		chiaki_mtl_quad_init(&quad, 0, 0, iw, ih, iw, ih, &vis.src, m->width, m->height);
+		[enc setFragmentTexture:CVMetalTextureGetTexture(m->luma) atIndex:0];
+		[enc setFragmentTexture:CVMetalTextureGetTexture(m->chroma) atIndex:1];
+		[enc setFragmentBytes:&conv length:sizeof(conv) atIndex:0];
+		draw_quad(enc, yuv_ps, &quad);
+		[enc endEncoding];
+
+		/* Pass B: scale */
+		if(fx)
+		{
+			fx.colorTexture = converted;
+			fx.outputTexture = scaled;
+			fx.inputContentWidth = iw;
+			fx.inputContentHeight = ih;
+			[fx encodeToCommandBuffer:cb];
+		}
+		else
+		{
+			if(!o->lanczos)
+				o->lanczos = [[MPSImageLanczosScale alloc] initWithDevice:o->device];
+			[o->lanczos encodeToCommandBuffer:cb sourceTexture:converted destinationTexture:scaled];
+		}
+	}
+	o->last_scale_path = path;
+
+	/* Last pass: into target */
+	id<MTLRenderPipelineState> ps = pipeline(o,
+		scaled ? @"chiaki_mtl_copy_fragment" : @"chiaki_mtl_yuv_fragment", target.pixelFormat);
+	if(!ps)
+		return false;
 	id<MTLRenderCommandEncoder> enc = begin_pass(cb, target);
 	if(visible)
 	{
 		ChiakiMtlQuad quad;
-		chiaki_mtl_quad_init(&quad, vis.dst_x, vis.dst_y, vis.dst_w, vis.dst_h, tw, th,
-			&vis.src, m->width, m->height);
-		[enc setRenderPipelineState:yuv_ps];
-		[enc setVertexBytes:&quad length:sizeof(quad) atIndex:0];
-		[enc setFragmentTexture:CVMetalTextureGetTexture(m->luma) atIndex:0];
-		[enc setFragmentTexture:CVMetalTextureGetTexture(m->chroma) atIndex:1];
-		[enc setFragmentBytes:&conv length:sizeof(conv) atIndex:0];
-		[enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+		if(scaled)
+		{
+			const ChiakiMtlRect all = { 0.0, 0.0, vis.dst_w, vis.dst_h };
+			chiaki_mtl_quad_init(&quad, vis.dst_x, vis.dst_y, vis.dst_w, vis.dst_h, tw, th, &all, vis.dst_w, vis.dst_h);
+			[enc setFragmentTexture:scaled atIndex:0];
+		}
+		else
+		{
+			chiaki_mtl_quad_init(&quad, vis.dst_x, vis.dst_y, vis.dst_w, vis.dst_h, tw, th,
+				&vis.src, m->width, m->height);
+			[enc setFragmentTexture:CVMetalTextureGetTexture(m->luma) atIndex:0];
+			[enc setFragmentTexture:CVMetalTextureGetTexture(m->chroma) atIndex:1];
+			[enc setFragmentBytes:&conv length:sizeof(conv) atIndex:0];
+		}
+		draw_quad(enc, ps, &quad);
 	}
 	[enc endEncoding];
 	keep_until_completed(cb, m);
@@ -865,6 +1010,11 @@ bool chiaki_mtl_renderer_render_offscreen(ChiakiMtlRenderer *r, ChiakiVideoFrame
 		free(px);
 		return true;
 	}
+}
+
+ChiakiMtlScalePath chiaki_mtl_renderer_last_scale_path(ChiakiMtlRenderer *r)
+{
+	return r ? obj_of(r)->last_scale_path : CHIAKI_MTL_SCALE_DIRECT;
 }
 
 void *chiaki_mtl_test_layer_create(void)

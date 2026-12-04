@@ -410,6 +410,92 @@ static void test_modes(ChiakiLog *log)
 	chiaki_mtl_renderer_destroy(r);
 }
 
+static const char *path_name(ChiakiMtlScalePath p)
+{
+	switch(p)
+	{
+		case CHIAKI_MTL_SCALE_METALFX: return "metalfx";
+		case CHIAKI_MTL_SCALE_LANCZOS: return "lanczos";
+		default: return "direct";
+	}
+}
+
+static void test_scale_path_choice(void)
+{
+	ChiakiMtlRenderParams p = default_params();
+	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 1920, 1080) == CHIAKI_MTL_SCALE_DIRECT);
+	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 3840, 2160) == CHIAKI_MTL_SCALE_METALFX);
+	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 1280, 720) == CHIAKI_MTL_SCALE_LANCZOS);
+	/* up in x, down in y: the downscaler */
+	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 2560, 720) == CHIAKI_MTL_SCALE_LANCZOS);
+	p.upscaler = CHIAKI_MTL_UPSCALER_LANCZOS;
+	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 3840, 2160) == CHIAKI_MTL_SCALE_LANCZOS);
+	p.upscaler = CHIAKI_MTL_UPSCALER_BILINEAR;
+	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 3840, 2160) == CHIAKI_MTL_SCALE_DIRECT);
+	p.downscaler = CHIAKI_MTL_DOWNSCALER_BILINEAR;
+	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 1280, 720) == CHIAKI_MTL_SCALE_DIRECT);
+}
+
+/* Renders the bars of kind k with one scaler setting to w x h in mode and checks the bars
+ * and the path that the renderer used. */
+static void scale_case(ChiakiLog *log, const FrameKind *k, int upscaler, int downscaler, ChiakiRenderMode mode,
+	int w, int h, ChiakiMtlScalePath want_path)
+{
+	ChiakiMtlRenderParams params = default_params();
+	params.upscaler = upscaler;
+	params.downscaler = downscaler;
+	ChiakiMtlRenderer *r = chiaki_mtl_renderer_create_offscreen(&params, log);
+	CHECK(r != NULL);
+	if(!r)
+		return;
+	chiaki_mtl_renderer_set_mode(r, mode);
+	ChiakiVideoFrame frame;
+	float *rgba = calloc((size_t)w * h * 4, sizeof(float));
+	bool drawn = make_bars_frame(k, SRC_W, SRC_H, &frame) && chiaki_mtl_renderer_render_offscreen(r, &frame, w, h, rgba);
+	CHECK(drawn);
+	const ChiakiMtlScalePath used = chiaki_mtl_renderer_last_scale_path(r);
+	char what[128];
+	snprintf(what, sizeof(what), "%s %dx%d -> %dx%d mode %d, upscaler %d, downscaler %d: %s",
+		k->bits == 8 ? "SDR" : "HDR", SRC_W, SRC_H, w, h, (int)mode, upscaler, downscaler, path_name(used));
+	printf("     %s\n", what);
+	if(drawn)
+	{
+		ChiakiMtlRect d;
+		chiaki_mtl_dest_rect(mode, -1.0f, SRC_W, SRC_H, w, h, &d);
+		bool ok = check_bars(what, rgba, w, h, d.x, d.y, d.w, d.h, 0.02f);
+		CHECK(ok);
+		ok = used == want_path;
+		CHECK(ok);
+	}
+	free(rgba);
+	chiaki_mtl_renderer_destroy(r);
+}
+
+static void test_scalers(ChiakiLog *log)
+{
+	const ChiakiRenderMode N = CHIAKI_RENDER_MODE_NORMAL;
+	const int FX = CHIAKI_MTL_UPSCALER_METALFX, UL = CHIAKI_MTL_UPSCALER_LANCZOS, UB = CHIAKI_MTL_UPSCALER_BILINEAR;
+	const int DL = CHIAKI_MTL_DOWNSCALER_LANCZOS, DB = CHIAKI_MTL_DOWNSCALER_BILINEAR;
+	for(int i = 0; i < 2; i++)
+	{
+		const FrameKind *k = i ? &kind_hdr : &kind_sdr;
+		/* up 2x and 3x */
+		scale_case(log, k, FX, DL, N, 640, 360, CHIAKI_MTL_SCALE_METALFX);
+		scale_case(log, k, FX, DL, N, 960, 540, CHIAKI_MTL_SCALE_METALFX);
+		scale_case(log, k, FX, DL, N, 1280, 720, CHIAKI_MTL_SCALE_METALFX); /* 4x: 720p on a 5K view */
+		scale_case(log, k, UL, DL, N, 640, 360, CHIAKI_MTL_SCALE_LANCZOS);
+		scale_case(log, k, UB, DL, N, 640, 360, CHIAKI_MTL_SCALE_DIRECT);
+		/* down 1/2 */
+		scale_case(log, k, FX, DL, N, 160, 90, CHIAKI_MTL_SCALE_LANCZOS);
+		scale_case(log, k, FX, DB, N, 160, 90, CHIAKI_MTL_SCALE_DIRECT);
+		/* each mode with the default scalers, view 4:3 */
+		scale_case(log, k, FX, DL, CHIAKI_RENDER_MODE_NORMAL, 640, 480, CHIAKI_MTL_SCALE_METALFX);
+		scale_case(log, k, FX, DL, CHIAKI_RENDER_MODE_STRETCH, 640, 480, CHIAKI_MTL_SCALE_METALFX);
+		scale_case(log, k, FX, DL, CHIAKI_RENDER_MODE_ZOOM, 640, 480, CHIAKI_MTL_SCALE_METALFX);
+		scale_case(log, k, UL, DL, CHIAKI_RENDER_MODE_ZOOM, 640, 480, CHIAKI_MTL_SCALE_LANCZOS);
+	}
+}
+
 static void wait_ms(int ms)
 {
 	struct timespec ts = { ms / 1000, (long)(ms % 1000) * 1000000L };
@@ -518,6 +604,8 @@ int main(int argc, char *argv[])
 	test_hdr_helpers();
 	test_geometry();
 	test_modes(&log);
+	test_scale_path_choice();
+	test_scalers(&log);
 	test_layer_path(&log);
 
 	chiaki_mtl_set_resource_dir(NULL);
