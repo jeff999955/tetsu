@@ -50,7 +50,7 @@ extension SettingsUI {
 							get: { Double(AudioValues.packetLossPercent(settings.packetLossReportedMax)) },
 							set: { settings.packetLossReportedMax = Double(Int($0.rounded())) / 100 }),
 						in: 0...100, step: 1, default: "(5%)") { "\(Int($0.rounded()))% packet loss" }
-					Row("Request IDR Frame on FEC Failure", default: "(Unchecked)") {
+					Row("Request IDR Frame on FEC Failure", default: "(Checked)") {
 						Toggle("", isOn: $settings.iDROnFECFailureEnabled)
 					}
 					Row("Show Stream Stats During Gameplay", default: "(Unchecked)") {
