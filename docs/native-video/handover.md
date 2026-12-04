@@ -9,30 +9,32 @@ branch. Task agents branch from it, the coordinator merges back. One PR to `appl
 |---|---|---|
 | Remove Qt (`docs/remove-qt/`) | Q1, Q2, Q3 | Done, merged. The owner tested a stream. |
 | Native video (`docs/native-video/`) | V0, U, M, D, P, F | Done, merged. |
-| | **T** (Takion receive path) | Planned: [T-takion-receive.md](T-takion-receive.md). Not started. |
-| | **X** (remove the old path) | Planned: [X-remove-old-path.md](X-remove-old-path.md). Starts after T and the checklist. |
+| | **T** (Takion receive path) | Done, merged (`06909167`). The owner has not streamed with it yet. |
+| | **X** (remove the old path) | Done, merged (`02b29e35`). |
 
-Test counts at `24571b70` (build `build-plan-f`):
-- unit tests: `124 of 124 (100%) tests successful`;
-- macOS tests: `104 of 104 macOS tests passed`;
-- `chiaki-render-test` and `chiaki-metal-render-test` pass.
+Test counts at `02b29e35` (fresh build `build-plan-x`):
+- unit tests: `121 of 121 (100%) tests successful` (124, plus 4 from T, minus 7 FFmpeg tests);
+- macOS tests: `85 of 85 macOS tests passed` (104, minus 21 placebo/pipeline tests, plus 2);
+- `ctest -R render`: only `chiaki-metal-render-test`, passes;
+- `otool -L` shows no libav*, libplacebo, Vulkan or MoltenVK.
 
-App for owner tests: `build-plan-f/macos/ChiakiMac.app`. Start it with a log file:
+App for owner tests: `build-plan-x/macos/ChiakiMac.app`. Native is the only pipeline now:
 
 ```sh
-open --env CHIAKI_MAC_VIDEO_PIPELINE=native --stdout ~/chiaki-x.log --stderr ~/chiaki-x.log \
-  /Users/nl/Documents/chiaki-ng/build-plan-f/macos/ChiakiMac.app
+open --stdout ~/chiaki-x.log --stderr ~/chiaki-x.log \
+  /Users/nl/Documents/chiaki-ng/build-plan-x/macos/ChiakiMac.app
 ```
 
-The pipeline setting applies at the next stream. Metal renderer settings apply live.
+Metal renderer settings apply live.
 
 ## 2. Next steps
 
 1. Done (2026-12-04): the owner tested task F. Checklist line 2.3 passes.
-2. Start task T (running, parallel with X: the file sets are disjoint). Then the owner streams and compares with Sony's Remote Play app.
+2. Done: T merged. Owner: stream and compare with Sony's Remote Play app. Run
+   `netstat -s -p udp | grep 'full socket'` before and after. Read `Takion AV drops` in the log. Then the owner streams and compares with Sony's Remote Play app.
 3. Owner: test "Wi-Fi packet loss" (`settings.packet_loss_reported_max`) at 100 %. If it helps,
    plan a default change.
-4. Start task X (running: the checklist passes).
+4. Done: X merged (ran in parallel with T; disjoint files).
 5. Owner: one last stream (SDR, HDR, reconnect).
 6. Coordinator: update README §6 counts, this file, and `PLAN.md` (Steps 4b and 4c done).
 7. Ask the owner, then push the branch and open one PR to `apple-fork`.
@@ -50,6 +52,13 @@ The pipeline setting applies at the next stream. Metal renderer settings apply l
 - Error concealment (hole filling) is the owner's own work, after this plan (README T-2).
 
 ## 4. Owner decisions not yet taken
+
+- T counters: an early skip of a missing packet because the queue was full counts as
+  `overflow`, not `timeout-skip` (the task file said timeout-skip). Confirm or change.
+- Optional follow-up after X: `ConnectConfig.swift` (not in X's set) still uses small shims
+  (`VideoPipeline.native`, `requestedVideoPipeline`, `settings.hw_decoder`, a fixed
+  `availableDecoders`) and old comments. `scripts/build-macos.sh` still says "113 of 113".
+  `lib/config.h.in` keeps the FFmpeg/Pi decoder lines (always 0).
 
 - Snap band of the colour sliders (2 % of the range). It hides values near neutral.
 - Default of "Wi-Fi packet loss" after the owner's test.
