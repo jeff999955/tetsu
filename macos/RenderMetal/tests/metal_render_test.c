@@ -7,6 +7,8 @@
  * - SDR: NV12, BT.709, limited range;
  * - HDR: P010, BT.2020, PQ, limited range. The renderer draws its PQ code values to an
  *   RGBA16Float target (no tone mapping, VD6), so the bars come back as they went in.
+ * Task P adds the post-processing checks: a banded gradient has fewer steps with deband on,
+ * and each colour adjustment moves a known pixel in the right direction.
  * Exit code 0 means pass.
  */
 
@@ -64,8 +66,25 @@ static void rgb_to_codes(const FrameKind *k, const float rgb[3], unsigned *y, un
 	*cr = (unsigned)lround(128.0 * d + 224.0 * d * pr);
 }
 
+/* The codes of pixel (x, y) of a w x h test frame. */
+typedef void (*CodesFn)(const FrameKind *k, int x, int y, int w, void *ctx, unsigned *Y, unsigned *cb, unsigned *cr);
+
+static bool make_frame(const FrameKind *k, int w, int h, CodesFn fn, void *ctx, ChiakiVideoFrame *out);
+
+static void bars_codes(const FrameKind *k, int x, int y, int w, void *ctx, unsigned *Y, unsigned *cb, unsigned *cr)
+{
+	(void)y;
+	(void)ctx;
+	rgb_to_codes(k, bars[x * BAR_COUNT / w], Y, cb, cr);
+}
+
 /* A w x h frame of vertical bars (bar i covers columns [i*w/8, (i+1)*w/8)). */
 static bool make_bars_frame(const FrameKind *k, int w, int h, ChiakiVideoFrame *out)
+{
+	return make_frame(k, w, h, bars_codes, NULL, out);
+}
+
+static bool make_frame(const FrameKind *k, int w, int h, CodesFn fn, void *ctx, ChiakiVideoFrame *out)
 {
 	memset(out, 0, sizeof(*out));
 	const OSType fmt = k->bits == 8 ? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
@@ -93,7 +112,7 @@ static bool make_bars_frame(const FrameKind *k, int w, int h, ChiakiVideoFrame *
 		for(int x = 0; x < w; x++)
 		{
 			unsigned y, cb, cr;
-			rgb_to_codes(k, bars[x * BAR_COUNT / w], &y, &cb, &cr);
+			fn(k, x, row, w, ctx, &y, &cb, &cr);
 			if(k->bits == 8)
 				yp[row * ys + x] = (uint8_t)y;
 			else
@@ -693,6 +712,461 @@ static void test_layer_path(ChiakiLog *log)
 	chiaki_mtl_test_layer_destroy(layer);
 }
 
+/* ------------------------------------------------------------------------------------------
+ * Deband (task P)
+ * ------------------------------------------------------------------------------------------ */
+
+static void test_deband_values(void)
+{
+	ChiakiMtlRenderParams p = default_params();
+	ChiakiMtlDebandValues v;
+	chiaki_mtl_deband_values(&p, &v);
+	CHECK(v.iterations == 1 && v.threshold == 3.0f && v.radius == 16.0f && v.grain == 4.0f);
+	CHECK(chiaki_mtl_deband_active(&p));
+	/* the "default" preset ignores the four values */
+	p.deband_preset = CHIAKI_MTL_DEBAND_PRESET_DEFAULT;
+	p.deband_iterations = 0;
+	p.deband_grain = 0.0f;
+	chiaki_mtl_deband_values(&p, &v);
+	CHECK(v.iterations == 1 && v.threshold == 3.0f && v.radius == 16.0f && v.grain == 4.0f);
+	/* clamped values; nothing to do is off */
+	p.deband_preset = CHIAKI_MTL_DEBAND_PRESET_NONE;
+	p.deband_iterations = -3;
+	p.deband_threshold = -1.0f;
+	chiaki_mtl_deband_values(&p, &v);
+	CHECK(v.iterations == 0 && v.threshold == 0.0f && v.grain == 0.0f);
+	CHECK(!chiaki_mtl_deband_active(&p));
+	p.deband_iterations = 1000;
+	chiaki_mtl_deband_values(&p, &v);
+	CHECK(v.iterations == 16);
+	p = default_params();
+	p.deband_enabled = false;
+	CHECK(!chiaki_mtl_deband_active(&p));
+
+	/* uniforms: off is all zero, so the shader skips the deband */
+	ChiakiVideoColor c;
+	memset(&c, 0, sizeof(c));
+	c.matrix_coefficients = 1;
+	ChiakiMtlYuvConvert conv;
+	chiaki_mtl_yuv_convert_init(&conv, &c, 8, 1920);
+	chiaki_mtl_post_init(&conv, &p, &c, 8, 7);
+	CHECK(conv.deband[0] == 0.0f && conv.deband[3] == 0.0f);
+	p.deband_enabled = true;
+	chiaki_mtl_post_init(&conv, &p, &c, 8, 7);
+	CHECK(conv.deband[0] == 1.0f && fabsf(conv.deband[1] - 0.003f) < 1e-7f && conv.deband[2] == 16.0f
+		&& fabsf(conv.deband[3] - 0.004f) < 1e-7f);
+	CHECK(fabsf(conv.neutral[0] - 16.0f / 255.0f) < 1e-6f && fabsf(conv.neutral[1] - 128.0f / 255.0f) < 1e-6f);
+	/* HDR: the grain is scaled by 203 / peak (1000 cd/m^2 mastering display) */
+	c.transfer_characteristics = 16;
+	c.has_hdr_metadata = true;
+	c.hdr_metadata.max_display_mastering_luminance = 10000000;
+	chiaki_mtl_post_init(&conv, &p, &c, 10, 7);
+	CHECK(fabsf(conv.deband[3] - 0.004f * 0.203f) < 1e-7f);
+}
+
+#define GRAD_W 768
+#define GRAD_H 64
+#define GRAD_BAND 24 /* pixels per code: narrower than 2 * radius */
+#define GRAD_Y0 100
+
+/* A banded grey ramp: Y = GRAD_Y0 + x / GRAD_BAND (one code per band), no chroma. */
+static void gradient_codes(const FrameKind *k, int x, int y, int w, void *ctx, unsigned *Y, unsigned *cb, unsigned *cr)
+{
+	(void)k;
+	(void)y;
+	(void)w;
+	(void)ctx;
+	*Y = GRAD_Y0 + (unsigned)(x / GRAD_BAND);
+	*cb = *cr = 128;
+}
+
+/* Steps of an image of a grey ramp: the column means of R (over all rows, in 8 bit codes)
+ * that differ from their left neighbour by more than half a code. *mean gets the mean of
+ * all pixels in codes. */
+static int count_steps(const float *rgba, int w, int h, double *mean)
+{
+	int steps = 0;
+	double prev = 0.0, sum = 0.0;
+	for(int x = 0; x < w; x++)
+	{
+		double col = 0.0;
+		for(int y = 0; y < h; y++)
+			col += pixel(rgba, w, x, y)[0];
+		col = col * 255.0 / h;
+		sum += col;
+		if(x > 0 && fabs(col - prev) > 0.5)
+			steps++;
+		prev = col;
+	}
+	*mean = sum / w;
+	return steps;
+}
+
+/* Renders the gradient with p into w x h (mode stretch) and counts its steps. */
+static int render_gradient_steps(ChiakiLog *log, const ChiakiMtlRenderParams *p, int w, int h, double *mean,
+	ChiakiMtlScalePath *path)
+{
+	ChiakiMtlRenderer *r = chiaki_mtl_renderer_create_offscreen(p, log);
+	if(!r)
+		return -1;
+	chiaki_mtl_renderer_set_mode(r, CHIAKI_RENDER_MODE_STRETCH);
+	ChiakiVideoFrame frame;
+	float *rgba = calloc((size_t)w * h * 4, sizeof(float));
+	int steps = -1;
+	if(rgba && make_frame(&kind_sdr, GRAD_W, GRAD_H, gradient_codes, NULL, &frame)
+		&& chiaki_mtl_renderer_render_offscreen(r, &frame, (uint32_t)w, (uint32_t)h, rgba))
+		steps = count_steps(rgba, w, h, mean);
+	if(path)
+		*path = chiaki_mtl_renderer_last_scale_path(r);
+	free(rgba);
+	chiaki_mtl_renderer_destroy(r);
+	return steps;
+}
+
+static void test_deband_gradient(ChiakiLog *log)
+{
+	const int bands = GRAD_W / GRAD_BAND;
+	/* the ideal mean of the ramp in R'G'B' codes: Y codes (limited range) to full range */
+	const double ideal = ((GRAD_Y0 + (bands - 1) / 2.0) - 16.0) * 255.0 / 219.0;
+	ChiakiMtlRenderParams p = default_params();
+	p.upscaler = CHIAKI_MTL_UPSCALER_BILINEAR;
+	p.downscaler = CHIAKI_MTL_DOWNSCALER_BILINEAR;
+
+	/* 1:1, deband off: every band edge is a step (checks the metric) */
+	double mean_off = 0.0, mean_on = 0.0;
+	p.deband_enabled = false;
+	const int off = render_gradient_steps(log, &p, GRAD_W, GRAD_H, &mean_off, NULL);
+	p.deband_enabled = true;
+	const int on = render_gradient_steps(log, &p, GRAD_W, GRAD_H, &mean_on, NULL);
+	printf("     gradient 1:1, %d bands of %d px: steps deband off %d, on %d; mean off %.3f, on %.3f, ideal %.3f\n",
+		bands, GRAD_BAND, off, on, mean_off, mean_on, ideal);
+	CHECK(off == bands - 1);
+	CHECK(on >= 0 && on <= off / 4);
+	CHECK(fabs(mean_on - mean_off) < 0.5);
+
+	/* without grain, deband alone removes the steps too */
+	p.deband_grain = 0.0f;
+	const int on_no_grain = render_gradient_steps(log, &p, GRAD_W, GRAD_H, &mean_on, NULL);
+	printf("     gradient 1:1, deband without grain: steps %d\n", on_no_grain);
+	CHECK(on_no_grain >= 0 && on_no_grain <= off / 4);
+	p.deband_grain = 4.0f;
+
+	/* bilinear 2x: the deband pass runs on source pixels before the scaling */
+	ChiakiMtlScalePath path = CHIAKI_MTL_SCALE_METALFX;
+	p.deband_enabled = false;
+	const int off2 = render_gradient_steps(log, &p, GRAD_W * 2, GRAD_H * 2, &mean_off, NULL);
+	p.deband_enabled = true;
+	const int on2 = render_gradient_steps(log, &p, GRAD_W * 2, GRAD_H * 2, &mean_on, &path);
+	printf("     gradient bilinear 2x: steps deband off %d, on %d (path %s)\n", off2, on2, path_name(path));
+	/* bilinear can split an edge into two smaller steps */
+	CHECK(off2 >= bands - 1);
+	CHECK(on2 >= 0 && on2 <= off2 / 4);
+	CHECK(path == CHIAKI_MTL_SCALE_DIRECT);
+
+	/* MetalFX 2x */
+	p.upscaler = CHIAKI_MTL_UPSCALER_METALFX;
+	const int on_fx = render_gradient_steps(log, &p, GRAD_W * 2, GRAD_H * 2, &mean_on, &path);
+	printf("     gradient %s 2x, deband on: steps %d\n", path_name(path), on_fx);
+	CHECK(on_fx >= 0 && on_fx <= off2 / 4);
+}
+
+/* Deband keeps real edges: the 1:1 bars without grain change by less than the threshold. */
+static void test_deband_edges(ChiakiLog *log)
+{
+	for(int i = 0; i < 2; i++)
+	{
+		const FrameKind *k = i ? &kind_hdr : &kind_sdr;
+		ChiakiMtlRenderParams p = default_params();
+		p.deband_grain = 0.0f;
+		p.deband_iterations = 4;
+		float *img[2] = { calloc((size_t)SRC_W * SRC_H * 4, sizeof(float)), calloc((size_t)SRC_W * SRC_H * 4, sizeof(float)) };
+		bool drawn = true;
+		for(int j = 0; j < 2; j++)
+		{
+			p.deband_enabled = j == 1;
+			ChiakiMtlRenderer *r = chiaki_mtl_renderer_create_offscreen(&p, log);
+			ChiakiVideoFrame frame;
+			drawn = drawn && r && make_bars_frame(k, SRC_W, SRC_H, &frame)
+				&& chiaki_mtl_renderer_render_offscreen(r, &frame, SRC_W, SRC_H, img[j]);
+			chiaki_mtl_renderer_destroy(r);
+		}
+		CHECK(drawn);
+		float max_diff = 0.0f;
+		size_t at = 0;
+		for(size_t n = 0; drawn && n < (size_t)SRC_W * SRC_H * 4; n++)
+			if(fabsf(img[0][n] - img[1][n]) > max_diff)
+			{
+				max_diff = fabsf(img[0][n] - img[1][n]);
+				at = n;
+			}
+		printf("     largest change at (%zu, %zu), channel %zu: %.4f to %.4f\n", (at / 4) % SRC_W, at / 4 / SRC_W, at % 4,
+			img[0][at], img[1][at]);
+		printf("     %s bars, deband 4 iterations without grain: max difference %.5f\n", k->bits == 8 ? "SDR" : "HDR", max_diff);
+		/* A pixel can only move to an average that is within the threshold (0.003 per plane):
+		 * after the YUV matrix (chroma gain up to 1.86 * 255 / 224) that is at most 2 codes.
+		 * A bar edge is a jump of 0.75 and stays. */
+		CHECK(max_diff <= 2.0f / 255.0f + 1e-4f);
+		free(img[0]);
+		free(img[1]);
+	}
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Colour adjustment (task P)
+ * ------------------------------------------------------------------------------------------ */
+
+static const float adjust_rgb[3] = { 0.5f, 0.4f, 0.3f };
+
+static void solid_codes(const FrameKind *k, int x, int y, int w, void *ctx, unsigned *Y, unsigned *cb, unsigned *cr)
+{
+	(void)x;
+	(void)y;
+	(void)w;
+	rgb_to_codes(k, (const float *)ctx, Y, cb, cr);
+}
+
+/* Renders a solid adjust_rgb frame of kind k with p (deband off) 1:1 and returns the centre. */
+static bool render_adjusted(ChiakiLog *log, const FrameKind *k, const ChiakiMtlRenderParams *p, float out[3])
+{
+	ChiakiMtlRenderParams q = *p;
+	q.deband_enabled = false;
+	ChiakiMtlRenderer *r = chiaki_mtl_renderer_create_offscreen(&q, log);
+	if(!r)
+		return false;
+	const int w = 64, h = 64;
+	float *rgba = calloc((size_t)w * h * 4, sizeof(float));
+	ChiakiVideoFrame frame;
+	bool ok = rgba && make_frame(k, w, h, solid_codes, (void *)adjust_rgb, &frame)
+		&& chiaki_mtl_renderer_render_offscreen(r, &frame, w, h, rgba);
+	if(ok)
+		memcpy(out, pixel(rgba, w, w / 2, h / 2), 3 * sizeof(float));
+	free(rgba);
+	chiaki_mtl_renderer_destroy(r);
+	return ok;
+}
+
+static bool near3(const float a[3], float r, float g, float b, float tol)
+{
+	return fabsf(a[0] - r) <= tol && fabsf(a[1] - g) <= tol && fabsf(a[2] - b) <= tol;
+}
+
+/* The R'G'B' matrices of pl_color_repr_decode (libplacebo 7.360, BT.709 limited range),
+ * divided by its neutral matrix: the colour adjustment must give the same. */
+static void test_color_adjust_parity(void)
+{
+	static const struct
+	{
+		const char *name;
+		float hue, temperature;
+		double want[9];
+	} cases[] = {
+		{ "hue 1.0", 1.0f, 0.0f, { 0.78986, 0.83953, -0.62938, -0.02621, 0.78884, 0.23737, 0.87845, -0.38035, 0.50191 } },
+		{ "temperature -1", 0.0f, -1.0f, { 1.18858, 0.50189, 0.07142, -0.04788, 0.84777, 0.04716, -0.01687, -0.09038, 0.37809 } },
+		{ "temperature +1", 0.0f, 1.0f, { 0.95926, -0.11389, -0.02078, 0.01014, 1.03280, -0.03164, 0.00997, 0.05298, 1.34221 } },
+	};
+	ChiakiVideoColor c;
+	memset(&c, 0, sizeof(c));
+	c.color_primaries = 1;
+	c.transfer_characteristics = 1;
+	c.matrix_coefficients = 1;
+	for(size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+	{
+		ChiakiMtlRenderParams p = default_params();
+		p.hue = cases[i].hue;
+		p.temperature = cases[i].temperature;
+		double m[9], b[3];
+		float inv_gamma;
+		chiaki_mtl_color_adjust(&p, &c, m, b, &inv_gamma);
+		double err = 0.0;
+		for(int j = 0; j < 9; j++)
+			err = fmax(err, fabs(m[j] - cases[i].want[j]));
+		printf("     %s: largest difference to libplacebo %.6f\n", cases[i].name, err);
+		CHECK(err < 1e-3);
+	}
+}
+
+static void test_color_adjust(ChiakiLog *log)
+{
+	const float tol = 2.0f / 255.0f;
+	const float R = adjust_rgb[0], G = adjust_rgb[1], B = adjust_rgb[2];
+	const float Y = 0.2126f * R + 0.7152f * G + 0.0722f * B;
+	ChiakiMtlRenderParams base = default_params();
+	float ref[3], px[3];
+
+	/* the defaults change nothing; off changes nothing */
+	base.color_adjustment_enabled = false;
+	CHECK(render_adjusted(log, &kind_sdr, &base, ref));
+	printf("     colour adjustment reference (%.4f, %.4f, %.4f)\n", ref[0], ref[1], ref[2]);
+	CHECK(near3(ref, R, G, B, tol));
+	base.color_adjustment_enabled = true;
+	CHECK(render_adjusted(log, &kind_sdr, &base, px));
+	CHECK(near3(px, ref[0], ref[1], ref[2], 0.5f / 255.0f));
+	ChiakiMtlRenderParams p = base;
+	p.color_adjustment_enabled = false;
+	p.brightness = 0.3f;
+	p.contrast = 0.2f;
+	p.saturation = 0.0f;
+	p.hue = 1.0f;
+	p.gamma = 3.0f;
+	p.temperature = 1.0f;
+	CHECK(render_adjusted(log, &kind_sdr, &p, px));
+	CHECK(near3(px, ref[0], ref[1], ref[2], 0.5f / 255.0f));
+
+	struct
+	{
+		const char *name;
+		float brightness, contrast, saturation, hue, gamma, temperature;
+		float want[3]; /* < 0: checked below */
+	} cases[] = {
+		{ "brightness +0.1", 0.1f, 1, 1, 0, 1, 0, { R + 0.1f, G + 0.1f, B + 0.1f } },
+		{ "brightness -0.1", -0.1f, 1, 1, 0, 1, 0, { R - 0.1f, G - 0.1f, B - 0.1f } },
+		{ "contrast 1.5", 0, 1.5f, 1, 0, 1, 0, { R * 1.5f, G * 1.5f, B * 1.5f } },
+		{ "contrast 0.5", 0, 0.5f, 1, 0, 1, 0, { R * 0.5f, G * 0.5f, B * 0.5f } },
+		{ "saturation 0", 0, 1, 0, 0, 1, 0, { Y, Y, Y } },
+		{ "saturation 1.5", 0, 1, 1.5f, 0, 1, 0, { Y + 1.5f * (R - Y), Y + 1.5f * (G - Y), Y + 1.5f * (B - Y) } },
+		{ "hue pi", 0, 1, 1, (float)M_PI, 1, 0, { 2 * Y - R, 2 * Y - G, 2 * Y - B } },
+		{ "gamma 2", 0, 1, 1, 0, 2, 0, { sqrtf(R), sqrtf(G), sqrtf(B) } },
+		{ "gamma 0.5", 0, 1, 1, 0, 0.5f, 0, { R * R, G * G, B * B } },
+		{ "temperature +1", 0, 1, 1, 0, 1, 1, { -1 } },
+		{ "temperature -1", 0, 1, 1, 0, 1, -1, { -1 } },
+		{ "hue 1.0", 0, 1, 1, 1.0f, 1, 0, { -1 } },
+	};
+	for(size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+	{
+		p = base;
+		p.brightness = cases[i].brightness;
+		p.contrast = cases[i].contrast;
+		p.saturation = cases[i].saturation;
+		p.hue = cases[i].hue;
+		p.gamma = cases[i].gamma;
+		p.temperature = cases[i].temperature;
+		bool ok = render_adjusted(log, &kind_sdr, &p, px);
+		printf("     %s: (%.4f, %.4f, %.4f)\n", cases[i].name, px[0], px[1], px[2]);
+		CHECK(ok);
+		if(cases[i].want[0] >= 0.0f)
+		{
+			ok = near3(px, cases[i].want[0], cases[i].want[1], cases[i].want[2], tol);
+			if(!ok)
+				fprintf(stderr, "  %s: want (%.4f, %.4f, %.4f)\n", cases[i].name,
+					cases[i].want[0], cases[i].want[1], cases[i].want[2]);
+			CHECK(ok);
+		}
+	}
+
+	/* temperature: warmer (-1) has more red than blue, cooler (+1) more blue */
+	float warm[3], cool[3];
+	p = base;
+	p.temperature = -1.0f;
+	CHECK(render_adjusted(log, &kind_sdr, &p, warm));
+	p.temperature = 1.0f;
+	CHECK(render_adjusted(log, &kind_sdr, &p, cool));
+	CHECK(warm[2] / warm[0] < ref[2] / ref[0] - 0.05f);
+	CHECK(cool[2] / cool[0] > ref[2] / ref[0] + 0.05f);
+	/* hue 1.0 rad: the colour changes, the luma stays */
+	p = base;
+	p.hue = 1.0f;
+	CHECK(render_adjusted(log, &kind_sdr, &p, px));
+	const float py = 0.2126f * px[0] + 0.7152f * px[1] + 0.0722f * px[2];
+	CHECK(!near3(px, ref[0], ref[1], ref[2], 0.05f) && fabsf(py - Y) < tol);
+
+	/* HDR (P010, PQ): the same adjustment works on the PQ signal */
+	p = base;
+	p.color_adjustment_enabled = false;
+	float hdr_ref[3], hdr[3];
+	CHECK(render_adjusted(log, &kind_hdr, &p, hdr_ref));
+	p.color_adjustment_enabled = true;
+	p.brightness = 0.1f;
+	p.saturation = 0.0f;
+	CHECK(render_adjusted(log, &kind_hdr, &p, hdr));
+	const float hy = 0.2627f * R + 0.6780f * G + 0.0593f * B + 0.1f;
+	printf("     HDR saturation 0, brightness +0.1: (%.4f, %.4f, %.4f) from (%.4f, %.4f, %.4f)\n",
+		hdr[0], hdr[1], hdr[2], hdr_ref[0], hdr_ref[1], hdr_ref[2]);
+	CHECK(near3(hdr, hy, hy, hy, tol));
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Render time per frame with and without post-processing (GPU time, no readback)
+ * ------------------------------------------------------------------------------------------ */
+
+static int cmp_double(const void *a, const void *b)
+{
+	const double x = *(const double *)a, y = *(const double *)b;
+	return x < y ? -1 : x > y;
+}
+
+#define TIME_ROUNDS 60
+
+/* Median GPU ms per frame of a sw x sh frame of kind k drawn to dw x dh, with post-processing
+ * off (out[0]) and on (out[1]). The two renderers draw in turns, after a warm-up, so that a
+ * change of the GPU clock hits both. */
+static bool gpu_ms_off_on(ChiakiLog *log, const FrameKind *k, const ChiakiMtlRenderParams *params[2], int sw, int sh,
+	int dw, int dh, double out[2], ChiakiMtlScalePath path[2])
+{
+	ChiakiMtlRenderer *r[2] = { NULL, NULL };
+	static double samples[2][TIME_ROUNDS];
+	bool ok = true;
+	for(int j = 0; j < 2; j++)
+	{
+		r[j] = chiaki_mtl_renderer_create_offscreen(params[j], log);
+		ChiakiVideoFrame frame;
+		ok = ok && r[j] && make_bars_frame(k, sw, sh, &frame)
+			&& chiaki_mtl_renderer_render_offscreen(r[j], &frame, dw, dh, NULL);
+	}
+	for(int i = 0; ok && i < 10; i++) /* warm up */
+		for(int j = 0; j < 2; j++)
+			ok = chiaki_mtl_renderer_render_offscreen(r[j], NULL, dw, dh, NULL) && ok;
+	for(int i = 0; ok && i < TIME_ROUNDS; i++)
+		for(int j = 0; j < 2; j++)
+		{
+			ok = chiaki_mtl_renderer_render_offscreen(r[j], NULL, dw, dh, NULL) && ok;
+			samples[j][i] = chiaki_mtl_renderer_last_gpu_ms(r[j]);
+		}
+	for(int j = 0; j < 2; j++)
+	{
+		qsort(samples[j], TIME_ROUNDS, sizeof(double), cmp_double);
+		out[j] = ok ? samples[j][TIME_ROUNDS / 2] : -1.0;
+		path[j] = chiaki_mtl_renderer_last_scale_path(r[j]);
+		chiaki_mtl_renderer_destroy(r[j]);
+	}
+	return ok;
+}
+
+static void test_render_time(ChiakiLog *log)
+{
+	ChiakiMtlRenderParams off = default_params();
+	off.deband_enabled = false;
+	off.color_adjustment_enabled = false;
+	/* every pass on, with every colour adjustment away from neutral */
+	ChiakiMtlRenderParams on = default_params();
+	on.brightness = 0.02f;
+	on.contrast = 1.05f;
+	on.saturation = 1.1f;
+	on.hue = 0.05f;
+	on.gamma = 1.1f;
+	on.temperature = 0.1f;
+	struct
+	{
+		const char *name;
+		const FrameKind *k;
+		int sw, sh;
+	} cases[] = {
+		{ "4K SDR 3840x2160 1:1", &kind_sdr, 3840, 2160 },
+		{ "4K HDR 3840x2160 1:1", &kind_hdr, 3840, 2160 },
+		{ "1080p SDR to 4K", &kind_sdr, 1920, 1080 },
+	};
+	const ChiakiMtlRenderParams *params[2] = { &off, &on };
+	for(size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+	{
+		double t[2];
+		ChiakiMtlScalePath path[2];
+		const bool ok = gpu_ms_off_on(log, cases[i].k, params, cases[i].sw, cases[i].sh, 3840, 2160, t, path);
+		printf("     RENDER TIME %s (%s): post-processing off %.3f ms, all on %.3f ms per frame (GPU, median of %d)\n",
+			cases[i].name, path_name(path[1]), t[0], t[1], TIME_ROUNDS);
+		CHECK(ok && t[0] > 0.0 && t[1] > 0.0);
+		CHECK(path[0] == path[1]);
+	}
+}
+
 int main(int argc, char *argv[])
 {
 	ChiakiLog log;
@@ -714,6 +1188,12 @@ int main(int argc, char *argv[])
 	test_modes(&log);
 	test_scale_path_choice();
 	test_scalers(&log);
+	test_deband_values();
+	test_deband_gradient(&log);
+	test_deband_edges(&log);
+	test_color_adjust_parity();
+	test_color_adjust(&log);
+	test_render_time(&log);
 	test_stats_window();
 	test_stats_offscreen(&log);
 	test_layer_path(&log);

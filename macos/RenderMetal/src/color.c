@@ -104,8 +104,11 @@ bool chiaki_mtl_yuv_convert_init(ChiakiMtlYuvConvert *out, const ChiakiVideoColo
 	 * luma pixel. */
 	out->chroma[0] = luma_width ? (float)(0.5 / (double)luma_width) : 0.0f;
 	out->chroma[1] = 0.0f;
-	out->chroma[2] = 0.0f;
+	/* No post-processing (chiaki_mtl_post_init sets it) */
+	out->chroma[2] = 1.0f;
 	out->chroma[3] = 0.0f;
+	for(int i = 0; i < 4; i++)
+		out->deband[i] = out->neutral[i] = 0.0f;
 	return true;
 }
 

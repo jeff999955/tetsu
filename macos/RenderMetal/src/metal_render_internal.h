@@ -36,11 +36,21 @@ typedef struct chiaki_mtl_quad_t
 
 /* YUV to R'G'B': out.c = dot(row_c, (y, cb, cr, 1)). The inputs are the normalized values
  * that the plane textures give. chroma[0..1] is added to the luma texture coordinate before
- * the chroma plane is sampled (chroma siting). */
+ * the chroma plane is sampled (chroma siting).
+ *
+ * Post-processing (task P), in the same uniform:
+ * - chroma[2]: 1 / gamma of the colour adjustment; exactly 1 skips the pow.
+ * - chroma[3]: the random seed of the deband shader (a whole number, changes every frame).
+ * - deband: iterations, threshold, radius, grain. The shader skips deband if iterations and
+ *   grain are both 0. threshold and grain are in normalized texture units (libplacebo's value
+ *   / 1000), radius in plane texels.
+ * - neutral: the Y, Cb, Cr texture values that get no grain (black). */
 typedef struct chiaki_mtl_yuv_convert_t
 {
 	float row[3][4];
 	float chroma[4];
+	float deband[4];
+	float neutral[4];
 } ChiakiMtlYuvConvert;
 
 /* ------------------------------------------------------------------------------------------
@@ -58,6 +68,38 @@ uint8_t chiaki_mtl_effective_matrix(const ChiakiVideoColor *c);
  * pixels (for the chroma siting). Returns false for another bit depth. */
 bool chiaki_mtl_yuv_convert_init(ChiakiMtlYuvConvert *out, const ChiakiVideoColor *c,
 	unsigned bit_depth, uint32_t luma_width);
+
+/* ------------------------------------------------------------------------------------------
+ * Post-processing (post.c, task P)
+ * ------------------------------------------------------------------------------------------ */
+
+/* The deband values of p after the preset (CHIAKI_MTL_DEBAND_PRESET_DEFAULT gives
+ * libplacebo's defaults 1, 3, 16, 4), clamped to valid ranges. All zero if deband is off. */
+typedef struct chiaki_mtl_deband_values_t
+{
+	int32_t iterations;
+	float threshold, radius, grain;
+} ChiakiMtlDebandValues;
+
+void chiaki_mtl_deband_values(const ChiakiMtlRenderParams *p, ChiakiMtlDebandValues *out);
+
+/* True if the deband shader does any work for p (enabled, and iterations or grain above 0). */
+bool chiaki_mtl_deband_active(const ChiakiMtlRenderParams *p);
+
+/* The colour adjustment of p as an affine map on the frame's R'G'B' (rgb' = m * rgb + b; m
+ * is row-major) and the exponent of the shader's gamma (1 / gamma). The identity (and 1) if
+ * the adjustment is off. As libplacebo's pl_color_repr_decode: contrast is a gain on the
+ * signal, brightness an offset; hue rotates and saturation scales the chroma of the frame's
+ * Y'CbCr matrix; temperature (-1 = 3000 K, 0 = 6500 K, 1 = 10000 K) is libplacebo's CAT16
+ * white adaptation in BT.709 RGB, applied to R'G'B'; gamma 0 gives black. */
+void chiaki_mtl_color_adjust(const ChiakiMtlRenderParams *p, const ChiakiVideoColor *c,
+	double m[9], double b[3], float *inv_gamma);
+
+/* Fills the post-processing fields of conv (chroma[2..3], deband, neutral) and folds the
+ * colour adjustment into conv->row. Call after chiaki_mtl_yuv_convert_init with the same c
+ * and bit_depth. seed is the frame number (it varies the grain from frame to frame). */
+void chiaki_mtl_post_init(ChiakiMtlYuvConvert *conv, const ChiakiMtlRenderParams *p,
+	const ChiakiVideoColor *c, unsigned bit_depth, uint32_t seed);
 
 /* What the layer shows (VD6). The shader output is R'G'B' in the frame's transfer; the layer
  * colour space tells macOS how to show it. No tone mapping in the renderer. */
@@ -173,9 +215,13 @@ ChiakiMtlRenderer *chiaki_mtl_renderer_create_offscreen(const ChiakiMtlRenderPar
 
 /* Draws frame (takes ownership; NULL draws the last frame again) into a new width x height
  * target with the same encode code as the layer path, waits for the GPU, and copies the
- * target to rgba (width * height * 4 floats, rows from the top). Returns false on failure. */
+ * target to rgba (width * height * 4 floats, rows from the top; NULL skips the copy). Returns
+ * false on failure. */
 bool chiaki_mtl_renderer_render_offscreen(ChiakiMtlRenderer *r, ChiakiVideoFrame *frame,
 	uint32_t width, uint32_t height, float *rgba);
+
+/* The GPU time of the last offscreen draw in ms (GPUEndTime - GPUStartTime). */
+double chiaki_mtl_renderer_last_gpu_ms(ChiakiMtlRenderer *r);
 
 /* The scale path of the last draw (after fallbacks, for example MetalFX to Lanczos). */
 ChiakiMtlScalePath chiaki_mtl_renderer_last_scale_path(ChiakiMtlRenderer *r);
