@@ -7,30 +7,25 @@
 #   -t TYPE   CMAKE_BUILD_TYPE (default: Release)
 #   -c        clean: delete the build directory first
 #   -n        no tests: skip chiaki-unit and chiaki-macos-tests
-#   -l        lib only: no Qt GUI and no macOS app (BASELINE.md C2)
-#   -m        lib and the native macOS app (macos/) only, without Qt
-#   -x        Xcode project: configure lib/ and the macOS app, without Qt, into
+#   -l        lib only: no macOS app (BASELINE.md C2)
+#   -x        Xcode project: configure lib/ and the macOS app into
 #             <build dir>-xcode with the Xcode generator. No build and no tests: build in
 #             Xcode or with xcodebuild (the script prints the commands). -t sets the
 #             configuration in the printed xcodebuild command.
 #   -h        help
 #
-# By default the script builds lib/, the Qt GUI (gui/) and the native SwiftUI app (macos/)
-# with Ninja, then runs chiaki-unit and chiaki-macos-tests.
+# By default the script builds lib/ and the native SwiftUI app (macos/) with Ninja, then
+# runs chiaki-unit and chiaki-macos-tests. cli/ stays off: argp.h is missing on macOS.
 #
 # Prerequisites (once):
-#   brew install cmake ninja pkg-config qt@6 ffmpeg openssl@3 opus \
+#   brew install cmake ninja pkg-config ffmpeg openssl@3 opus \
 #       sdl2 libplacebo little-cms2 speexdsp protobuf protobuf@29 nasm
 #   git submodule update --init --recursive
 # The script creates .venv with Python protobuf matched to protoc (see BASELINE.md §8).
 #
 # Running the app after a successful build (default build dir shown):
-#   open build/gui/chiaki.app                        # like double-clicking it in Finder
-#   build/gui/chiaki.app/Contents/MacOS/chiaki       # in the terminal, logs go to stdout
-#   build/gui/chiaki.app/Contents/MacOS/chiaki list  # list registered consoles (nicknames)
-#   build/gui/chiaki.app/Contents/MacOS/chiaki stream <nickname> <host-ip>   # stream directly
-#   build/gui/chiaki.app/Contents/MacOS/chiaki --opengl   # if Vulkan shows a blank window
-#   build/gui/chiaki.app/Contents/MacOS/chiaki --help     # all flags
+#   open build/macos/ChiakiMac.app                       # like double-clicking it in Finder
+#   build/macos/ChiakiMac.app/Contents/MacOS/ChiakiMac   # in the terminal, logs go to stdout
 #   CHIAKI_MAC_SETTINGS_SUITE=com.chiaki.ChiakiMac.test \
 #     build/macos/ChiakiMac.app/Contents/MacOS/ChiakiMac   # native app on a test settings domain
 # With -x, the Xcode app is in build-xcode/macos/<Config>/ChiakiMac.app.
@@ -45,20 +40,18 @@ build_dir="build"
 build_type="Release"
 clean=0
 run_tests=1
-gui=ON
 macos_app=ON
 xcode=0
 
-while getopts "b:t:cnlmxh" opt; do
+while getopts "b:t:cnlxh" opt; do
 	case "$opt" in
 		b) build_dir="$OPTARG" ;;
 		t) build_type="$OPTARG" ;;
 		c) clean=1 ;;
 		n) run_tests=0 ;;
-		l) gui=OFF; macos_app=OFF ;;
-		m) gui=OFF; macos_app=ON ;;
+		l) macos_app=OFF ;;
 		x) xcode=1 ;;
-		h) sed -n '2,40p' "$0"; exit 0 ;;
+		h) sed -n '2,35p' "$0"; exit 0 ;;
 		*) exit 2 ;;
 	esac
 done
@@ -67,7 +60,6 @@ done
 if (( xcode )); then
 	# The Xcode project gets its own folder, next to the Ninja one
 	build_dir="${build_dir%/}-xcode"
-	gui=OFF
 	macos_app=ON
 fi
 
@@ -120,21 +112,19 @@ fi
 cmake_args=(
 	-S "$root" -B "$build_dir" "${generator_args[@]}"
 	-DCHIAKI_ENABLE_CLI=OFF   # argp.h is missing on macOS (BASELINE.md §5)
-	-DCHIAKI_ENABLE_GUI="$gui"
 	-DCHIAKI_ENABLE_MACOS_APP="$macos_app"
-	-DCHIAKI_ENABLE_STEAM_SHORTCUT="$gui"   # only the Qt GUI uses it, and it needs Qt
 	-DOPENSSL_ROOT_DIR="$ssl"
 	-DOPENSSL_INCLUDE_DIR="$ssl/include"
 	-DOPENSSL_CRYPTO_LIBRARY="$ssl/lib/libcrypto.dylib"
 	-DOPENSSL_SSL_LIBRARY="$ssl/lib/libssl.dylib"
-	-DCMAKE_PREFIX_PATH="$ssl;$P/opt/qt@6;$P/opt/protobuf@29"
+	-DCMAKE_PREFIX_PATH="$ssl;$P/opt/protobuf@29"
 	-DPYTHON_EXECUTABLE="$py" -DPython_EXECUTABLE="$py" -DPython3_EXECUTABLE="$py"
 )
 
 if (( xcode )); then
-	echo "==> Configuring the Xcode project (GUI=$gui, macOS app=$macos_app) in $build_dir"
+	echo "==> Configuring the Xcode project (macOS app=$macos_app) in $build_dir"
 else
-	echo "==> Configuring ($build_type, GUI=$gui, macOS app=$macos_app) in $build_dir"
+	echo "==> Configuring ($build_type, macOS app=$macos_app) in $build_dir"
 fi
 cmake "${cmake_args[@]}"
 
@@ -159,7 +149,7 @@ echo "==> Building"
 CPATH="$P/opt/ffmpeg/include${CPATH:+:$CPATH}" cmake --build "$build_dir"
 
 if (( run_tests )); then
-	echo "==> Running tests (baseline: 125 of 125)"
+	echo "==> Running tests (expected: 113 of 113)"
 	"$build_dir/test/chiaki-unit" --no-fork
 	if [[ -x "$build_dir/macos/chiaki-macos-tests" ]]; then
 		echo "==> Running macOS app tests"
@@ -167,11 +157,9 @@ if (( run_tests )); then
 	fi
 fi
 
-if [[ "$gui" == ON ]]; then
-	app="$(find "$build_dir/gui" -maxdepth 2 -name '*.app' -type d | head -1)"
-	if [[ -n "$app" ]]; then
-		bin="$app/Contents/MacOS/chiaki"
-		cat <<EOF
+app="$build_dir/macos/ChiakiMac.app"
+if [[ -d "$app" ]]; then
+	cat <<EOF
 
 ==> Build succeeded: $app
 
@@ -179,17 +167,10 @@ Run it:
   # Launch like a normal app
   open "$app"
   # Launch in this terminal, with logs
-  "$bin"
-  # List registered consoles, then stream straight to one
-  "$bin" list
-  "$bin" stream <nickname> <host-ip>
-  # Fall back to OpenGL if the window stays blank; see all options
-  "$bin" --opengl
-  "$bin" --help
+  "$app/Contents/MacOS/ChiakiMac"
 
 First run: allow Local Network access when macOS asks, then add your PS5 and
 pair it with the PIN from PS5 Settings > System > Remote Play > Pair Device.
 This build uses Homebrew's libraries in place, so it runs only on this Mac.
 EOF
-	fi
 fi
