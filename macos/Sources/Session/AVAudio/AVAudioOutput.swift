@@ -143,7 +143,7 @@ extension Session {
 			var name = "Auto"
 			#if os(macOS)
 			if !deviceName.isEmpty, deviceName != "Auto" {
-				if Self.selectOutputDevice(named: deviceName, on: engine) {
+				if Self.selectDevice(named: deviceName, input: false, on: engine.outputNode) {
 					name = deviceName
 				} else {
 					AppLog.app.error("Failed to open Audio Output Device '\(deviceName, privacy: .public)', using the default device")
@@ -257,10 +257,11 @@ extension Session {
 		}
 
 		#if os(macOS)
-		/// Sets the output device of `engine` to the Core Audio device named `name`.
-		private static func selectOutputDevice(named name: String, on engine: AVAudioEngine) -> Bool {
-			guard let device = outputDeviceID(named: name) else { return false }
-			return engine.outputNode.withAudioUnit { unit -> Bool in
+		/// Sets the device of `node` (the engine's output or input node) to the Core Audio
+		/// device named `name`. Shared with `AVAudioMicrophoneCapture`.
+		static func selectDevice(named name: String, input: Bool, on node: AVAudioIONode) -> Bool {
+			guard let device = deviceID(named: name, input: input) else { return false }
+			return node.withAudioUnit { unit -> Bool in
 				guard let unit else { return false }
 				var id = device
 				return AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
@@ -268,8 +269,9 @@ extension Session {
 			}
 		}
 
-		/// The Core Audio output device with the name `name` (the name that SDL lists).
-		static func outputDeviceID(named name: String) -> AudioDeviceID? {
+		/// The Core Audio output (or input) device with the name `name` (the name that SDL
+		/// lists).
+		static func deviceID(named name: String, input: Bool) -> AudioDeviceID? {
 			let system = AudioObjectID(kAudioObjectSystemObject)
 			var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
 				mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
@@ -277,15 +279,16 @@ extension Session {
 			guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr, size > 0 else { return nil }
 			var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
 			guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &ids) == noErr else { return nil }
-			for id in ids where hasOutputStreams(id) && deviceName(id) == name {
+			for id in ids where hasStreams(id, input: input) && deviceName(id) == name {
 				return id
 			}
 			return nil
 		}
 
-		private static func hasOutputStreams(_ id: AudioDeviceID) -> Bool {
+		private static func hasStreams(_ id: AudioDeviceID, input: Bool) -> Bool {
 			var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams,
-				mScope: kAudioObjectPropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+				mScope: input ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput,
+				mElement: kAudioObjectPropertyElementMain)
 			var size: UInt32 = 0
 			return AudioObjectGetPropertyDataSize(id, &address, 0, nil, &size) == noErr && size > 0
 		}
