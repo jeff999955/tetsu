@@ -107,30 +107,63 @@ static void mat3_identity(double m[9])
 		m[i] = i % 4 == 0 ? 1.0 : 0.0;
 }
 
-/* libplacebo's pl_white_from_temp: the CIE daylight locus, clamped to 2500..25000 K */
-static void white_from_temp(double temp, double *x, double *y)
+/* libplacebo's pl_daylight_from_temp: the CIE daylight locus */
+static void daylight_from_temp(double temp, double *x, double *y)
 {
-	temp = temp < 2500.0 ? 2500.0 : temp > 25000.0 ? 25000.0 : temp;
+	temp = temp > 25000.0 ? 25000.0 : temp < 1000.0 ? 1000.0 : temp;
 	const double ti = 1000.0 / temp, ti2 = ti * ti, ti3 = ti2 * ti;
-	if(temp <= 7000.0)
-		*x = -4.6070 * ti3 + 2.9678 * ti2 + 0.09911 * ti + 0.244063;
+	if(temp > 7000.0)
+		*x = -2.0064 * ti3 + 1.9018 * ti2 + 0.24748 * ti + 0.23704;
 	else
-		*x = -2.0064 * ti3 + 1.9018 * ti2 + 0.24748 * ti + 0.237040;
+		*x = -4.607 * ti3 + 2.9678 * ti2 + 0.09911 * ti + 0.244063;
 	*y = -3.0 * *x * *x + 2.87 * *x - 0.275;
 }
 
-/* The R'G'B' matrix of a white point change from 6500 K to 6500 + 3500 * t K (Bradford). */
-static void temperature_matrix(double t, bool bt2020, double out[9])
+/* libplacebo's pl_blackbody_from_temp: the Planckian locus (Kim et al.) */
+static void blackbody_from_temp(double temp, double *x, double *y)
+{
+	temp = temp > 25000.0 ? 25000.0 : temp < 1667.0 ? 1667.0 : temp;
+	const double ti = 1000.0 / temp, ti2 = ti * ti, ti3 = ti2 * ti;
+	if(temp > 4000.0)
+		*x = -3.0258469 * ti3 + 2.1070379 * ti2 + 0.2226347 * ti + 0.24039;
+	else
+		*x = -0.2661239 * ti3 - 0.234358 * ti2 + 0.8776956 * ti + 0.17991;
+	const double x1 = *x, x2 = x1 * x1, x3 = x2 * x1;
+	if(temp > 4000.0)
+		*y = 3.081758 * x3 - 5.8733867 * x2 + 3.75112997 * x1 - 0.37001483;
+	else if(temp > 2222.0)
+		*y = -0.9549476 * x3 - 1.37418593 * x2 + 2.09137015 * x1 - 0.16748867;
+	else
+		*y = -1.1063814 * x3 - 1.3481102 * x2 + 2.18555832 * x1 - 0.20219683;
+}
+
+/* libplacebo's pl_white_from_temp: daylight above 4000 K, blending into the blackbody below */
+static void white_from_temp(double temp, double *x, double *y)
+{
+	double bx, by, dx, dy;
+	blackbody_from_temp(temp, &bx, &by);
+	daylight_from_temp(temp, &dx, &dy);
+	double k = (temp - 2500.0) / 1500.0;
+	k = k < 0.0 ? 0.0 : k > 1.0 ? 1.0 : k;
+	*x = k * dx + (1.0 - k) * bx;
+	*y = k * dy + (1.0 - k) * by;
+}
+
+/* The R'G'B' matrix of a white point change from 6500 K to 6500 + 3500 * t K. As libplacebo's
+ * pl_get_adaptation_matrix: a CAT16 von Kries adaptation in XYZ, expressed in BT.709 RGB
+ * (whatever the frame's primaries), applied to the R'G'B' signal. Checked against
+ * pl_color_repr_decode of libplacebo 7.360. */
+static void temperature_matrix(double t, double out[9])
 {
 	mat3_identity(out);
 	if(t == 0.0)
 		return;
-	static const double bradford[9] = {
-		0.8951, 0.2664, -0.1614,
-		-0.7502, 1.7135, 0.0367,
-		0.0389, -0.0685, 1.0296 };
-	double bradford_inv[9];
-	if(!mat3_invert(bradford, bradford_inv))
+	static const double cat16[9] = {
+		0.401288, 0.650173, -0.051461,
+		-0.250268, 1.204414, 0.045854,
+		-0.002079, 0.048952, 0.953127 };
+	double cat16_inv[9];
+	if(!mat3_invert(cat16, cat16_inv))
 		return;
 	double xs, ys, xd, yd;
 	white_from_temp(6500.0, &xs, &ys);
@@ -140,21 +173,21 @@ static void temperature_matrix(double t, bool bt2020, double out[9])
 	double scale[9] = { 0 };
 	for(int i = 0; i < 3; i++)
 	{
-		const double ls = bradford[i * 3] * ws[0] + bradford[i * 3 + 1] * ws[1] + bradford[i * 3 + 2] * ws[2];
-		const double ld = bradford[i * 3] * wd[0] + bradford[i * 3 + 1] * wd[1] + bradford[i * 3 + 2] * wd[2];
+		const double ls = cat16[i * 3] * ws[0] + cat16[i * 3 + 1] * ws[1] + cat16[i * 3 + 2] * ws[2];
+		const double ld = cat16[i * 3] * wd[0] + cat16[i * 3 + 1] * wd[1] + cat16[i * 3 + 2] * wd[2];
 		scale[i * 4] = ld / ls;
 	}
 	/* chiaki_mtl_rgb_to_xyz gives the columns (primary i at m[i * 3 .. i * 3 + 2]) */
 	double cols[9], rgb_to_xyz[9], xyz_to_rgb[9];
-	chiaki_mtl_rgb_to_xyz(bt2020, cols);
+	chiaki_mtl_rgb_to_xyz(false, cols);
 	for(int r = 0; r < 3; r++)
 		for(int c = 0; c < 3; c++)
 			rgb_to_xyz[r * 3 + c] = cols[c * 3 + r];
 	if(!mat3_invert(rgb_to_xyz, xyz_to_rgb))
 		return;
 	double m[9];
-	mat3_mul(scale, bradford, m);
-	mat3_mul(bradford_inv, m, m);
+	mat3_mul(scale, cat16, m);
+	mat3_mul(cat16_inv, m, m);
 	mat3_mul(m, rgb_to_xyz, m);
 	mat3_mul(xyz_to_rgb, m, out);
 }
@@ -206,9 +239,8 @@ void chiaki_mtl_color_adjust(const ChiakiMtlRenderParams *p, const ChiakiVideoCo
 		0.0, hc, hs,
 		0.0, -hs, hc };
 
-	const bool bt2020 = c->color_primaries == 9 || chiaki_mtl_output_is_hdr(chiaki_mtl_output_kind(c));
 	double temp[9];
-	temperature_matrix(temperature, bt2020, temp);
+	temperature_matrix(temperature, temp);
 
 	double a[9];
 	mat3_mul(huesat, to_ypbpr, a);

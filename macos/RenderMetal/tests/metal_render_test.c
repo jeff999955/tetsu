@@ -950,6 +950,41 @@ static bool near3(const float a[3], float r, float g, float b, float tol)
 	return fabsf(a[0] - r) <= tol && fabsf(a[1] - g) <= tol && fabsf(a[2] - b) <= tol;
 }
 
+/* The R'G'B' matrices of pl_color_repr_decode (libplacebo 7.360, BT.709 limited range),
+ * divided by its neutral matrix: the colour adjustment must give the same. */
+static void test_color_adjust_parity(void)
+{
+	static const struct
+	{
+		const char *name;
+		float hue, temperature;
+		double want[9];
+	} cases[] = {
+		{ "hue 1.0", 1.0f, 0.0f, { 0.78986, 0.83953, -0.62938, -0.02621, 0.78884, 0.23737, 0.87845, -0.38035, 0.50191 } },
+		{ "temperature -1", 0.0f, -1.0f, { 1.18858, 0.50189, 0.07142, -0.04788, 0.84777, 0.04716, -0.01687, -0.09038, 0.37809 } },
+		{ "temperature +1", 0.0f, 1.0f, { 0.95926, -0.11389, -0.02078, 0.01014, 1.03280, -0.03164, 0.00997, 0.05298, 1.34221 } },
+	};
+	ChiakiVideoColor c;
+	memset(&c, 0, sizeof(c));
+	c.color_primaries = 1;
+	c.transfer_characteristics = 1;
+	c.matrix_coefficients = 1;
+	for(size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+	{
+		ChiakiMtlRenderParams p = default_params();
+		p.hue = cases[i].hue;
+		p.temperature = cases[i].temperature;
+		double m[9], b[3];
+		float inv_gamma;
+		chiaki_mtl_color_adjust(&p, &c, m, b, &inv_gamma);
+		double err = 0.0;
+		for(int j = 0; j < 9; j++)
+			err = fmax(err, fabs(m[j] - cases[i].want[j]));
+		printf("     %s: largest difference to libplacebo %.6f\n", cases[i].name, err);
+		CHECK(err < 1e-3);
+	}
+}
+
 static void test_color_adjust(ChiakiLog *log)
 {
 	const float tol = 2.0f / 255.0f;
@@ -1053,35 +1088,47 @@ static void test_color_adjust(ChiakiLog *log)
  * Render time per frame with and without post-processing (GPU time, no readback)
  * ------------------------------------------------------------------------------------------ */
 
-static double gpu_ms_per_frame(ChiakiLog *log, const FrameKind *k, const ChiakiMtlRenderParams *p, int sw, int sh,
-	int dw, int dh, ChiakiMtlScalePath *path)
+static int cmp_double(const void *a, const void *b)
 {
-	ChiakiMtlRenderer *r = chiaki_mtl_renderer_create_offscreen(p, log);
-	if(!r)
-		return -1.0;
-	ChiakiVideoFrame frame;
-	double sum = -1.0;
-	if(make_bars_frame(k, sw, sh, &frame) && chiaki_mtl_renderer_render_offscreen(r, &frame, dw, dh, NULL))
+	const double x = *(const double *)a, y = *(const double *)b;
+	return x < y ? -1 : x > y;
+}
+
+#define TIME_ROUNDS 60
+
+/* Median GPU ms per frame of a sw x sh frame of kind k drawn to dw x dh, with post-processing
+ * off (out[0]) and on (out[1]). The two renderers draw in turns, after a warm-up, so that a
+ * change of the GPU clock hits both. */
+static bool gpu_ms_off_on(ChiakiLog *log, const FrameKind *k, const ChiakiMtlRenderParams *params[2], int sw, int sh,
+	int dw, int dh, double out[2], ChiakiMtlScalePath path[2])
+{
+	ChiakiMtlRenderer *r[2] = { NULL, NULL };
+	static double samples[2][TIME_ROUNDS];
+	bool ok = true;
+	for(int j = 0; j < 2; j++)
 	{
-		for(int i = 0; i < 3; i++) /* warm up */
-			chiaki_mtl_renderer_render_offscreen(r, NULL, dw, dh, NULL);
-		sum = 0.0;
-		const int n = 20;
-		for(int i = 0; i < n; i++)
-		{
-			if(!chiaki_mtl_renderer_render_offscreen(r, NULL, dw, dh, NULL))
-			{
-				sum = -1.0;
-				break;
-			}
-			sum += chiaki_mtl_renderer_last_gpu_ms(r);
-		}
-		if(sum >= 0.0)
-			sum /= n;
+		r[j] = chiaki_mtl_renderer_create_offscreen(params[j], log);
+		ChiakiVideoFrame frame;
+		ok = ok && r[j] && make_bars_frame(k, sw, sh, &frame)
+			&& chiaki_mtl_renderer_render_offscreen(r[j], &frame, dw, dh, NULL);
 	}
-	*path = chiaki_mtl_renderer_last_scale_path(r);
-	chiaki_mtl_renderer_destroy(r);
-	return sum;
+	for(int i = 0; ok && i < 10; i++) /* warm up */
+		for(int j = 0; j < 2; j++)
+			ok = chiaki_mtl_renderer_render_offscreen(r[j], NULL, dw, dh, NULL) && ok;
+	for(int i = 0; ok && i < TIME_ROUNDS; i++)
+		for(int j = 0; j < 2; j++)
+		{
+			ok = chiaki_mtl_renderer_render_offscreen(r[j], NULL, dw, dh, NULL) && ok;
+			samples[j][i] = chiaki_mtl_renderer_last_gpu_ms(r[j]);
+		}
+	for(int j = 0; j < 2; j++)
+	{
+		qsort(samples[j], TIME_ROUNDS, sizeof(double), cmp_double);
+		out[j] = ok ? samples[j][TIME_ROUNDS / 2] : -1.0;
+		path[j] = chiaki_mtl_renderer_last_scale_path(r[j]);
+		chiaki_mtl_renderer_destroy(r[j]);
+	}
+	return ok;
 }
 
 static void test_render_time(ChiakiLog *log)
@@ -1107,15 +1154,16 @@ static void test_render_time(ChiakiLog *log)
 		{ "4K HDR 3840x2160 1:1", &kind_hdr, 3840, 2160 },
 		{ "1080p SDR to 4K", &kind_sdr, 1920, 1080 },
 	};
+	const ChiakiMtlRenderParams *params[2] = { &off, &on };
 	for(size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
 	{
-		ChiakiMtlScalePath path_off, path_on;
-		const double t_off = gpu_ms_per_frame(log, cases[i].k, &off, cases[i].sw, cases[i].sh, 3840, 2160, &path_off);
-		const double t_on = gpu_ms_per_frame(log, cases[i].k, &on, cases[i].sw, cases[i].sh, 3840, 2160, &path_on);
-		printf("     RENDER TIME %s (%s): post-processing off %.3f ms, all on %.3f ms per frame (GPU)\n",
-			cases[i].name, path_name(path_on), t_off, t_on);
-		CHECK(t_off > 0.0 && t_on > 0.0);
-		CHECK(path_off == path_on);
+		double t[2];
+		ChiakiMtlScalePath path[2];
+		const bool ok = gpu_ms_off_on(log, cases[i].k, params, cases[i].sw, cases[i].sh, 3840, 2160, t, path);
+		printf("     RENDER TIME %s (%s): post-processing off %.3f ms, all on %.3f ms per frame (GPU, median of %d)\n",
+			cases[i].name, path_name(path[1]), t[0], t[1], TIME_ROUNDS);
+		CHECK(ok && t[0] > 0.0 && t[1] > 0.0);
+		CHECK(path[0] == path[1]);
 	}
 }
 
@@ -1143,6 +1191,7 @@ int main(int argc, char *argv[])
 	test_deband_values();
 	test_deband_gradient(&log);
 	test_deband_edges(&log);
+	test_color_adjust_parity();
 	test_color_adjust(&log);
 	test_render_time(&log);
 	test_stats_window();

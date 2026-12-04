@@ -90,8 +90,8 @@ bool chiaki_mtl_deband_active(const ChiakiMtlRenderParams *p);
  * is row-major) and the exponent of the shader's gamma (1 / gamma). The identity (and 1) if
  * the adjustment is off. As libplacebo's pl_color_repr_decode: contrast is a gain on the
  * signal, brightness an offset; hue rotates and saturation scales the chroma of the frame's
- * Y'CbCr matrix; temperature (-1 = 3000 K, 0 = 6500 K, 1 = 10000 K) is a Bradford white
- * adaptation in the frame's primaries; gamma 0 gives black. */
+ * Y'CbCr matrix; temperature (-1 = 3000 K, 0 = 6500 K, 1 = 10000 K) is libplacebo's CAT16
+ * white adaptation in BT.709 RGB, applied to R'G'B'; gamma 0 gives black. */
 void chiaki_mtl_color_adjust(const ChiakiMtlRenderParams *p, const ChiakiVideoColor *c,
 	double m[9], double b[3], float *inv_gamma);
 
