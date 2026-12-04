@@ -145,7 +145,8 @@ extension Hosts {
 				get: { Session.QuitDialogState.shared.message != nil },
 				set: { if !$0 { Session.QuitDialogState.shared.message = nil } }),
 				titleVisibility: .visible) {
-				Button("OK", role: .cancel) {}
+				// No .cancel role: an iPad popover hides the cancel button
+				Button("OK") {}
 			} message: {
 				Text(Session.QuitDialogState.shared.message ?? "")
 			}
