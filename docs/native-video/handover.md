@@ -41,6 +41,11 @@ Metal renderer settings apply live.
 
 ## 3. Findings from the owner's tests
 
+- Decided (2026-12-04, coordinator's pick at the owner's request): T keeps an early skip of a
+  missing packet, made because the queue was full, in `overflow`. `timeout-skip` counts only
+  skips after the full 16 ms. So `overflow` > 0 means the queue is too small; `timeout-skip`
+  means the packet was really lost on the network.
+
 - Native is about equal to Placebo in SDR. Native HDR (Metal EDR, PQ) is much better.
   MetalFX is better than Placebo's scaler. Latency is equal. Memory is freed after each stream
   (under 1 GB, about 10 % GPU at 1080p60 HDR).
@@ -53,8 +58,6 @@ Metal renderer settings apply live.
 
 ## 4. Owner decisions not yet taken
 
-- T counters: an early skip of a missing packet because the queue was full counts as
-  `overflow`, not `timeout-skip` (the task file said timeout-skip). Confirm or change.
 - Optional follow-up after X: `ConnectConfig.swift` (not in X's set) still uses small shims
   (`VideoPipeline.native`, `requestedVideoPipeline`, `settings.hw_decoder`, a fixed
   `availableDecoders`) and old comments. `scripts/build-macos.sh` still says "113 of 113".
