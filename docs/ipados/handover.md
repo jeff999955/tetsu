@@ -10,7 +10,7 @@ coordinator merges back. One PR to `apple-fork` at the end.
 | S (spike) | Done, merged. Owner accepted: 1920x1080 HEVC, about 60 fps, lost 0, on iPad Pro 11-inch M4. |
 | K (skeleton) | Done, merged. |
 | Empty wave 2 test suites | Done (`7d002cd8`). |
-| **V, G, A, H** (wave 2) | Started in parallel. Worktrees `../chiaki-ng-ws{V,G,A,H}`, branches `ipados/{stream-view,gamecontroller,avaudio,app-flows}`. If an agent stopped, check `git log plan/ipados..HEAD` and `git status` in its worktree, and resume from the task file. |
+| **V, G, A, H** (wave 2) | Stopped by the owner's request before any commit (2026-12-04). wsV, wsG, wsA are clean. wsH has one uncommitted, unreviewed file (keep or discard after a look). Simulator `chiaki-wsA` was left behind: delete it with `xcrun simctl delete chiaki-wsA`. Worktrees `../chiaki-ng-ws{V,G,A,H}`, branches `ipados/{stream-view,gamecontroller,avaudio,app-flows}`. If an agent stopped, check `git log plan/ipados..HEAD` and `git status` in its worktree, and resume from the task file. |
 | W (Mac switch, SDL2 out) | Not written. After the owner's iPad checklist. |
 
 Counts at `b69a6918`: Mac `121 of 121`, `85 of 85 macOS tests passed`; Simulator
