@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static int failures = 0;
 
@@ -267,6 +268,166 @@ static void test_convert_1to1(ChiakiLog *log, const FrameKind *k, const char *na
 	chiaki_mtl_renderer_destroy(r);
 }
 
+static bool rect_eq(const ChiakiMtlRect *r, double x, double y, double w, double h)
+{
+	return fabs(r->x - x) < 1e-6 && fabs(r->y - y) < 1e-6 && fabs(r->w - w) < 1e-6 && fabs(r->h - h) < 1e-6;
+}
+
+static void test_geometry(void)
+{
+	ChiakiMtlRect d;
+	/* 16:9 frame in a 4:3 view */
+	chiaki_mtl_dest_rect(CHIAKI_RENDER_MODE_NORMAL, -1.0f, 1920, 1080, 640, 480, &d);
+	CHECK(rect_eq(&d, 0, 60, 640, 360));
+	chiaki_mtl_dest_rect(CHIAKI_RENDER_MODE_STRETCH, -1.0f, 1920, 1080, 640, 480, &d);
+	CHECK(rect_eq(&d, 0, 0, 640, 480));
+	chiaki_mtl_dest_rect(CHIAKI_RENDER_MODE_ZOOM, -1.0f, 1920, 1080, 640, 480, &d);
+	CHECK(rect_eq(&d, -320.0 * 4.0 / 3.0 + 320.0, 0, 480.0 * 16.0 / 9.0, 480));
+	/* zoom_factor 0: one view pixel per frame pixel; 1: two */
+	chiaki_mtl_dest_rect(CHIAKI_RENDER_MODE_ZOOM, 0.0f, 320, 180, 640, 480, &d);
+	CHECK(rect_eq(&d, 160, 150, 320, 180));
+	chiaki_mtl_dest_rect(CHIAKI_RENDER_MODE_ZOOM, 1.0f, 320, 180, 640, 480, &d);
+	CHECK(rect_eq(&d, 0, 60, 640, 360));
+
+	/* Visible part of the zoom-fill rectangle: the middle 3/4 of the frame columns */
+	ChiakiMtlVisible v;
+	chiaki_mtl_dest_rect(CHIAKI_RENDER_MODE_ZOOM, -1.0f, 1920, 1080, 640, 480, &d);
+	CHECK(chiaki_mtl_visible_part(&d, 1920, 1080, 640, 480, &v));
+	CHECK(v.dst_x == 0 && v.dst_y == 0 && v.dst_w == 640 && v.dst_h == 480);
+	CHECK(fabs(v.src.x - 240.0) < 1.0 && fabs(v.src.w - 1440.0) < 2.0 && v.src.y == 0.0 && v.src.h == 1080.0);
+	/* A letterbox edge inside the view keeps the whole source edge */
+	d.x = 0.0; d.y = 65.75; d.w = 1512.0; d.h = 850.5;
+	CHECK(chiaki_mtl_visible_part(&d, 1920, 1080, 1512, 982, &v));
+	CHECK(v.dst_y == 66 && v.dst_h == 850);
+	CHECK(v.src.y == 0.0 && v.src.h == 1080.0);
+	/* Nothing visible */
+	d.x = 700.0; d.y = 0.0; d.w = 100.0; d.h = 100.0;
+	CHECK(!chiaki_mtl_visible_part(&d, 320, 180, 640, 480, &v));
+}
+
+static bool is_black(const float *px)
+{
+	return px[0] < 0.01f && px[1] < 0.01f && px[2] < 0.01f;
+}
+
+/* Renders the SDR bars into a 640x480 target in each render mode. */
+static void test_modes(ChiakiLog *log)
+{
+	ChiakiMtlRenderParams params = default_params();
+	params.upscaler = CHIAKI_MTL_UPSCALER_BILINEAR;
+	params.downscaler = CHIAKI_MTL_DOWNSCALER_BILINEAR;
+	ChiakiMtlRenderer *r = chiaki_mtl_renderer_create_offscreen(&params, log);
+	CHECK(r != NULL);
+	if(!r)
+		return;
+	const int w = 640, h = 480;
+	float *rgba = calloc((size_t)w * h * 4, sizeof(float));
+	ChiakiVideoFrame frame;
+	CHECK(make_bars_frame(&kind_sdr, SRC_W, SRC_H, &frame));
+
+	/* normal: letterbox, bars in rows 60..419 */
+	chiaki_mtl_renderer_set_mode(r, CHIAKI_RENDER_MODE_NORMAL);
+	CHECK(chiaki_mtl_renderer_render_offscreen(r, &frame, w, h, rgba));
+	CHECK(check_bars("normal", rgba, w, h, 0, 60, 640, 360, 0.015f));
+	CHECK(is_black(pixel(rgba, w, 100, 30)) && is_black(pixel(rgba, w, 100, 450)));
+
+	/* stretch: bars over the whole target */
+	chiaki_mtl_renderer_set_mode(r, CHIAKI_RENDER_MODE_STRETCH);
+	CHECK(chiaki_mtl_renderer_render_offscreen(r, NULL, w, h, rgba));
+	CHECK(check_bars("stretch", rgba, w, h, 0, 0, 640, 480, 0.015f));
+	CHECK(!is_black(pixel(rgba, w, 100, 5)) && !is_black(pixel(rgba, w, 100, 475)));
+
+	/* zoom fill: image 853.3 x 480, x from -106.7; the first and last bars are cropped */
+	chiaki_mtl_renderer_set_mode(r, CHIAKI_RENDER_MODE_ZOOM);
+	CHECK(chiaki_mtl_renderer_render_offscreen(r, NULL, w, h, rgba));
+	CHECK(check_bars("zoom", rgba, w, h, -320.0 * 4.0 / 3.0 + 320.0, 0, 480.0 * 16.0 / 9.0, 480, 0.015f));
+	CHECK(!is_black(pixel(rgba, w, 2, 240)) && !is_black(pixel(rgba, w, 320, 2)));
+
+	/* zoom_factor 0: frame 1:1 in the centre (160..479, 150..329), black around it */
+	params.zoom_factor = 0.0f;
+	chiaki_mtl_renderer_set_params(r, &params);
+	CHECK(chiaki_mtl_renderer_render_offscreen(r, NULL, w, h, rgba));
+	CHECK(check_bars("zoom_factor 0", rgba, w, h, 160, 150, 320, 180, 0.015f));
+	CHECK(is_black(pixel(rgba, w, 100, 240)) && is_black(pixel(rgba, w, 320, 100)));
+
+	free(rgba);
+	chiaki_mtl_renderer_destroy(r);
+}
+
+static void wait_ms(int ms)
+{
+	struct timespec ts = { ms / 1000, (long)(ms % 1000) * 1000000L };
+	nanosleep(&ts, NULL);
+}
+
+/* The layer path: create on a CAMetalLayer, resize, present, change params and mode,
+ * destroy. The layer is not in a window, so this checks the threads and the layer
+ * properties, not the picture. */
+static void test_layer_path(ChiakiLog *log)
+{
+	void *layer = chiaki_mtl_test_layer_create();
+	CHECK(layer != NULL);
+	ChiakiMtlRenderParams params = default_params();
+	params.vsync_enabled = true;
+	ChiakiMtlRenderer *r = chiaki_mtl_renderer_create(layer, &params, log);
+	CHECK(r != NULL);
+	if(!r)
+	{
+		chiaki_mtl_test_layer_destroy(layer);
+		return;
+	}
+
+	/* create and destroy at once (the app's probe does that) */
+	ChiakiMtlRenderer *probe = chiaki_mtl_renderer_create(layer, &params, log);
+	CHECK(probe != NULL);
+	chiaki_mtl_renderer_destroy(probe);
+
+	chiaki_mtl_renderer_resize(r, 640, 360);
+	chiaki_mtl_renderer_set_mode(r, CHIAKI_RENDER_MODE_ZOOM);
+	bool all_queued = true;
+	for(int i = 0; i < 30; i++)
+	{
+		ChiakiVideoFrame frame;
+		if(!make_bars_frame(i % 2 ? &kind_hdr : &kind_sdr, SRC_W, SRC_H, &frame))
+		{
+			all_queued = false;
+			break;
+		}
+		frame.pts = i / 60.0;
+		all_queued = chiaki_mtl_renderer_present_frame(r, &frame) && all_queued;
+		all_queued = all_queued && frame.pixel_buffer == NULL; /* ownership moved */
+		wait_ms(5);
+	}
+	CHECK(all_queued);
+	wait_ms(100);
+
+	ChiakiMtlTestLayerInfo info;
+	chiaki_mtl_test_layer_info(layer, &info);
+	printf("     layer: %ux%u, pixel format %llu, display sync %d, EDR %d, colour space \"%s\"\n",
+		info.drawable_w, info.drawable_h, (unsigned long long)info.pixel_format, info.display_sync,
+		info.wants_edr, info.colorspace);
+	CHECK(info.drawable_w == 640 && info.drawable_h == 360);
+	CHECK(info.display_sync);
+
+	params.vsync_enabled = false;
+	chiaki_mtl_renderer_set_params(r, &params);
+	wait_ms(50);
+	chiaki_mtl_test_layer_info(layer, &info);
+	CHECK(!info.display_sync);
+
+	/* NULL renderer: the frame is released, not queued */
+	ChiakiVideoFrame frame;
+	CHECK(make_bars_frame(&kind_sdr, SRC_W, SRC_H, &frame));
+	CHECK(!chiaki_mtl_renderer_present_frame(NULL, &frame));
+	CHECK(frame.pixel_buffer == NULL);
+
+	/* destroy with a frame still pending */
+	CHECK(make_bars_frame(&kind_sdr, SRC_W, SRC_H, &frame));
+	chiaki_mtl_renderer_present_frame(r, &frame);
+	chiaki_mtl_renderer_destroy(r);
+	chiaki_mtl_test_layer_destroy(layer);
+}
+
 int main(int argc, char *argv[])
 {
 	ChiakiLog log;
@@ -282,6 +443,9 @@ int main(int argc, char *argv[])
 	test_yuv_matrix();
 	test_convert_1to1(&log, &kind_sdr, "SDR NV12");
 	test_convert_1to1(&log, &kind_hdr, "HDR P010");
+	test_geometry();
+	test_modes(&log);
+	test_layer_path(&log);
 
 	chiaki_mtl_set_resource_dir(NULL);
 	printf(failures ? "chiaki-metal-render-test: FAILED\n" : "chiaki-metal-render-test: passed\n");

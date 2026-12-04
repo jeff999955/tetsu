@@ -3,7 +3,8 @@
  * (include/chiaki_metal_render.h) and it is not in the Swift module map. The C files in src/,
  * the Objective-C file src/metal_render.m and the test (tests/) use it.
  *
- * The C files hold the parts without Metal: the YUV matrices (color.c). metal_render.m holds
+ * The C files hold the parts without Metal: the YUV matrices (color.c) and the geometry
+ * (geometry.c). metal_render.m holds
  * every Metal, MetalFX, MPS and Core Animation call (VD10).
  */
 
@@ -58,6 +59,37 @@ bool chiaki_mtl_yuv_convert_init(ChiakiMtlYuvConvert *out, const ChiakiVideoColo
 	unsigned bit_depth, uint32_t luma_width);
 
 /* ------------------------------------------------------------------------------------------
+ * Geometry (geometry.c)
+ * ------------------------------------------------------------------------------------------ */
+
+typedef struct chiaki_mtl_rect_t
+{
+	double x, y, w, h;
+} ChiakiMtlRect;
+
+/* The rectangle of the whole frame in the view, in view pixels. It can be larger than the
+ * view (zoom). */
+void chiaki_mtl_dest_rect(ChiakiRenderMode mode, float zoom_factor, uint32_t src_w, uint32_t src_h,
+	uint32_t view_w, uint32_t view_h, ChiakiMtlRect *out);
+
+/* The part of dest that the view shows: whole view pixels (dst_*) and the matching source
+ * rectangle (src, in frame pixels). */
+typedef struct chiaki_mtl_visible_t
+{
+	uint32_t dst_x, dst_y, dst_w, dst_h;
+	ChiakiMtlRect src;
+} ChiakiMtlVisible;
+
+/* Returns false if nothing of dest is visible. */
+bool chiaki_mtl_visible_part(const ChiakiMtlRect *dest, uint32_t src_w, uint32_t src_h,
+	uint32_t view_w, uint32_t view_h, ChiakiMtlVisible *out);
+
+/* A quad that draws the src part of a src_w x src_h texture to the dst pixels of a
+ * target_w x target_h target. */
+void chiaki_mtl_quad_init(ChiakiMtlQuad *q, uint32_t dst_x, uint32_t dst_y, uint32_t dst_w, uint32_t dst_h,
+	uint32_t target_w, uint32_t target_h, const ChiakiMtlRect *src, uint32_t src_w, uint32_t src_h);
+
+/* ------------------------------------------------------------------------------------------
  * Test hooks (metal_render.m). Only tests/ calls them.
  * ------------------------------------------------------------------------------------------ */
 
@@ -74,6 +106,23 @@ ChiakiMtlRenderer *chiaki_mtl_renderer_create_offscreen(const ChiakiMtlRenderPar
  * target to rgba (width * height * 4 floats, rows from the top). Returns false on failure. */
 bool chiaki_mtl_renderer_render_offscreen(ChiakiMtlRenderer *r, ChiakiVideoFrame *frame,
 	uint32_t width, uint32_t height, float *rgba);
+
+/* A new CAMetalLayer (retained, not in a window) for the layer path test. */
+void *chiaki_mtl_test_layer_create(void);
+void chiaki_mtl_test_layer_destroy(void *layer);
+
+/* What the renderer set on a layer. */
+typedef struct chiaki_mtl_test_layer_info_t
+{
+	uint32_t drawable_w, drawable_h;
+	uint64_t pixel_format;     /* MTLPixelFormat */
+	bool display_sync;
+	bool wants_edr;
+	bool has_edr_metadata;
+	char colorspace[96];       /* CGColorSpace name, "" if none or unnamed */
+} ChiakiMtlTestLayerInfo;
+
+void chiaki_mtl_test_layer_info(void *layer, ChiakiMtlTestLayerInfo *out);
 
 #ifdef __cplusplus
 }

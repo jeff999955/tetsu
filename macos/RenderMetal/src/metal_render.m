@@ -1,22 +1,35 @@
 /*
  * The Metal renderer (contract C3 of docs/native-video/README.md, task M).
  *
- * This is the one Objective-C file of the renderer (VD10). It holds every Metal and Core Video
- * call. The parts without Metal are in the C files (metal_render_internal.h).
+ * This is the one Objective-C file of the renderer (VD10). It holds every Metal, Core Video
+ * and Core Animation call. The parts without Metal are in the C files
+ * (metal_render_internal.h).
  *
  * The opaque ChiakiMtlRenderer is a retained ChiakiMtlRendererObj (CFBridgingRetain).
  *
  * Frame path: CVPixelBuffer planes -> CVMetalTextureCache textures (no copy) -> YUV to R'G'B'
- * in chiaki_mtl_yuv_fragment.
+ * in chiaki_mtl_yuv_fragment -> drawable of the CAMetalLayer.
+ *
+ * Threads (C3, as C4 of docs/native-macos-ui/README.md):
+ * - present_frame (any thread) puts the frame into one pending slot and wakes the render
+ *   thread. It never blocks: the caller holds the app's renderer slot lock. A frame that is
+ *   still pending is replaced (dropped).
+ * - resize, set_params and set_mode (main thread) store a request under the mutex.
+ * - The render thread owns the Metal state and the layer properties. It takes the requests
+ *   and the pending frame, then draws. Without a new frame, a request redraws the last one.
  */
 
 #import <Foundation/Foundation.h>
 #import <CoreVideo/CoreVideo.h>
 #import <Metal/Metal.h>
+#import <QuartzCore/QuartzCore.h>
 
 #include "metal_render_internal.h"
 
+#include <dlfcn.h>
+#include <pthread.h>
 #include <string.h>
+#include <time.h>
 
 static char *g_resource_dir_override = NULL;
 
@@ -24,6 +37,38 @@ void chiaki_mtl_set_resource_dir(const char *dir)
 {
 	free(g_resource_dir_override);
 	g_resource_dir_override = dir ? strdup(dir) : NULL;
+}
+
+static uint64_t now_us(void)
+{
+	/* The clock of CACurrentMediaTime() and of MTLDrawable.presentedTime */
+	return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * CoreGraphics at run time
+ *
+ * RenderMetal/CMakeLists.txt does not link CoreGraphics (the app gets it through AppKit,
+ * chiaki-metal-render-test does not). QuartzCore loads CoreGraphics, so the few functions
+ * that the renderer needs are looked up with dlsym. With CoreGraphics in the link line,
+ * these could be direct calls.
+ * ------------------------------------------------------------------------------------------ */
+
+static void *cg_symbol(const char *name)
+{
+	void *sym = dlsym(RTLD_DEFAULT, name);
+	if(sym)
+		return sym;
+	void *handle = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_LAZY);
+	return handle ? dlsym(handle, name) : NULL;
+}
+
+static CFStringRef cg_colorspace_name(CGColorSpaceRef cs)
+{
+	static CFStringRef (*fn)(CGColorSpaceRef);
+	if(!fn)
+		fn = (CFStringRef (*)(CGColorSpaceRef))cg_symbol("CGColorSpaceGetName");
+	return fn && cs ? fn(cs) : NULL;
 }
 
 /* ------------------------------------------------------------------------------------------
@@ -65,9 +110,30 @@ static void mapped_release(ChiakiMtlMapped *m)
 	id<MTLLibrary> library;
 	CVMetalTextureCacheRef texture_cache;
 	NSMutableDictionary<NSString *, id<MTLRenderPipelineState>> *pipelines;
+	CAMetalLayer *layer; /* nil for the offscreen renderer */
 
+	pthread_t thread;
+	bool thread_started;
+	pthread_mutex_t mutex;
+	pthread_cond_t cond;
+
+	/* mutex: requests to the render thread */
+	bool stop;
+	bool resize_pending;
+	uint32_t width_next, height_next;
+	bool params_pending;
+	ChiakiMtlRenderParams params_next;
+	bool mode_pending;
+	ChiakiRenderMode mode_next;
+	bool frame_pending;
+	ChiakiVideoFrame pending;
+	uint64_t pending_arrival_us;
+
+	/* render thread only */
 	ChiakiMtlRenderParams params;
 	ChiakiRenderMode mode;
+	uint32_t view_w, view_h;
+	bool display_sync;
 	ChiakiMtlMapped current;  /* the frame on screen, kept for redraws */
 	bool unsupported_format_logged;
 }
@@ -77,12 +143,16 @@ static void mapped_release(ChiakiMtlMapped *m)
 
 - (void)dealloc
 {
+	if(frame_pending)
+		chiaki_video_frame_release(&pending);
 	mapped_release(&current);
 	if(texture_cache)
 	{
 		CVMetalTextureCacheFlush(texture_cache, 0);
 		CFRelease(texture_cache);
 	}
+	pthread_cond_destroy(&cond);
+	pthread_mutex_destroy(&mutex);
 }
 
 @end
@@ -218,7 +288,7 @@ static bool map_frame(ChiakiMtlRendererObj *o, ChiakiVideoFrame *frame, uint64_t
 		return false;
 	}
 
-	/* The renderer keeps its own reference; the frame gives up its one. */
+	/* The renderer keeps the frame's reference. */
 	out->buffer = buf;
 	frame->pixel_buffer = NULL;
 	out->color = frame->color;
@@ -262,7 +332,19 @@ static void keep_until_completed(id<MTLCommandBuffer> cb, const ChiakiMtlMapped 
 	}];
 }
 
-/* Draws the current frame into target. */
+/* A render pass that clears target to black. */
+static id<MTLRenderCommandEncoder> begin_pass(id<MTLCommandBuffer> cb, id<MTLTexture> target)
+{
+	MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+	pass.colorAttachments[0].texture = target;
+	pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+	pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1);
+	pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+	return [cb renderCommandEncoderWithDescriptor:pass];
+}
+
+/* Draws the visible part of the current frame into target (the view), with the render mode.
+ * The rest of target is black. */
 static bool encode_frame(ChiakiMtlRendererObj *o, id<MTLCommandBuffer> cb, id<MTLTexture> target)
 {
 	const ChiakiMtlMapped *m = &o->current;
@@ -271,26 +353,147 @@ static bool encode_frame(ChiakiMtlRendererObj *o, id<MTLCommandBuffer> cb, id<MT
 	ChiakiMtlYuvConvert conv;
 	if(!chiaki_mtl_yuv_convert_init(&conv, &m->color, m->bit_depth, m->width))
 		return false;
-	id<MTLRenderPipelineState> ps = pipeline(o, @"chiaki_mtl_yuv_fragment", target.pixelFormat);
-	if(!ps)
+	id<MTLRenderPipelineState> yuv_ps = pipeline(o, @"chiaki_mtl_yuv_fragment", target.pixelFormat);
+	if(!yuv_ps)
 		return false;
 
-	MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
-	pass.colorAttachments[0].texture = target;
-	pass.colorAttachments[0].loadAction = MTLLoadActionClear;
-	pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1);
-	pass.colorAttachments[0].storeAction = MTLStoreActionStore;
-	id<MTLRenderCommandEncoder> enc = [cb renderCommandEncoderWithDescriptor:pass];
-	ChiakiMtlQuad quad = { { -1.0f, 1.0f, 1.0f, -1.0f }, { 0.0f, 0.0f, 1.0f, 1.0f } };
-	[enc setRenderPipelineState:ps];
-	[enc setVertexBytes:&quad length:sizeof(quad) atIndex:0];
-	[enc setFragmentTexture:CVMetalTextureGetTexture(m->luma) atIndex:0];
-	[enc setFragmentTexture:CVMetalTextureGetTexture(m->chroma) atIndex:1];
-	[enc setFragmentBytes:&conv length:sizeof(conv) atIndex:0];
-	[enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+	const uint32_t tw = (uint32_t)target.width, th = (uint32_t)target.height;
+	ChiakiMtlRect dest;
+	chiaki_mtl_dest_rect(o->mode, o->params.zoom_factor, m->width, m->height, tw, th, &dest);
+	ChiakiMtlVisible vis;
+	const bool visible = chiaki_mtl_visible_part(&dest, m->width, m->height, tw, th, &vis);
+
+	id<MTLRenderCommandEncoder> enc = begin_pass(cb, target);
+	if(visible)
+	{
+		ChiakiMtlQuad quad;
+		chiaki_mtl_quad_init(&quad, vis.dst_x, vis.dst_y, vis.dst_w, vis.dst_h, tw, th,
+			&vis.src, m->width, m->height);
+		[enc setRenderPipelineState:yuv_ps];
+		[enc setVertexBytes:&quad length:sizeof(quad) atIndex:0];
+		[enc setFragmentTexture:CVMetalTextureGetTexture(m->luma) atIndex:0];
+		[enc setFragmentTexture:CVMetalTextureGetTexture(m->chroma) atIndex:1];
+		[enc setFragmentBytes:&conv length:sizeof(conv) atIndex:0];
+		[enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+	}
 	[enc endEncoding];
 	keep_until_completed(cb, m);
 	return true;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Render thread
+ * ------------------------------------------------------------------------------------------ */
+
+/* Layer property changes from the render thread go into an explicit transaction. */
+static void layer_begin(void)
+{
+	[CATransaction begin];
+	[CATransaction setDisableActions:YES];
+}
+
+static void layer_end(void)
+{
+	[CATransaction commit];
+}
+
+/* Moves the requests into the render state. Mutex held. Sets *frame (and returns true) if a
+ * frame was pending. */
+static bool take_requests_locked(ChiakiMtlRendererObj *o, ChiakiVideoFrame *frame, uint64_t *arrival_us,
+	bool *resized, bool *changed)
+{
+	*resized = *changed = false;
+	if(o->resize_pending)
+	{
+		o->resize_pending = false;
+		*resized = o->view_w != o->width_next || o->view_h != o->height_next;
+		o->view_w = o->width_next;
+		o->view_h = o->height_next;
+		*changed = true;
+	}
+	if(o->params_pending)
+	{
+		o->params_pending = false;
+		o->params = o->params_next;
+		*changed = true;
+	}
+	if(o->mode_pending)
+	{
+		o->mode_pending = false;
+		o->mode = o->mode_next;
+		*changed = true;
+	}
+	if(!o->frame_pending)
+		return false;
+	*frame = o->pending;
+	*arrival_us = o->pending_arrival_us;
+	memset(&o->pending, 0, sizeof(o->pending));
+	o->frame_pending = false;
+	return true;
+}
+
+/* Applies a new frame: maps it into current. */
+static void use_frame(ChiakiMtlRendererObj *o, ChiakiVideoFrame *frame, uint64_t arrival_us)
+{
+	ChiakiMtlMapped m;
+	if(!map_frame(o, frame, arrival_us, &m))
+		return;
+	mapped_release(&o->current);
+	o->current = m;
+}
+
+static void draw_to_layer(ChiakiMtlRendererObj *o)
+{
+	id<CAMetalDrawable> drawable = [o->layer nextDrawable];
+	if(!drawable)
+		return;
+	id<MTLCommandBuffer> cb = [o->queue commandBuffer];
+	if(!encode_frame(o, cb, drawable.texture))
+		return;
+	o->current.arrival_us = 0;
+	[cb presentDrawable:drawable];
+	[cb commit];
+}
+
+static void *render_thread(void *arg)
+{
+	ChiakiMtlRendererObj *o = (__bridge ChiakiMtlRendererObj *)arg;
+	pthread_setname_np("chiaki-metal-render");
+	for(;;)
+	{
+		@autoreleasepool
+		{
+			ChiakiVideoFrame frame;
+			uint64_t arrival_us = 0;
+			bool resized, changed;
+			pthread_mutex_lock(&o->mutex);
+			while(!o->stop && !o->frame_pending && !o->resize_pending && !o->params_pending && !o->mode_pending)
+				pthread_cond_wait(&o->cond, &o->mutex);
+			if(o->stop)
+			{
+				pthread_mutex_unlock(&o->mutex);
+				break;
+			}
+			const bool has_frame = take_requests_locked(o, &frame, &arrival_us, &resized, &changed);
+			pthread_mutex_unlock(&o->mutex);
+
+			if(resized || o->display_sync != o->params.vsync_enabled)
+			{
+				layer_begin();
+				if(resized && o->view_w && o->view_h)
+					o->layer.drawableSize = CGSizeMake(o->view_w, o->view_h);
+				o->display_sync = o->params.vsync_enabled;
+				o->layer.displaySyncEnabled = o->display_sync;
+				layer_end();
+			}
+			if(has_frame)
+				use_frame(o, &frame, arrival_us);
+			if((has_frame || changed) && o->current.buffer && o->view_w && o->view_h)
+				draw_to_layer(o);
+			CVMetalTextureCacheFlush(o->texture_cache, 0);
+		}
+	}
+	return NULL;
 }
 
 /* ------------------------------------------------------------------------------------------
@@ -305,6 +508,8 @@ static ChiakiMtlRendererObj *obj_create(id<MTLDevice> device, const ChiakiMtlRen
 		return nil;
 	}
 	ChiakiMtlRendererObj *o = [ChiakiMtlRendererObj new];
+	pthread_mutex_init(&o->mutex, NULL);
+	pthread_cond_init(&o->cond, NULL);
 	o->log = log;
 	o->device = device;
 	o->queue = [device newCommandQueue];
@@ -312,6 +517,8 @@ static ChiakiMtlRendererObj *obj_create(id<MTLDevice> device, const ChiakiMtlRen
 	o->pipelines = [NSMutableDictionary dictionary];
 	if(p)
 		o->params = *p;
+	else
+		o->params.zoom_factor = -1.0f;
 	o->mode = CHIAKI_RENDER_MODE_NORMAL;
 	if(!o->queue || !o->library)
 		return nil;
@@ -331,10 +538,36 @@ ChiakiMtlRenderer *chiaki_mtl_renderer_create(void *ca_metal_layer, const Chiaki
 			CHIAKI_LOGE(log, "Metal renderer: no CAMetalLayer");
 		return NULL;
 	}
-	(void)p;
-	if(log)
-		CHIAKI_LOGW(log, "Metal renderer: the layer path is not implemented yet");
-	return NULL;
+	@autoreleasepool
+	{
+		CAMetalLayer *layer = (__bridge CAMetalLayer *)ca_metal_layer;
+		if(![layer isKindOfClass:[CAMetalLayer class]])
+		{
+			CHIAKI_LOGE(log, "Metal renderer: the layer is not a CAMetalLayer");
+			return NULL;
+		}
+		id<MTLDevice> device = layer.device ? layer.device : MTLCreateSystemDefaultDevice();
+		ChiakiMtlRendererObj *o = obj_create(device, p, log);
+		if(!o)
+			return NULL;
+		o->layer = layer;
+		o->display_sync = o->params.vsync_enabled;
+
+		layer_begin();
+		layer.device = device;
+		layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+		layer.displaySyncEnabled = o->display_sync;
+		layer_end();
+
+		if(pthread_create(&o->thread, NULL, render_thread, (__bridge void *)o) != 0)
+		{
+			CHIAKI_LOGE(log, "Metal renderer: cannot start the render thread");
+			return NULL;
+		}
+		o->thread_started = true;
+		CHIAKI_LOGI(log, "Metal renderer: started on %s", device.name.UTF8String);
+		return (ChiakiMtlRenderer *)CFBridgingRetain(o);
+	}
 }
 
 ChiakiMtlRenderer *chiaki_mtl_renderer_create_offscreen(const ChiakiMtlRenderParams *p, ChiakiLog *log)
@@ -352,36 +585,82 @@ void chiaki_mtl_renderer_destroy(ChiakiMtlRenderer *r)
 		return;
 	@autoreleasepool
 	{
+		ChiakiMtlRendererObj *o = obj_of(r);
+		if(o->thread_started)
+		{
+			pthread_mutex_lock(&o->mutex);
+			o->stop = true;
+			pthread_cond_signal(&o->cond);
+			pthread_mutex_unlock(&o->mutex);
+			pthread_join(o->thread, NULL);
+			o->thread_started = false;
+		}
 		CFBridgingRelease(r);
 	}
 }
 
+/* ------------------------------------------------------------------------------------------
+ * Requests (main thread) and frames (any thread)
+ * ------------------------------------------------------------------------------------------ */
+
 void chiaki_mtl_renderer_resize(ChiakiMtlRenderer *r, uint32_t width_px, uint32_t height_px)
 {
-	(void)r;
-	(void)width_px;
-	(void)height_px;
+	if(!r)
+		return;
+	ChiakiMtlRendererObj *o = obj_of(r);
+	pthread_mutex_lock(&o->mutex);
+	o->resize_pending = true;
+	o->width_next = width_px;
+	o->height_next = height_px;
+	pthread_cond_signal(&o->cond);
+	pthread_mutex_unlock(&o->mutex);
 }
 
 void chiaki_mtl_renderer_set_params(ChiakiMtlRenderer *r, const ChiakiMtlRenderParams *p)
 {
 	if(!r || !p)
 		return;
-	obj_of(r)->params = *p;
+	ChiakiMtlRendererObj *o = obj_of(r);
+	pthread_mutex_lock(&o->mutex);
+	o->params_pending = true;
+	o->params_next = *p;
+	pthread_cond_signal(&o->cond);
+	pthread_mutex_unlock(&o->mutex);
 }
 
 void chiaki_mtl_renderer_set_mode(ChiakiMtlRenderer *r, ChiakiRenderMode mode)
 {
 	if(!r)
 		return;
-	obj_of(r)->mode = mode;
+	ChiakiMtlRendererObj *o = obj_of(r);
+	pthread_mutex_lock(&o->mutex);
+	o->mode_pending = true;
+	o->mode_next = mode;
+	pthread_cond_signal(&o->cond);
+	pthread_mutex_unlock(&o->mutex);
 }
 
 bool chiaki_mtl_renderer_present_frame(ChiakiMtlRenderer *r, ChiakiVideoFrame *frame)
 {
-	(void)r;
-	chiaki_video_frame_release(frame);
-	return false;
+	if(!frame)
+		return false;
+	if(!r || !frame->pixel_buffer)
+	{
+		chiaki_video_frame_release(frame);
+		return false;
+	}
+	ChiakiMtlRendererObj *o = obj_of(r);
+	const uint64_t arrival_us = now_us();
+	pthread_mutex_lock(&o->mutex);
+	if(o->frame_pending)
+		chiaki_video_frame_release(&o->pending);
+	o->pending = *frame;
+	o->pending_arrival_us = arrival_us;
+	o->frame_pending = true;
+	memset(frame, 0, sizeof(*frame));
+	pthread_cond_signal(&o->cond);
+	pthread_mutex_unlock(&o->mutex);
+	return true;
 }
 
 void chiaki_mtl_renderer_get_stats(ChiakiMtlRenderer *r, ChiakiRenderStats *out)
@@ -392,7 +671,7 @@ void chiaki_mtl_renderer_get_stats(ChiakiMtlRenderer *r, ChiakiRenderStats *out)
 }
 
 /* ------------------------------------------------------------------------------------------
- * Offscreen (test hook)
+ * Test hooks
  * ------------------------------------------------------------------------------------------ */
 
 bool chiaki_mtl_renderer_render_offscreen(ChiakiMtlRenderer *r, ChiakiVideoFrame *frame,
@@ -407,14 +686,17 @@ bool chiaki_mtl_renderer_render_offscreen(ChiakiMtlRenderer *r, ChiakiVideoFrame
 	@autoreleasepool
 	{
 		ChiakiMtlRendererObj *o = obj_of(r);
+		ChiakiVideoFrame unused;
+		uint64_t unused_arrival;
+		bool resized, changed;
+		pthread_mutex_lock(&o->mutex);
+		if(take_requests_locked(o, &unused, &unused_arrival, &resized, &changed))
+			chiaki_video_frame_release(&unused);
+		pthread_mutex_unlock(&o->mutex);
 		if(frame)
-		{
-			ChiakiMtlMapped m;
-			if(!map_frame(o, frame, 0, &m))
-				return false;
-			mapped_release(&o->current);
-			o->current = m;
-		}
+			use_frame(o, frame, now_us());
+		if(!o->current.buffer)
+			return false;
 
 		const MTLPixelFormat format = MTLPixelFormatBGRA8Unorm;
 		MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format
@@ -449,5 +731,44 @@ bool chiaki_mtl_renderer_render_offscreen(ChiakiMtlRenderer *r, ChiakiVideoFrame
 		}
 		free(px);
 		return true;
+	}
+}
+
+void *chiaki_mtl_test_layer_create(void)
+{
+	@autoreleasepool
+	{
+		CAMetalLayer *layer = [CAMetalLayer layer];
+		layer.frame = CGRectMake(0, 0, 320, 180);
+		return (void *)CFBridgingRetain(layer);
+	}
+}
+
+void chiaki_mtl_test_layer_destroy(void *layer)
+{
+	if(!layer)
+		return;
+	@autoreleasepool
+	{
+		CFBridgingRelease(layer);
+	}
+}
+
+void chiaki_mtl_test_layer_info(void *layer_ptr, ChiakiMtlTestLayerInfo *out)
+{
+	memset(out, 0, sizeof(*out));
+	@autoreleasepool
+	{
+		CAMetalLayer *layer = (__bridge CAMetalLayer *)layer_ptr;
+		out->drawable_w = (uint32_t)layer.drawableSize.width;
+		out->drawable_h = (uint32_t)layer.drawableSize.height;
+		out->pixel_format = (uint64_t)layer.pixelFormat;
+		out->display_sync = layer.displaySyncEnabled;
+		out->wants_edr = layer.wantsExtendedDynamicRangeContent;
+		out->has_edr_metadata = layer.EDRMetadata != nil;
+		CGColorSpaceRef cs = layer.colorspace;
+		CFStringRef name = cg_colorspace_name(cs);
+		if(name)
+			CFStringGetCString(name, out->colorspace, sizeof(out->colorspace), kCFStringEncodingUTF8);
 	}
 }
