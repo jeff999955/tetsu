@@ -324,6 +324,44 @@ static void test_hdr_helpers(void)
 	CHECK(fabs(x[1] - 0.2627) < 1e-3 && fabs(x[4] - 0.6780) < 1e-3 && fabs(x[7] - 0.0593) < 1e-3);
 }
 
+/* How CoreGraphics reads the renderer's colour spaces */
+static void test_colorspaces(void)
+{
+	static const double in[][3] = { { 1, 1, 1 }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { 0.5, 0.5, 0.5 } };
+	for(int i = 0; i < 5; i++)
+	{
+		double out[3] = { -1, -1, -1 };
+		bool ok = chiaki_mtl_test_convert_color(CHIAKI_MTL_OUTPUT_SDR_709, "kCGColorSpaceSRGB", in[i], out);
+		double lin[3] = { -1, -1, -1 };
+		chiaki_mtl_test_convert_color(CHIAKI_MTL_OUTPUT_SDR_709, "kCGColorSpaceLinearSRGB", in[i], lin);
+		printf("     SDR 709 (%.2f, %.2f, %.2f) -> sRGB (%.4f, %.4f, %.4f), linear (%.4f, %.4f, %.4f)\n",
+			in[i][0], in[i][1], in[i][2], out[0], out[1], out[2], lin[0], lin[1], lin[2]);
+		CHECK(ok);
+		if(i < 4)
+		{
+			/* white stays white, a primary stays pure (same primaries as sRGB) */
+			ok = fabs(out[0] - in[i][0]) < 0.01 && fabs(out[1] - in[i][1]) < 0.01 && fabs(out[2] - in[i][2]) < 0.01;
+			CHECK(ok);
+		}
+		else
+		{
+			/* gamma 2.4: linear 0.5^2.4 = 0.189 */
+			ok = fabs(lin[0] - 0.1895) < 0.005 && fabs(lin[1] - 0.1895) < 0.005 && fabs(lin[2] - 0.1895) < 0.005;
+			CHECK(ok);
+		}
+	}
+	/* PQ 0.508 is about 100 cd/m^2 */
+	const double pq[3] = { 0.508, 0.508, 0.508 };
+	double out[3] = { -1, -1, -1 };
+	bool ok = chiaki_mtl_test_convert_color(CHIAKI_MTL_OUTPUT_PQ, "kCGColorSpaceExtendedLinearSRGB", pq, out);
+	printf("     PQ 0.508 -> extended linear sRGB (%.4f, %.4f, %.4f)\n", out[0], out[1], out[2]);
+	CHECK(ok);
+	/* CoreGraphics: extended linear 1.0 = 203 cd/m^2. The renderer's opticalOutputScale (203)
+	 * relies on this convention. */
+	ok = fabs(out[0] - 100.0 / 203.0) < 0.01;
+	CHECK(ok);
+}
+
 static bool rect_eq(const ChiakiMtlRect *r, double x, double y, double w, double h)
 {
 	return fabs(r->x - x) < 1e-6 && fabs(r->y - y) < 1e-6 && fabs(r->w - w) < 1e-6 && fabs(r->h - h) < 1e-6;
@@ -671,6 +709,7 @@ int main(int argc, char *argv[])
 	test_convert_1to1(&log, &kind_sdr, "SDR NV12");
 	test_convert_1to1(&log, &kind_hdr, "HDR P010");
 	test_hdr_helpers();
+	test_colorspaces();
 	test_geometry();
 	test_modes(&log);
 	test_scale_path_choice();

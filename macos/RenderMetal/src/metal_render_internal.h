@@ -197,6 +197,12 @@ typedef struct chiaki_mtl_test_layer_info_t
 
 void chiaki_mtl_test_layer_info(void *layer, ChiakiMtlTestLayerInfo *out);
 
+/* Converts rgb from the layer colour space of output kind src_kind to the CoreGraphics colour
+ * space named dst_name (for example "kCGColorSpaceExtendedLinearSRGB"), with CoreGraphics
+ * colour matching. Checks how macOS reads the renderer's colour spaces. */
+bool chiaki_mtl_test_convert_color(ChiakiMtlOutputKind src_kind, const char *dst_name, const double rgb[3],
+	double out[3]);
+
 #ifdef __cplusplus
 }
 #endif

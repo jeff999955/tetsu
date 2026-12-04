@@ -147,6 +147,9 @@ static CGColorSpaceRef output_colorspace(ChiakiMtlOutputKind kind)
 	}
 }
 
+/* cd/m^2 of extended linear 1.0 for the PQ layer (CAEDRMetadata opticalOutputScale) */
+#define CHIAKI_MTL_PQ_OPTICAL_OUTPUT_SCALE 203.0f
+
 static MTLPixelFormat output_pixel_format(ChiakiMtlOutputKind kind)
 {
 	return chiaki_mtl_output_is_hdr(kind) ? MTLPixelFormatRGBA16Float : MTLPixelFormatBGRA8Unorm;
@@ -218,6 +221,7 @@ static void mapped_release(ChiakiMtlMapped *m)
 	bool display_sync;
 	ChiakiMtlMapped current;  /* the frame on screen, kept for redraws */
 	bool unsupported_format_logged;
+	bool map_failure_logged;
 	/* scalers (VD7) */
 	id<MTLFXSpatialScaler> metalfx;
 	bool metalfx_unsupported;
@@ -401,6 +405,12 @@ static bool map_frame(ChiakiMtlRendererObj *o, ChiakiVideoFrame *frame, uint64_t
 		chroma_fmt, CVPixelBufferGetWidthOfPlane(buf, 1), CVPixelBufferGetHeightOfPlane(buf, 1), 1, &out->chroma);
 	if(rl != kCVReturnSuccess || rc != kCVReturnSuccess || !out->luma || !out->chroma)
 	{
+		if(o->map_failure_logged)
+		{
+			mapped_release(out);
+			return false;
+		}
+		o->map_failure_logged = true;
 		CHIAKI_LOGE(o->log, "Metal renderer: cannot map the frame planes (%d, %d); is the buffer IOSurface-backed?",
 			(int)rl, (int)rc);
 		mapped_release(out);
@@ -688,8 +698,11 @@ static void configure_layer(ChiakiMtlRendererObj *o)
 			if(c->hdr_metadata.max_cll || c->hdr_metadata.max_fall)
 				content = [NSData dataWithBytes:clli length:sizeof(clli)];
 		}
-		/* The buffer holds PQ code values: 1.0 is 10000 cd/m^2 */
-		edr = [CAEDRMetadata HDR10MetadataWithDisplayInfo:display contentInfo:content opticalOutputScale:10000.0f];
+		/* CoreGraphics linearizes the PQ colour space with 1.0 = 203 cd/m^2 (BT.2408 reference
+		 * white; chiaki-metal-render-test measures PQ 100 cd/m^2 as 0.4926 = 100/203). The
+		 * scale states the same convention. */
+		edr = [CAEDRMetadata HDR10MetadataWithDisplayInfo:display contentInfo:content
+			opticalOutputScale:CHIAKI_MTL_PQ_OPTICAL_OUTPUT_SCALE];
 	}
 	else if(kind == CHIAKI_MTL_OUTPUT_HLG)
 		edr = [CAEDRMetadata HLGMetadata];
@@ -1096,6 +1109,45 @@ void chiaki_mtl_test_layer_destroy(void *layer)
 	{
 		CFBridgingRelease(layer);
 	}
+}
+
+bool chiaki_mtl_test_convert_color(ChiakiMtlOutputKind src_kind, const char *dst_name, const double rgb[3],
+	double out[3])
+{
+	CgCreateWithNameFn create_named = (CgCreateWithNameFn)cg_symbol("CGColorSpaceCreateWithName");
+	CGColorRef (*color_create)(CGColorSpaceRef, const CGFloat *) =
+		(CGColorRef (*)(CGColorSpaceRef, const CGFloat *))cg_symbol("CGColorCreate");
+	CGColorRef (*match)(CGColorSpaceRef, CGColorRenderingIntent, CGColorRef, CFDictionaryRef) =
+		(CGColorRef (*)(CGColorSpaceRef, CGColorRenderingIntent, CGColorRef, CFDictionaryRef))
+		cg_symbol("CGColorCreateCopyByMatchingToColorSpace");
+	const CGFloat *(*components)(CGColorRef) = (const CGFloat *(*)(CGColorRef))cg_symbol("CGColorGetComponents");
+	CFStringRef name = cg_constant(dst_name);
+	if(!create_named || !color_create || !match || !components || !name)
+		return false;
+	CGColorSpaceRef src = output_colorspace(src_kind);
+	CGColorSpaceRef dst = create_named(name);
+	bool ok = false;
+	if(src && dst)
+	{
+		const CGFloat in[4] = { (CGFloat)rgb[0], (CGFloat)rgb[1], (CGFloat)rgb[2], 1.0 };
+		CGColorRef c = color_create(src, in);
+		CGColorRef m = c ? match(dst, kCGRenderingIntentDefault, c, NULL) : NULL;
+		if(m)
+		{
+			const CGFloat *v = components(m);
+			for(int i = 0; i < 3; i++)
+				out[i] = (double)v[i];
+			ok = true;
+			CFRelease(m);
+		}
+		if(c)
+			CFRelease(c);
+	}
+	if(src)
+		CFRelease(src);
+	if(dst)
+		CFRelease(dst);
+	return ok;
 }
 
 void chiaki_mtl_test_layer_info(void *layer_ptr, ChiakiMtlTestLayerInfo *out)
