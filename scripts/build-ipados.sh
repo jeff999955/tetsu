@@ -134,11 +134,13 @@ cmake -S "$root" -B "$build_dir" -G Xcode \
 
 project="$build_dir/chiaki.xcodeproj"
 if (( configure_only )); then
+	if (( sim )); then target_hint="an iPad Simulator"; else target_hint="your iPad (a device)"; fi
 	cat <<EOF
 
 ==> Xcode project ready: $project
-Open it, pick the ChiakiSpike scheme and an iPad (device or Simulator), then Run:
+Open it, pick the ChiakiSpike scheme and $target_hint, then Run:
   open "$project"
+This folder is for $sdk only: OpenSSL is linked for that SDK.
 EOF
 	exit 0
 fi
