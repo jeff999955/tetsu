@@ -11,7 +11,8 @@ coordinator merges back. One PR to `apple-fork` at the end.
 | K (skeleton) | Done, merged. |
 | Empty wave 2 test suites | Done (`7d002cd8`). |
 | **V, G, A, H** (wave 2) | Done, merged (2026-12-04): G `0e5b30b0`, V `92bb4966`, A `6520c93b`, H `7e07a874`. Every file set was in its Owns row. |
-| Owner test | Next. Xcode project `build-ipados/chiaki.xcodeproj` (team `QWCUV5PRFR`), scheme `ChiakiPad`. Checklist `CHECKLIST.md`. |
+| F1 (Game Mode keys) | Done, merged `447e6dae`. Simulator `116 of 116`, `100 of 100 iPadOS`. Owner checks Game Mode On. |
+| Owner test | Running; the app streams well (2026-12-05). Xcode project `build-ipados/chiaki.xcodeproj` (team `QWCUV5PRFR`), scheme `ChiakiPad`. Checklist `CHECKLIST.md`. |
 | W (Mac switch, SDL2 out) | Not written. After the owner's iPad checklist. |
 
 Counts at `7e07a874` (all four merged). Coordinator builds: `build-ipad-mac`, `build-ipad-sim` with Simulator `chiaki-int`, `build-ipad-ios`.
@@ -49,6 +50,8 @@ Counts at `7e07a874` (all four merged). Coordinator builds: `build-ipad-mac`, `b
   `build-ipad-mac/test/chiaki-unit /chiaki/takion` once with Discord closed and the
   Tailscale extension off. If they still fail: a small task makes them independent of send
   speed.
+- O7. iPadOS logs a UIKit fault at start: "`UIRequiresFullScreen` will soon be ignored. Support
+  for all orientations will soon be required". H needs that key for landscape only.
 - Owner risks to watch: no GameController keys (`GCSupportedGameControllers`) in `Info.plist` (check 3.1);
   no audio prebuffer (crackle on Wi-Fi jitter); sound and mic are two engines in one session;
   motion axes copied from SDL's GameController driver, not checked on hardware; trigger effects
