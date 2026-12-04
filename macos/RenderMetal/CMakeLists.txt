@@ -21,9 +21,9 @@ file(GLOB CHIAKI_METAL_RENDER_SHADERS CONFIGURE_DEPENDS
 file(GLOB CHIAKI_METAL_RENDER_TEST_SOURCES CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/tests/*.c")
 
-# The .m files compile as C with clang's -x objective-c and ARC. enable_language(OBJC) is not
-# used: it would also claim gui/src/macMicPermission.m, whose folder does not enable OBJC,
-# and the configure step fails (CMAKE_OBJC_COMPILE_OBJECT not set).
+# The .m files compile as C with clang's -x objective-c and ARC, so no folder needs
+# enable_language(OBJC). (Before Q1 removed gui/, enable_language here also claimed
+# gui/src/macMicPermission.m and the configure step failed.)
 set(_chiaki_metal_objc_sources ${CHIAKI_METAL_RENDER_SOURCES})
 list(FILTER _chiaki_metal_objc_sources INCLUDE REGEX "\\.m$")
 if(_chiaki_metal_objc_sources)
