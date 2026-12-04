@@ -97,7 +97,7 @@ typedef void (*ChiakiVtFrameCallback)(ChiakiVideoFrame *frame, void *user); /* t
 ChiakiErrorCode chiaki_vt_decoder_init(ChiakiVtDecoder *d, ChiakiLog *log, ChiakiCodec codec,
 	unsigned int max_fps, ChiakiVtFrameCallback cb, void *user);
 void chiaki_vt_decoder_fini(ChiakiVtDecoder *d);
-/* A ChiakiVideoSampleCallback (lib/include/chiaki/session.h). false asks lib/ for an IDR frame. */
+/* A ChiakiVideoSampleCallback (lib/include/chiaki/session.h). false marks the frame as corrupt; lib/ then reports it to the PS5. */
 bool chiaki_vt_decoder_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost,
 	bool frame_recovered, void *user);
 ```
@@ -193,6 +193,15 @@ VD7: MetalFX and MPS both count as "Metal"; the owner confirmed the recommendati
 | VD9 | What happens to the stored placebo keys in wave 3? | Leave them in the domain, unused. Delete nothing in `UserDefaults`. |
 | VD10 | Renderer language | C plus one Objective-C file for the Metal and MetalFX calls. Swift is the other choice, but iOS reuse is the same. |
 | VD11 | Alternative to M: `AVSampleBufferDisplayLayer` (VideoToolbox decodes and shows, no renderer code) | No. It has no upscaler choice, no deband and no colour adjustment. Keep it as a fallback idea if M fails. |
+
+### Decisions after the D spike (2026-12-04)
+
+| # | Question | Owner's choice |
+|---|---|---|
+| D-1 | Continue D after the spike, or keep FFmpeg? | Continue: native decoder (VD3 stays). |
+| D-2 | Packet loss | Decode every frame that lib/ delivers, also with `frames_lost > 0` (lib/ repairs references). Drop frames only after VideoToolbox reports a decode error, until the next IDR decodes. Return `false` for those samples. |
+| D-3 | Threads | Asynchronous decode, as C2 says. An error that VideoToolbox reports late makes the **next** sample return `false` (atomic flag). |
+| D-4 | munit fork | D owns `test/main.c` and `test/CMakeLists.txt` and runs the VT suite with `--no-fork`. The `posix_spawn` workaround goes. |
 
 ### VD8: the placebo settings, keep or drop (decided)
 

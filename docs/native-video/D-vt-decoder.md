@@ -6,7 +6,7 @@ One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) firs
 |---|---|
 | Branch | `native-video/vt-decoder`, from `plan/qt-and-native-video` after V0 |
 | Worktree | `../chiaki-ng-wsD` |
-| Owns (edit only these) | `lib/src/vtdecoder.c`, new `lib/src/vt_*.c` files, `test/vtdecoder.c` |
+| Owns (edit only these) | `lib/src/vtdecoder.c`, new `lib/src/vt_*.c` files, `test/vtdecoder.c`, `test/main.c`, `test/CMakeLists.txt` (D-4), and the comments (not the declarations) of `lib/include/chiaki/vtdecoder.h` |
 | Must not edit | `lib/include/**` (the contract), `lib/CMakeLists.txt`, `macos/` |
 | Runs in parallel with | M, U |
 
@@ -28,8 +28,9 @@ frames come straight from VideoToolbox as `CVPixelBuffer`, and iOS needs no FFmp
 3. Decode each sample into the callback (C2). Fill `ChiakiVideoColor` from the format
    description and the SEI (HDR10 metadata). Compute `pts` and `duration` as
    `chiaki_ffmpeg_decoder` does. Commit.
-4. Packet loss: on `frames_lost > 0` or a decode error, drop frames until the next IDR and
-   return `false`. Commit.
+4. Packet loss (D-2, D-3 in README): decode every frame that lib/ delivers. After a
+   VideoToolbox decode error, drop frames until the next IDR decodes, and return `false` for
+   those samples. A late asynchronous error makes the next sample return `false`. Commit.
 
 ## 3. Expected result
 
