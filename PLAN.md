@@ -17,12 +17,11 @@ fork and does not distribute binaries. The fork is private and personal.
 | Path | What it is |
 |---|---|
 | `lib/` | The protocol core in plain C. |
-| `test/` | Unit tests over `lib/`: 113 of 113. |
+| `test/` | Unit tests over `lib/`: 121 of 121. |
 | `cli/` | Headless client. |
-| `gui/` | The Qt 6 app. It stays until the owner accepts PARITY.md (Step 4a). |
-| `macos/` | The SwiftUI app `ChiakiMac.app`, its C renderer and its tests. |
+| `macos/` | The SwiftUI app `ChiakiMac.app`, its Metal renderer and its tests. |
 
-The macOS build uses Homebrew's libraries. opus comes from `cmake/Dependencies.cmake`
+The macOS build uses Homebrew's libraries (OpenSSL, SDL2, speexdsp). opus comes from `cmake/Dependencies.cmake`
 (CPM.cmake, pinned archives with SHA-256). `docs/ARCHITECTURE.md` describes the code.
 
 ## 3. Licence
@@ -65,20 +64,8 @@ check of the step before it passes.
 
 Done: Step 1 (pin and baseline), Step 2 (remove the non-Apple code), Step 3 items 2 and 3
 (macOS 27.0, C++ standard), Step 4 (harden macOS), the removal of remote play,
-Step 4b (remove Qt, `docs/remove-qt/`) and Step 4c (native video: VideoToolbox and Metal,
+Step 4a (native macOS app in SwiftUI, `docs/native-macos-ui/`; PARITY.md passes), Step 4b (remove Qt, `docs/remove-qt/`) and Step 4c (native video: VideoToolbox and Metal,
 `docs/native-video/`; the owner accepted it on 2026-12-04).
-
-### Step 4a. Native macOS app in SwiftUI
-
-Owner decision, 2026-12-04: rewrite the macOS frontend in SwiftUI before the iOS spike.
-The plan is `docs/native-macos-ui/README.md`.
-
-1. Build `macos/ChiakiMac.app` beside the Qt app. Do not change `lib/` or `gui/`.
-2. Copy the libplacebo renderer out of `gui/` into a Qt-free C module.
-3. Reach full parity with the Qt app.
-
-Acceptance: the owner accepts every line of `docs/native-macos-ui/PARITY.md`. Then a
-later plan deletes `gui/` and Qt.
 
 ### Step 5. iOS spike
 
