@@ -1,8 +1,270 @@
-// Tests of the GameController input and feedback (docs/ipados/README.md). Task G fills this suite.
+// Tests of the GameController input and feedback (task G, docs/ipados/README.md). No real
+// controller and no haptic engine: they test the pure mapping, parsing and envelope code.
 
 import Foundation
+import CChiaki
 @testable import ChiakiMacCore
 
 enum GameControllerTests {
-	static let all: [TestCase] = []
+	static let all: [TestCase] = [
+		TestCase("GameController: each button gives its PlayStation button", buttons),
+		TestCase("GameController: sticks and analog triggers", sticksAndTriggers),
+		TestCase("GameController: touchpad fingers, scaling and lift", touchpad),
+		TestCase("GameController: motion axes and units", motion),
+		TestCase("GameController: trigger effects, mapped modes", triggerModes),
+		TestCase("GameController: trigger effects, slope and positional", triggerPositional),
+		TestCase("GameController: trigger effects, unknown and invalid", triggerUnknown),
+		TestCase("GameController: haptic PCM to envelope", hapticEnvelope),
+	]
+
+	typealias Snapshot = Input.GamepadSnapshot
+	typealias Mode = Input.AdaptiveTriggerMode
+
+	static func close(_ a: Float, _ b: Float, _ eps: Float = 0.001) -> Bool { abs(a - b) <= eps }
+
+	// MARK: State
+
+	@MainActor
+	static func buttons() throws {
+		let cases: [(WritableKeyPath<Snapshot, Bool>, ChiakiControllerButton)] = [
+			(\.cross, CHIAKI_CONTROLLER_BUTTON_CROSS),
+			(\.circle, CHIAKI_CONTROLLER_BUTTON_MOON),
+			(\.square, CHIAKI_CONTROLLER_BUTTON_BOX),
+			(\.triangle, CHIAKI_CONTROLLER_BUTTON_PYRAMID),
+			(\.dpadLeft, CHIAKI_CONTROLLER_BUTTON_DPAD_LEFT),
+			(\.dpadRight, CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT),
+			(\.dpadUp, CHIAKI_CONTROLLER_BUTTON_DPAD_UP),
+			(\.dpadDown, CHIAKI_CONTROLLER_BUTTON_DPAD_DOWN),
+			(\.l1, CHIAKI_CONTROLLER_BUTTON_L1),
+			(\.r1, CHIAKI_CONTROLLER_BUTTON_R1),
+			(\.l3, CHIAKI_CONTROLLER_BUTTON_L3),
+			(\.r3, CHIAKI_CONTROLLER_BUTTON_R3),
+			(\.options, CHIAKI_CONTROLLER_BUTTON_OPTIONS),
+			(\.create, CHIAKI_CONTROLLER_BUTTON_SHARE),
+			(\.touchpadClick, CHIAKI_CONTROLLER_BUTTON_TOUCHPAD),
+			(\.ps, CHIAKI_CONTROLLER_BUTTON_PS),
+		]
+		var all = Snapshot()
+		var mask: UInt32 = 0
+		for (path, button) in cases {
+			var s = Snapshot()
+			s[keyPath: path] = true
+			try expectEqual(Input.GamepadStateMapper.buttons(s), button.rawValue, "\(path)")
+			all[keyPath: path] = true
+			mask |= button.rawValue
+		}
+		try expectEqual(Input.GamepadStateMapper.buttons(Snapshot()), 0)
+		try expectEqual(Input.GamepadStateMapper.buttons(all), mask)
+		try expectEqual(mask.nonzeroBitCount, Int(CHIAKI_CONTROLLER_BUTTONS_COUNT))
+
+		// Through the mapper: a release clears the button
+		var mapper = Input.GamepadStateMapper()
+		var s = Snapshot()
+		s.cross = true
+		try expectEqual(mapper.apply(s, timestampUs: 0).buttons, CHIAKI_CONTROLLER_BUTTON_CROSS.rawValue)
+		s.cross = false
+		try expectEqual(mapper.apply(s, timestampUs: 0).buttons, 0)
+	}
+
+	@MainActor
+	static func sticksAndTriggers() throws {
+		var mapper = Input.GamepadStateMapper()
+		var s = Snapshot()
+		s.leftX = 1
+		s.leftY = 1 // up in GameController, negative in SDL and lib/
+		s.rightX = -1
+		s.rightY = -2 // clamped
+		s.l2 = 1
+		s.r2 = 0.5
+		let state = mapper.apply(s, timestampUs: 0)
+		try expectEqual(state.left_x, 32767)
+		try expectEqual(state.left_y, -32767)
+		try expectEqual(state.right_x, -32767)
+		try expectEqual(state.right_y, 32767)
+		try expectEqual(state.l2_state, 255)
+		try expectEqual(state.r2_state, 128)
+		try expectEqual(Input.GamepadStateMapper.axis(0), 0)
+		try expectEqual(Input.GamepadStateMapper.axis(0.5), 16384)
+		try expectEqual(Input.GamepadStateMapper.trigger(0), 0)
+		try expectEqual(Input.GamepadStateMapper.trigger(-1), 0)
+	}
+
+	@MainActor
+	static func touchpad() throws {
+		// Corners and centre: -1...1 (y up) to 0...1920 and 0...1079 (y down)
+		let p = Input.GamepadStateMapper.touchPosition
+		try expect(p(SIMD2(-1, 1)) == (0, 0))
+		try expect(p(SIMD2(1, -1)) == (1920, 1079))
+		try expect(p(SIMD2(0.5, 0)) == (1440, 539))
+
+		var mapper = Input.GamepadStateMapper()
+		var s = Snapshot()
+		s.touches = [SIMD2(-1, 1), nil]
+		var state = mapper.apply(s, timestampUs: 0)
+		try expect(state.touches.0.id >= 0, "first finger down")
+		try expect(state.touches.1.id < 0, "no second finger")
+		try expectEqual(state.touches.0.x, 0)
+
+		s.touches = [SIMD2(1, -1), SIMD2(0.5, 0)]
+		state = mapper.apply(s, timestampUs: 0)
+		let firstID = state.touches.0.id
+		try expect(firstID >= 0 && state.touches.1.id >= 0, "two fingers down")
+		try expect(state.touches.1.id != firstID, "two IDs")
+		try expectEqual(state.touches.0.x, 1920)
+		try expectEqual(state.touches.0.y, 1079)
+		try expectEqual(state.touches.1.x, 1440)
+		try expectEqual(state.touches.1.y, 539)
+
+		s.touches = [nil, SIMD2(0.5, 0)]
+		state = mapper.apply(s, timestampUs: 0)
+		try expect(state.touches.0.id < 0, "first finger up")
+		try expect(state.touches.1.id >= 0, "second finger stays")
+
+		mapper.releaseTouches()
+		try expect(mapper.state.touches.0.id < 0 && mapper.state.touches.1.id < 0, "all fingers up")
+	}
+
+	@MainActor
+	static func motion() throws {
+		// SDL_mfijoystick.m: gyro (x, z, -y); accel -(x, y, z) in G
+		let m = Input.GamepadStateMapper.motion(.init(acceleration: SIMD3(0, -1, 0), rotationRate: SIMD3(1, 2, 3)))
+		try expect(m.gyro == SIMD3(1, 3, -2), "gyro \(m.gyro)")
+		try expect(m.accel == SIMD3(0, 1, 0), "a pad at rest reads +1 G on y, like AccelNewZero(realAccel: true)")
+		let m2 = Input.GamepadStateMapper.motion(.init(acceleration: SIMD3(0.5, 0.25, -1), rotationRate: SIMD3(0, 0, 0)))
+		try expect(m2.accel == SIMD3(-0.5, -0.25, 1), "accel \(m2.accel)")
+
+		var mapper = Input.GamepadStateMapper()
+		var s = Snapshot()
+		s.motion = .init(acceleration: SIMD3(0, -1, 0), rotationRate: SIMD3(0.1, 0.2, 0.3))
+		var state = mapper.apply(s, timestampUs: 1000)
+		try expect(close(state.gyro_x, 0.1) && close(state.gyro_y, 0.3) && close(state.gyro_z, -0.2), "gyro fields")
+		try expect(close(state.accel_x, 0) && close(state.accel_y, 1) && close(state.accel_z, 0), "accel fields")
+		s.motion = .init(acceleration: SIMD3(0, -1, 0), rotationRate: SIMD3(0.1, 0.2, 0.3))
+		state = mapper.apply(s, timestampUs: 11000)
+		let norm = state.orient_w * state.orient_w + state.orient_x * state.orient_x
+			+ state.orient_y * state.orient_y + state.orient_z * state.orient_z
+		try expect(close(norm, 1, 0.01), "orientation is a unit quaternion (\(norm))")
+
+		// A snapshot without motion keeps the last motion values
+		s.motion = nil
+		s.cross = true
+		let kept = mapper.apply(s, timestampUs: 12000)
+		try expect(kept.gyro_x == state.gyro_x && kept.accel_y == state.accel_y && kept.orient_w == state.orient_w,
+			"motion kept")
+	}
+
+	// MARK: Trigger effects
+
+	/// Feedback or vibration bytes as TriggerEffectGenerator writes them (without the type).
+	static func zoneBytes(_ values: [Int], frequency: UInt8 = 0) -> [UInt8] {
+		var active: UInt16 = 0
+		var packed: UInt32 = 0
+		for (i, v) in values.enumerated() where v > 0 {
+			active |= 1 << i
+			packed |= UInt32((v - 1) & 7) << (3 * UInt32(i))
+		}
+		var b = [UInt8](repeating: 0, count: 10)
+		b[0] = UInt8(active & 0xff)
+		b[1] = UInt8(active >> 8)
+		for i in 0..<4 { b[2 + i] = UInt8((packed >> (8 * UInt32(i))) & 0xff) }
+		b[8] = frequency
+		return b
+	}
+
+	@MainActor
+	static func triggerModes() throws {
+		let zero = [UInt8](repeating: 0, count: 10)
+		try expectEqual(Mode.parse(type: 0x05, bytes: zero), .off)
+		try expectEqual(Mode.parse(type: 0x00, bytes: zero), .off)
+
+		// Feedback(position 3, strength 8): zones 3...9 at 8
+		try expectEqual(Mode.parse(type: 0x21, bytes: zoneBytes([0, 0, 0, 8, 8, 8, 8, 8, 8, 8])),
+			.feedback(start: Float(3) / 9, strength: 1))
+		try expectEqual(Mode.parse(type: 0x21, bytes: zero), .off)
+
+		// Weapon(start 2, end 6, strength 5): bits 2 and 6, byte strength - 1
+		let weapon: [UInt8] = [0x44, 0x00, 4, 0, 0, 0, 0, 0, 0, 0]
+		try expectEqual(Mode.parse(type: 0x25, bytes: weapon),
+			.weapon(start: Float(2) / 9, end: Float(6) / 9, strength: Float(5) / 8))
+
+		// Vibration(position 0, amplitude 4, frequency 40)
+		try expectEqual(Mode.parse(type: 0x26, bytes: zoneBytes([4, 4, 4, 4, 4, 4, 4, 4, 4, 4], frequency: 40)),
+			.vibration(start: 0, amplitude: 0.5, frequency: Float(40) / 255))
+		// No frequency: off
+		try expectEqual(Mode.parse(type: 0x26, bytes: zoneBytes([4, 4, 4, 4, 4, 4, 4, 4, 4, 4])), .off)
+
+		// Simple modes: raw 0...255 bytes
+		try expectEqual(Mode.parse(type: 0x01, bytes: [51, 255, 0, 0, 0, 0, 0, 0, 0, 0]),
+			.feedback(start: 0.2, strength: 1))
+		try expectEqual(Mode.parse(type: 0x02, bytes: [51, 102, 255, 0, 0, 0, 0, 0, 0, 0]),
+			.weapon(start: 0.2, end: 0.4, strength: 1))
+		try expectEqual(Mode.parse(type: 0x06, bytes: [255, 51, 0, 0, 0, 0, 0, 0, 0, 0]),
+			.vibration(start: 0, amplitude: 0.2, frequency: 1))
+		// Short input is padded with zeros
+		try expectEqual(Mode.parse(type: 0x01, bytes: [10]), .off)
+	}
+
+	@MainActor
+	static func triggerPositional() throws {
+		// SlopeFeedback(start 2, end 6, strength 1 to 5): 1, 2, 3, 4, 5, then 5 to the end
+		try expectEqual(Mode.parse(type: 0x21, bytes: zoneBytes([0, 0, 1, 2, 3, 4, 5, 5, 5, 5])),
+			.slopeFeedback(start: Float(2) / 9, end: Float(6) / 9, startStrength: 0.125, endStrength: 0.625))
+		// A falling slope with rounding: SlopeFeedback(0, 9, 8, 1)
+		let falling = (0..<10).map { x in Int((8 + (Double(1 - 8) / 9) * Double(x)).rounded(.toNearestOrEven)) }
+		try expectEqual(Mode.parse(type: 0x21, bytes: zoneBytes(falling)),
+			.slopeFeedback(start: 0, end: 1, startStrength: 1, endStrength: 0.125))
+		// MultiplePositionFeedback: one value per zone
+		let multi = [0, 8, 0, 4, 2, 0, 0, 7, 0, 1]
+		try expectEqual(Mode.parse(type: 0x21, bytes: zoneBytes(multi)), .feedbackPositional(multi.map { Float($0) / 8 }))
+		// MultiplePositionVibration
+		let amps = [1, 2, 3, 4, 5, 6, 7, 8, 8, 8]
+		try expectEqual(Mode.parse(type: 0x26, bytes: zoneBytes(amps, frequency: 255)),
+			.vibrationPositional(amplitudes: amps.map { Float($0) / 8 }, frequency: 1))
+		// The zone decoder round-trips every value
+		try expectEqual(Mode.zoneValues(zoneBytes(multi)), multi)
+	}
+
+	@MainActor
+	static func triggerUnknown() throws {
+		let some: [UInt8] = [0x44, 0x00, 4, 1, 2, 3, 0, 0, 0, 0]
+		for type: UInt8 in [0x22, 0x23, 0x27, 0x11, 0x12, 0xFC, 0x7F] {
+			try expectEqual(Mode.parse(type: type, bytes: some), .unsupported(type))
+		}
+		try expectEqual(Mode.name(of: 0x22), "Bow")
+		try expectEqual(Mode.name(of: 0x7F), "unknown")
+		// Invalid weapons are off: one bit only, end past zone 9, simple end before start
+		try expectEqual(Mode.parse(type: 0x25, bytes: [0x04, 0, 4, 0, 0, 0, 0, 0, 0, 0]), .off)
+		try expectEqual(Mode.parse(type: 0x25, bytes: [0x04, 0x04, 4, 0, 0, 0, 0, 0, 0, 0]), .off)
+		try expectEqual(Mode.parse(type: 0x02, bytes: [100, 50, 255, 0, 0, 0, 0, 0, 0, 0]), .off)
+	}
+
+	// MARK: Haptics
+
+	@MainActor
+	static func hapticEnvelope() throws {
+		// 75 frames (25 ms at 3 kHz): left a 300 Hz sine of amplitude 0.5, right silent
+		let frames = 75
+		var samples = [Int16](repeating: 0, count: frames * 2)
+		for i in 0..<frames {
+			samples[2 * i] = Int16((0.5 * 32767 * sin(2 * Double.pi * 300 * Double(i) / 3000)).rounded())
+		}
+		let env = samples.withUnsafeBufferPointer { Input.HapticEnvelope.levels($0) }
+		try expectEqual(env.left.count, 3, "two full 10 ms windows and one short one")
+		try expectEqual(env.right, [0, 0, 0])
+		for level in env.left {
+			try expect(close(level, 0.5, 0.01), "left level \(level)")
+		}
+		// Gain and clamp
+		let loud = samples.withUnsafeBufferPointer { Input.HapticEnvelope.levels($0, gain: 4) }
+		try expect(loud.left.allSatisfy { $0 == 1 }, "clamped to 1: \(loud.left)")
+		// A very small signal counts as silence; channels stay apart
+		var tiny = [Int16](repeating: 0, count: 60)
+		for i in 0..<30 { tiny[2 * i] = 50; tiny[2 * i + 1] = i % 2 == 0 ? 16384 : -16384 }
+		let t = tiny.withUnsafeBufferPointer { Input.HapticEnvelope.levels($0) }
+		try expectEqual(t.left, [0])
+		try expect(close(t.right[0], 0.707, 0.01), "square wave level \(t.right)")
+		// Empty input
+		let empty = [Int16]().withUnsafeBufferPointer { Input.HapticEnvelope.levels($0) }
+		try expect(empty.left.isEmpty && empty.right.isEmpty)
+	}
 }
