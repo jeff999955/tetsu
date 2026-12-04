@@ -1,7 +1,9 @@
 // Tests of task H. The runner calls HostsTests.all.
 // No test starts discovery or uses the network.
 
+#if os(macOS)
 import AppKit
+#endif
 import Foundation
 import SwiftUI
 import CChiaki
@@ -185,6 +187,7 @@ enum HostsTests {
 	/// types into the real sheet, one character per run-loop turn, then presses Return.
 	/// The window is borderless and off screen, and the app never activates.
 	static func manualHostSheetKeepsAddress() throws {
+		#if os(macOS)
 		TestEnvironment.clearScratchSuite()
 		defer { TestEnvironment.clearScratchSuite() }
 		let settings = SettingsStore(suiteName: TestEnvironment.scratchSuite)
@@ -215,8 +218,12 @@ enum HostsTests {
 		spinRunLoop()
 		spinRunLoop()
 		try expectEqual(settings.manualHosts.map(\.host), ["192.168.50.63"])
+		#else
+		throw TestSkipped(reason: "an AppKit window and NSEvent (macOS only)")
+		#endif
 	}
 
+	#if os(macOS)
 	private final class OffscreenKeyWindow: NSWindow {
 		override var canBecomeKey: Bool { true }
 	}
@@ -240,4 +247,5 @@ enum HostsTests {
 		}
 		return try unwrap(find(view), "editable text field")
 	}
+	#endif
 }
