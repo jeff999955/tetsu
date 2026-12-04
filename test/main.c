@@ -128,7 +128,39 @@ static const MunitSuite suite_main = {
 	MUNIT_SUITE_OPTION_NONE
 };
 
+#if defined(__APPLE__)
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+#endif
+
 int main(int argc, char *argv[])
 {
+#if defined(__APPLE__)
+	/*
+	 * VideoToolbox does not work in a child that munit forks without exec
+	 * (VTCompressionSessionCreate returns kVTInvalidSessionErr), so the /vtdecoder suite needs
+	 * --no-fork (docs/native-video/README.md, D-4). munit has no per-suite fork option, so the
+	 * runner adds --no-fork to every run on Apple. scripts/build-macos.sh already ran the
+	 * whole suite with --no-fork, so the test oracle does not change.
+	 */
+	bool has_no_fork = false;
+	for(int i = 1; i < argc; i++)
+		if(strcmp(argv[i], "--no-fork") == 0)
+			has_no_fork = true;
+	if(!has_no_fork)
+	{
+		char **args = calloc((size_t)argc + 2, sizeof(char *));
+		if(!args)
+			return EXIT_FAILURE;
+		args[0] = argv[0];
+		args[1] = "--no-fork";
+		for(int i = 1; i < argc; i++)
+			args[i + 1] = argv[i];
+		int r = munit_suite_main(&suite_main, NULL, argc + 1, args);
+		free(args);
+		return r;
+	}
+#endif
 	return munit_suite_main(&suite_main, NULL, argc, argv);
 }
