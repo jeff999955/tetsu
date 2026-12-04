@@ -54,7 +54,7 @@ public final class SettingsStore {
 
 	/// The folder of the session log files: `~/Library/Application Support/ChiakiMac/log`.
 	///
-	/// The Qt app uses `<AppDataLocation>/log` (sessionlog.cpp `GetLogBaseDir`). This is the
+	/// The old app (`com.chiaki.Chiaki`) uses `<AppDataLocation>/log` (sessionlog.cpp `GetLogBaseDir`). This is the
 	/// same layout under the app's own name. It is computed, not stored, and does not make
 	/// the folder.
 	public nonisolated static var logDirectory: URL {
@@ -67,7 +67,7 @@ public final class SettingsStore {
 	// MARK: Decoders
 
 	/// The hardware decoder choices (`QmlSettings::availableDecoders`): "none", the FFmpeg
-	/// hardware device types that the Qt app allows on macOS (vulkan, videotoolbox) in
+	/// hardware device types that the old app allows on macOS (vulkan, videotoolbox) in
 	/// FFmpeg's order, then "auto". SettingsUI shows them. Session chooses the decoder from them.
 	public nonisolated static let availableDecoders: [String] = {
 		let allowed: Set<String> = ["vulkan", "videotoolbox"]
@@ -351,9 +351,9 @@ public final class SettingsStore {
 
 	// MARK: First start
 
-	/// Writes the placebo values that the Qt app writes on its first start
+	/// Writes the placebo values that the old app (`com.chiaki.Chiaki`) writes on its first start
 	/// (settings.cpp `InitializePlaceboSettings`), if `placebo_settings.version` is missing.
-	/// The app calls it after `importLegacySettings()`, so a fresh install renders like a fresh Qt app.
+	/// The app calls it after `importLegacySettings()`, so a fresh install renders like a fresh install of the old app.
 	public func initializePlaceboDefaultsIfNeeded() {
 		guard rawValue("placebo_settings.version") == nil else { return }
 		let seed: [(String, Any)] = [
@@ -443,11 +443,11 @@ public enum LegacyValue {
 		return String(inner).data(using: .isoLatin1)
 	}
 
-	/// The value to store for a plist value of a Qt domain:
+	/// The value to store for a plist value of a domain of the old app:
 	/// - `@ByteArray(...)` becomes `Data`;
 	/// - `@@text` becomes `@text`;
 	/// - other `@Type(...)` strings (`@Variant`, `@Rect`, `@Size`, `@Point`) stay as they are;
-	///   only the Qt app can decode them, and the macOS app does not use them.
+	///   only the old app can decode them, and the macOS app does not use them.
 	public static func importValue(_ value: Any) -> Any {
 		switch value {
 		case let s as String:

@@ -209,7 +209,7 @@ enum CoreTests {
 			try expectEqual(p.placebo_deband_enabled, false)
 			try expectEqual(p.placebo_frame_mixer, 3) // linear
 			try expectEqual(p.video_preset, 5) // custom
-			// The Qt first-start seed does not run over imported values
+			// The first-start seed of the old app does not run over imported values
 			s.initializePlaceboDefaultsIfNeeded()
 			try expectEqual(s.placeboUpscaler, .fsr)
 		}
@@ -224,7 +224,7 @@ enum CoreTests {
 			try expectEqual(s.autoConnectMac, Data("ABCDEF".utf8))
 			// @@ is an escaped @
 			try expectEqual(s.audioInDevice, "@Fixture Mic")
-			// @Rect(...) stays a string; only the Qt app decodes it
+			// @Rect(...) stays a string; only the old app decodes it
 			try expectEqual(s.rawValue("settings.geometry") as? String, "@Rect(10 20 800 600)")
 			try expectEqual(s.sZoomFactor, 1.5)
 			try expectEqual(s.codecLocalPS5, .h265HDR)

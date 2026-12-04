@@ -1,8 +1,8 @@
 import Foundation
 
-/// Where `importLegacySettings()` reads the Qt app's settings from.
+/// Where `importLegacySettings()` reads the settings of the old app (`com.chiaki.Chiaki`) from.
 ///
-/// The Qt app (QSettings on macOS) writes the plist domains:
+/// The old app (QSettings on macOS) writes the plist domains:
 /// - `com.chiaki.Chiaki`: settings, registered hosts, the profile list;
 /// - `com.chiaki.pl_render_params`: the placebo settings;
 /// - `com.chiaki.Chiaki-<profile>`: one domain for each profile.
@@ -18,7 +18,7 @@ public struct LegacySettingsSource {
 		self.readDomain = readDomain
 	}
 
-	/// The real Qt domains of this user. `persistentDomain(forName:)` only reads, and unlike
+	/// The real domains of the old app for this user. `persistentDomain(forName:)` only reads, and unlike
 	/// `UserDefaults(suiteName:)` it does not mix in the global domain.
 	public static var userDefaults: LegacySettingsSource {
 		LegacySettingsSource { UserDefaults.standard.persistentDomain(forName: $0) }
@@ -37,7 +37,7 @@ public struct LegacySettingsSource {
 }
 
 extension SettingsStore {
-	/// Copies the Qt app's settings into this store, once (contract C3).
+	/// Copies the settings of the old app (`com.chiaki.Chiaki`) into this store, once (contract C3).
 	///
 	/// - Reads the main domain, the placebo domain and the domain of each profile in the main
 	///   domain's profile list. It never writes to them.
@@ -64,11 +64,11 @@ extension SettingsStore {
 		}
 
 		importedLegacySettings = true
-		AppLog.app.info("Qt settings import: \(main.count) main keys, \(placebo.count) placebo keys, \(profileCount) profiles")
+		AppLog.app.info("Legacy settings import: \(main.count) main keys, \(placebo.count) placebo keys, \(profileCount) profiles")
 		return true
 	}
 
-	/// The profile names of the Qt main domain (`profiles.N.settings.profile_name`).
+	/// The profile names of the old app's main domain (`profiles.N.settings.profile_name`).
 	nonisolated static func qtProfileNames(_ main: [String: Any]) -> [String] {
 		let size = SettingsValue.int(main[qtKey("profiles/size")]) ?? 0
 		guard size > 0 else { return [] }
