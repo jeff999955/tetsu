@@ -81,6 +81,11 @@ check 2.2. Still open: O5 (contract record), O6 (Mac takion flakiness), O7, O9 (
   overflow, dropping new audio"; also an AVAudioSession warning that activation runs on the
   main thread. Not in task HP. Possible cause: the DualSense's audio clock. Ask the owner
   if the sound cracks.
+- HP merged 2026-12-05 (merge after `0c611873`): Core Haptics flood stopped (one line per
+  handle per stream); iPad USB haptics as sound on channels 3 and 4; rumble as a 100 Hz tone.
+  Checks: `121 of 121`, `131 of 131 macOS tests passed` (9 skipped), device build passes.
+  Owner test open: probe with `CHIAKI_HAPTIC_AUDIO_PROBE=1`, then CHECKLIST 3.4. Watch: the
+  bus queue is 10 ms (Mac: 60 ms): stutter means raise it.
 - Owner risks to watch: no GameController keys (`GCSupportedGameControllers`) in `Info.plist` (check 3.1);
   no audio prebuffer (crackle on Wi-Fi jitter); sound and mic are two engines in one session;
   motion axes copied from SDL's GameController driver, not checked on hardware; trigger effects

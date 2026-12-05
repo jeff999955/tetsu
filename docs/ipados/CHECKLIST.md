@@ -7,7 +7,7 @@ passes. Write a problem in `feedback.md` (not committed).
 - [x] 0.1 `ChiakiSpike.app` decodes 1920x1080 HEVC at about 60 fps, lost 0. (2026-12-04,
   iPad Pro 11-inch M4.)
 
-Owner result (2026-12-05, iPad Pro 11-inch M4, iPadOS 27.2): all lines pass except 3.4 (blocked, D5). 3.6 is dropped (D2).
+Owner result (2026-12-05, iPad Pro 11-inch M4, iPadOS 27.2): all lines pass except 3.4 (blocked, D5; task HP adds haptic sound on USB, owner test open). 3.6 is dropped (D2).
 
 ## 1. Setup
 - [x] 1.1 Import the Mac's exported profile (Files, or drop it in with Finder). The PS5 shows in the list.
