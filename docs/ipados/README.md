@@ -57,7 +57,7 @@ reuses the SwiftUI app in `macos/`. New UI design is out of scope.
 | 3 | **WI: Mac controllers on GameController, DualSense output over raw HID** | [WI-mac-controllers.md](WI-mac-controllers.md) | `ipados/mac-controllers` | see the task file |
 | 3 | **WA: Mac sound and microphone on AVAudioEngine, with device choice** | [WA-mac-audio.md](WA-mac-audio.md) | `ipados/mac-audio` | see the task file |
 | 3b | **WZ: the Mac switches over; SDL2 leaves** | [WZ-mac-switch.md](WZ-mac-switch.md) | `ipados/mac-switch` | per the task file |
-| 3c | **HP: haptics fixes on both platforms** | written after the owner tests WZ | `ipados/haptics-fix` | per the task file |
+| 3c | [**HP: haptics fixes on both platforms**](HP-haptics.md) | after WZ (owner tested 2026-12-05) | `ipados/haptics-fix` | per the task file |
 
 S and K run alone, in order. V, G, A and H run in parallel. The coordinator writes their task
 files after K is merged, from K's real contract. W runs after the owner accepts the iPad.

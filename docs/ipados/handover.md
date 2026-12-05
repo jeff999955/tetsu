@@ -76,6 +76,11 @@ check 2.2. Still open: O5 (contract record), O6 (Mac takion flakiness), O7, O9 (
   if WZ caused it. Start at `SettingsStore.keyMapping` (`Core/SettingsStore.swift`): it reads
   `defaults.persistentDomain(forName: suiteName)` but writes with `defaults.set`, and
   `KeysTab.KeyNames.set`. Test with a test settings domain, never the owner's.
+- O11. iPad, sound (owner log, 2026-12-05, DualSense on USB, route out = DualSense): repeated
+  "Audio queue exceeded latency threshold, clearing queued audio" and "Audio output ring
+  overflow, dropping new audio"; also an AVAudioSession warning that activation runs on the
+  main thread. Not in task HP. Possible cause: the DualSense's audio clock. Ask the owner
+  if the sound cracks.
 - Owner risks to watch: no GameController keys (`GCSupportedGameControllers`) in `Info.plist` (check 3.1);
   no audio prebuffer (crackle on Wi-Fi jitter); sound and mic are two engines in one session;
   motion axes copied from SDL's GameController driver, not checked on hardware; trigger effects
