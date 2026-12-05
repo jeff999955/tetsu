@@ -34,6 +34,11 @@ extension Session {
 			let channelPointers: UnsafeMutablePointer<UnsafeMutablePointer<Float>>
 			/// Counts the backlog drops of the render thread; `push` logs them.
 			let trimEvents = Atomic<Int>(0)
+			/// Render thread only (set before the engine starts): the haptic audio probe tone,
+			/// once per stream (`CHIAKI_HAPTIC_AUDIO_PROBE=1`, iOS).
+			var probeTone: HapticProbeTone?
+			/// Set before the engine starts (iOS): the haptic frames for channels 3 and 4.
+			var hapticBus: Input.HapticAudioBus?
 
 			// Producer (opus thread) only
 			var pushBuffer: UnsafeMutablePointer<Int16>
@@ -116,6 +121,25 @@ extension Session {
 				}
 				return got
 			}
+
+			/// Render thread, iOS haptic sound only (task HP). Fills `frames` frames of output
+			/// channels 3 and 4: the haptic bus (or silence), plus the probe tone. The volume
+			/// does not scale them. Returns true if they are not silent.
+			func renderHaptics(frames: Int, ch3: UnsafeMutablePointer<Float>, ch4: UnsafeMutablePointer<Float>) -> Bool {
+				var sound = false
+				if let hapticBus {
+					sound = hapticBus.read(ch3: ch3, ch4: ch4, frames: frames)
+				} else {
+					ch3.update(repeating: 0, count: frames)
+					ch4.update(repeating: 0, count: frames)
+				}
+				if var tone = probeTone, !tone.isDone {
+					tone.add(to: ch3, ch4, frames: frames)
+					probeTone = tone
+					sound = true
+				}
+				return sound
+			}
 		}
 
 		private let bufferSize: Int
@@ -130,6 +154,12 @@ extension Session {
 		private var deviceName = "Auto"
 		/// Watches the named device: if it goes away, the output moves to the default device.
 		private var deviceWatch: AudioDevices.AliveWatch?
+		#endif
+		#if os(iOS)
+		/// The running engine plays 4 channels: the haptics on channels 3 and 4 (task HP).
+		private var hapticSound = false
+		/// The output port names when the running engine was made.
+		private var enginePorts: [String] = []
 		#endif
 
 		// Guarded by `lock`: only the references. Never held during an engine call.
@@ -183,6 +213,12 @@ extension Session {
 
 			self.format = format
 			let stream = Stream(channels: Int(channels), bufferSize: bufferSize)
+			#if os(iOS)
+			if Self.hapticProbe {
+				stream.probeTone = HapticProbeTone(rate: format.sampleRate)
+			}
+			stream.hapticBus = Input.HapticAudioBus.shared
+			#endif
 			guard let name = startEngineLocked(format: format, stream: stream, deviceName: deviceName) else {
 				link.release(self)
 				return nil
@@ -210,6 +246,19 @@ extension Session {
 			}
 			#endif
 
+			#if os(iOS)
+			// The DualSense on USB: ask for its 4 channels before the first use of the format
+			let session = AVAudioSession.sharedInstance()
+			let ports = session.currentRoute.outputs.map(\.portName)
+			if Self.wantsQuad(ports: ports, session: session) {
+				do {
+					try session.setPreferredOutputNumberOfChannels(HapticSoundRoute.channels)
+				} catch {
+					AppLog.app.error("Haptic sound: 4 output channels refused: \(error.localizedDescription, privacy: .public)")
+				}
+			}
+			#endif
+
 			// Without a hardware format (no output device) `connect` raises an exception
 			let hardware = engine.outputNode.outputFormat(forBus: 0)
 			guard hardware.sampleRate > 0, hardware.channelCount > 0 else {
@@ -217,15 +266,42 @@ extension Session {
 				return nil
 			}
 
-			let source = AVAudioSourceNode(format: format) { isSilence, _, frameCount, bufferList in
+			#if os(iOS)
+			let quad = Self.usesQuad(ports: ports, session: session, hardware: hardware, format: format)
+			Self.logRoute(session, hardware: hardware, quad: quad)
+			let sourceFormat = quad ? Self.quadFormat(rate: format.sampleRate) : format
+			#else
+			let sourceFormat = format
+			#endif
+			let source = AVAudioSourceNode(format: sourceFormat) { isSilence, _, frameCount, bufferList in
 				let buffers = UnsafeMutableAudioBufferListPointer(bufferList)
 				let got = stream.render(frames: Int(frameCount), into: buffers)
+				#if os(iOS)
+				// Channels 3 and 4: the haptics (render buffers are not cleared for us)
+				if buffers.count >= HapticSoundRoute.channels, let ch3 = buffers[2].mData, let ch4 = buffers[3].mData {
+					let haptics = stream.renderHaptics(frames: Int(frameCount),
+						ch3: ch3.assumingMemoryBound(to: Float.self), ch4: ch4.assumingMemoryBound(to: Float.self))
+					isSilence.pointee = ObjCBool(got == 0 && !haptics)
+					return noErr
+				}
+				#endif
 				isSilence.pointee = ObjCBool(got == 0)
 				return noErr
 			}
 			engine.attach(source)
 			do {
+				#if os(iOS)
+				if quad {
+					// A discrete layout on both links: the mixer must not up-mix the stereo
+					// sound into channels 3 and 4, nor the haptics into 1 and 2
+					try engine.connectNode(source, to: engine.mainMixerNode, format: sourceFormat)
+					engine.connect(engine.mainMixerNode, to: engine.outputNode, format: Self.quadFormat(rate: hardware.sampleRate))
+				} else {
+					try engine.connectNode(source, to: engine.mainMixerNode, format: format)
+				}
+				#else
 				try engine.connectNode(source, to: engine.mainMixerNode, format: format)
+				#endif
 				engine.prepare()
 				try engine.start()
 			} catch {
@@ -249,6 +325,13 @@ extension Session {
 				self.stream = stream
 				configObserver = observer
 			}
+			#if os(iOS)
+			hapticSound = quad
+			enginePorts = ports
+			if quad {
+				Input.HapticAudioBus.shared.setActive(true)
+			}
+			#endif
 			#if os(macOS)
 			self.deviceName = name
 			if let device {
@@ -279,6 +362,12 @@ extension Session {
 			deviceWatch?.cancel()
 			deviceWatch = nil
 			deviceName = "Auto"
+			#endif
+			#if os(iOS)
+			if hapticSound {
+				Input.HapticAudioBus.shared.setActive(false)
+			}
+			hapticSound = false
 			#endif
 			let (engine, observer): (AVAudioEngine?, (any NSObjectProtocol)?) = lock.withLock {
 				let e = self.engine
@@ -323,6 +412,10 @@ extension Session {
 					return
 				}
 				#endif
+				#if os(iOS)
+				// The DualSense came or went: make the engine again with 2 or 4 channels
+				if rebuildForRouteLocked() { return }
+				#endif
 				guard let engine = lock.withLock({ self.engine }), !engine.isRunning else { return }
 				do {
 					try engine.start()
@@ -332,6 +425,62 @@ extension Session {
 				}
 			}
 		}
+
+		#if os(iOS)
+		/// `CHIAKI_HAPTIC_AUDIO_PROBE=1`: log the route and play the probe tone (task HP).
+		static let hapticProbe = ProcessInfo.processInfo.environment["CHIAKI_HAPTIC_AUDIO_PROBE"] == "1"
+
+		/// The route is the DualSense with 4 channels: ask for them.
+		static func wantsQuad(ports: [String], session: AVAudioSession) -> Bool {
+			HapticSoundRoute.wantsHapticSound(portNames: ports,
+				maximumOutputChannels: session.maximumOutputNumberOfChannels)
+		}
+
+		/// The output opens with 4 channels and plays the haptic sound.
+		static func usesQuad(ports: [String], session: AVAudioSession, hardware: AVAudioFormat, format: AVAudioFormat) -> Bool {
+			HapticSoundRoute.usesHapticSound(portNames: ports,
+				maximumOutputChannels: session.maximumOutputNumberOfChannels,
+				hardwareChannels: Int(hardware.channelCount), streamRate: format.sampleRate)
+		}
+
+		/// Under `opLock`, after a route or configuration change. If the output ports changed
+		/// and the haptic sound must start or stop, makes a new engine for the same stream
+		/// (2 or 4 channels). Returns true if it did. Same ports: nothing, so a route that
+		/// refuses 4 channels does not loop.
+		private func rebuildForRouteLocked() -> Bool {
+			guard let format, let stream = lock.withLock({ self.stream }) else { return false }
+			let session = AVAudioSession.sharedInstance()
+			let ports = session.currentRoute.outputs.map(\.portName)
+			let wants = Self.wantsQuad(ports: ports, session: session)
+			guard wants != hapticSound, ports != enginePorts else { return false }
+			let wasOn = hapticSound
+			if wasOn {
+				AppLog.app.warning("Haptic sound off: the route changed to [\(ports.joined(separator: ", "), privacy: .public)], the output falls back to 2 channels")
+			} else {
+				AppLog.app.info("Haptic sound: the route changed to [\(ports.joined(separator: ", "), privacy: .public)], trying 4 channels")
+			}
+			stopEngineLocked()
+			if startEngineLocked(format: format, stream: stream, deviceName: "") == nil {
+				AppLog.app.error("AVAudioOutput: no output after the route change, the sound stays off")
+			}
+			return true
+		}
+
+		/// 4 non-interleaved float channels with a discrete layout (no up-mix).
+		static func quadFormat(rate: Double) -> AVAudioFormat {
+			let layout = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | UInt32(HapticSoundRoute.channels))!
+			return AVAudioFormat(standardFormatWithSampleRate: rate, channelLayout: layout)
+		}
+
+		/// One line per engine start: what the route gives (task HP, the owner's probe).
+		static func logRoute(_ session: AVAudioSession, hardware: AVAudioFormat, quad: Bool) {
+			let outputs = session.currentRoute.outputs.map { "\($0.portType.rawValue) '\($0.portName)'" }.joined(separator: ", ")
+			AppLog.app.info("Audio route: out [\(outputs, privacy: .public)], outputNumberOfChannels \(session.outputNumberOfChannels), maximumOutputNumberOfChannels \(session.maximumOutputNumberOfChannels), ioBufferDuration \(Int((session.ioBufferDuration * 1000).rounded())) ms, hardware \(hardware.channelCount) channels @ \(hardware.sampleRate) Hz, haptic sound \(quad ? "on (channels 3 and 4)" : "off", privacy: .public)")
+			if hapticProbe {
+				AppLog.app.info("Haptic audio probe: \(quad ? "0.5 s tone, 150 Hz, amplitude 0.1, on channels 3 and 4" : "no tone: the route has no DualSense with 4 channels at 48 kHz", privacy: .public)")
+			}
+		}
+		#endif
 
 		#if os(macOS)
 		/// The named device went away (`AudioDevices.AliveWatch`, on a global queue).

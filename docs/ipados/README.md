@@ -170,6 +170,17 @@ this version only. A change to a name here is a contract change: stop and report
   - `ControllerFeedbackSink`: unchanged. G implements both protocols in
     `Input/GameController/`: `Input.GameControllerSource` (`init(settings:)`) and
     `Input.GameControllerFeedback` (`init()`). K's stubs log "not implemented".
+  - **Haptic sound on iOS (task HP).** When the route out is the DualSense on USB (port name
+    contains "Wireless Controller", 4 or more channels, 48 kHz), `Session.AVAudioOutput`
+    opens 4 channels: the stream sound on 1 and 2, the haptics on 3 and 4. It marks
+    `Input.HapticAudioBus.shared` active, and inactive on close or on a route change.
+    Writer: `Input.GameControllerFeedback.haptics(_:)` (lib/ thread) converts with
+    `Input.HapticAudioConverter` (now in `Input/`) and writes the bus; its `rumble` writes a
+    capped tone level. Reader: the output's render block (audio thread). The haptic
+    override scales the haptics; the volume does not. While the bus is active, no Core
+    Haptics engine runs. On every other route, Core Haptics; a channel that fails to start
+    logs once and stays off until the next `attach` or `streamStarted`. The Mac does not
+    use the bus.
   - `AudioOutputBackend: AnyObject, Sendable`: `isOpen`, `setVolume(_ volume: Int)` (0 to
     128), `open(channels: UInt32, rate: UInt32, deviceName: String) -> String?`,
     `push(_ samples: UnsafePointer<Int16>, frames: Int, echo: (UnsafeRawBufferPointer) ->
