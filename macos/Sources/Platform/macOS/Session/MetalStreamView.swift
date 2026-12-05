@@ -37,6 +37,7 @@ extension Session {
 		}
 
 		static func dismantleNSView(_ view: StreamNSView, coordinator: ()) {
+			view.removeMenuKeyMonitorForDismantle()
 			view.destroyRenderer()
 			view.leaveFullscreenIfEntered()
 		}
@@ -61,6 +62,7 @@ extension Session {
 		private var lastPixelSize: (UInt32, UInt32) = (0, 0)
 		private var trackingArea: NSTrackingArea?
 		private var enteredFullscreen = false
+		private var menuKeyMonitor: Any?
 
 		var input: any ControllerStateSource
 		var startFullscreen = false
@@ -107,7 +109,11 @@ extension Session {
 
 		override func viewDidMoveToWindow() {
 			super.viewDidMoveToWindow()
-			guard let window else { return }
+			guard let window else {
+				removeMenuKeyMonitor()
+				return
+			}
+			installMenuKeyMonitor()
 			window.makeFirstResponder(self)
 			updateScale()
 			createRendererIfNeeded()
@@ -221,17 +227,34 @@ extension Session {
 			if !send(event) { super.keyDown(with: event) }
 		}
 
-		/// AppKit gives Command keys to performKeyEquivalent first, on every view of the key
-		/// window, also when this view is not the first responder (for example after focus moved
-		/// to a SwiftUI overlay). Command+O (the stream menu) must work then too.
-		override func performKeyEquivalent(with event: NSEvent) -> Bool {
-			if event.type == .keyDown,
-			   event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command),
-			   event.charactersIgnoringModifiers?.lowercased() == "o",
-			   send(event) {
-				return true
+		/// Command+O and Control+O (the stream menu) go through an app-level key monitor: the
+		/// SwiftUI hosting view and the first responder chain do not always pass Command keys
+		/// to this view (focus on an overlay, key equivalents kept by the hosting view).
+		private func installMenuKeyMonitor() {
+			guard menuKeyMonitor == nil else { return }
+			menuKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+				guard let self, Self.isMenuShortcut(event) else { return event }
+				guard let window = self.window, event.window === window else {
+					Input.log.info("Stream menu key: not for the stream window")
+					return event
+				}
+				let used = self.send(event)
+				Input.log.info("Stream menu key: sent to Input, used \(used)")
+				return used ? nil : event
 			}
-			return super.performKeyEquivalent(with: event)
+		}
+
+		private func removeMenuKeyMonitor() {
+			if let menuKeyMonitor { NSEvent.removeMonitor(menuKeyMonitor) }
+			menuKeyMonitor = nil
+		}
+
+		func removeMenuKeyMonitorForDismantle() { removeMenuKeyMonitor() }
+
+		static func isMenuShortcut(_ event: NSEvent) -> Bool {
+			let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+			return (flags.contains(.command) || flags.contains(.control))
+				&& event.charactersIgnoringModifiers?.lowercased() == "o"
 		}
 
 		override func keyUp(with event: NSEvent) {
