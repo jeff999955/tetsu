@@ -54,7 +54,7 @@ cd tetsu
 
 ## Credits
 
-Tetsu is based on [chiaki-ng](https://github.com/chiaki-ng/chiaki-ng) by Street Pea and
+Tetsu is based on [chiaki-ng](https://github.com/streetpea/chiaki-ng) by Street Pea and
 [Chiaki](https://git.sr.ht/~thestr4ng3r/chiaki) by Florian Märkl and contributors.
 Its protocol library (`lib/`) is their work.
 
