@@ -12,7 +12,8 @@ public struct ControllerMappingView: View {
 	public init() {}
 
 	public var body: some View {
-		if let model = (navigator?.input as? Input.Manager)?.mappingModel {
+		// The SDL mapping model left Input.Manager (task WZ step 2); step 3 removes this view
+		if let model = Optional<Input.ControllerMappingModel>.none {
 			Input.MappingContent(model: model)
 		} else {
 			Text("Controller mapping is not available here.")

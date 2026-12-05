@@ -17,6 +17,7 @@ enum InputTests {
 		TestCase("D-pad touch shortcuts", shortcuts),
 		TestCase("D4: the old stream menu combo goes to the PlayStation and opens no menu", comboGoesToConsole),
 		TestCase("D4: controller input goes on while the stream menu is open", inputWhileMenuOpen),
+		TestCase("Mac input: one D-pad touch mode after the merge; keyboard D-pad keys move the touch", dpadTouchAfterMerge),
 		TestCase("merge: union of buttons, larger sticks", mergeSources),
 		TestCase("rumble: haptics intensity scaling", rumbleScaling),
 		TestCase("DualSense effect report offsets", dualSenseEffect),
@@ -159,22 +160,43 @@ enum InputTests {
 	@MainActor
 	static func shortcuts() throws {
 		#if os(macOS)
-		try expectEqual(Input.Manager.shortcutMask(0), 0)
-		try expectEqual(Input.Manager.shortcutMask(9), CHIAKI_CONTROLLER_BUTTON_L1.rawValue)
+		// Input.Manager runs the D-pad touch mode with Input.DpadTouchFilter
+		try expectEqual(Input.DpadTouchFilter.shortcutMask(0), 0)
+		try expectEqual(Input.DpadTouchFilter.shortcutMask(9), CHIAKI_CONTROLLER_BUTTON_L1.rawValue)
 
 		// The default D-pad touch combo: settings 9, 10, 7, 0
-		let dpad = [9, 10, 7, 0].map(Input.Manager.shortcutMask)
-		try expect(Input.Manager.dpadShortcutPressed(dpad[0] | dpad[1] | dpad[2], shortcuts: dpad))
-		try expect(!Input.Manager.dpadShortcutPressed(dpad[0] | dpad[1], shortcuts: dpad))
-		try expect(!Input.Manager.dpadShortcutPressed(UInt32.max, shortcuts: [0, 0, 0, 0]), "all zero never fires")
+		let dpad = [9, 10, 7, 0].map(Input.DpadTouchFilter.shortcutMask)
+		try expect(Input.DpadTouchFilter.shortcutPressed(dpad[0] | dpad[1] | dpad[2], shortcuts: dpad))
+		try expect(!Input.DpadTouchFilter.shortcutPressed(dpad[0] | dpad[1], shortcuts: dpad))
+		try expect(!Input.DpadTouchFilter.shortcutPressed(UInt32.max, shortcuts: [0, 0, 0, 0]), "all zero never fires")
 		#else
-		throw TestSkipped(reason: "Input.Manager is the SDL input (macOS only)")
+		throw TestSkipped(reason: "the Mac's D-pad touch shortcuts (macOS only)")
 		#endif
 	}
 
 	// MARK: Controller and stream menu (D4)
 
 	#if os(macOS)
+	/// A controller source without controllers: the tests set the controller state through
+	/// `Input.Manager.controllerStates`. No real controller gets a report.
+	@MainActor
+	final class FakeControllerSource: ControllerStateSource {
+		final class Sink: ControllerFeedbackSink {
+			func rumble(left: UInt8, right: UInt8) {}
+			func triggerEffects(_ effects: TriggerEffects) {}
+			func haptics(_ samples: UnsafeBufferPointer<Int16>) {}
+		}
+
+		var onStateChanged: ((ChiakiControllerState) -> Void)?
+		var streamMenuRequested: (() -> Void)?
+		let feedback: ControllerFeedbackSink = Sink()
+		private(set) var streaming: [Bool] = []
+
+		func setStreaming(_ streaming: Bool, isPS5: Bool) {
+			self.streaming.append(streaming)
+		}
+	}
+
 	/// A streaming input manager with one fake controller. `body` gets the manager, a setter
 	/// for the controller buttons, the delivered states and the count of menu requests.
 	@MainActor
@@ -182,7 +204,7 @@ enum InputTests {
 		try withScratchStore { store in
 			// The Qt defaults of the old combo: enabled, L1+R1+L3+R3
 			store.streamMenuEnabled = true
-			let manager = Input.Manager(settings: store, sdl: SDLRuntime.shared)
+			let manager = Input.Manager(settings: store, controllers: FakeControllerSource())
 			var controller = Input.idleState()
 			manager.controllerStates = { return [controller] }
 			var delivered: [UInt32] = []
@@ -207,7 +229,7 @@ enum InputTests {
 	static func comboGoesToConsole() throws {
 		#if os(macOS)
 		try withStreamingManager { _, press, delivered, menuRequests in
-			let combo = [9, 10, 11, 12].map(Input.Manager.shortcutMask).reduce(0, |)
+			let combo = [9, 10, 11, 12].map(Input.DpadTouchFilter.shortcutMask).reduce(0, |)
 			try expectEqual(combo, CHIAKI_CONTROLLER_BUTTON_L1.rawValue | CHIAKI_CONTROLLER_BUTTON_R1.rawValue
 				| CHIAKI_CONTROLLER_BUTTON_L3.rawValue | CHIAKI_CONTROLLER_BUTTON_R3.rawValue)
 			press(combo)
@@ -218,7 +240,7 @@ enum InputTests {
 			try expectEqual(menuRequests(), 0, "no controller combo opens the stream menu")
 		}
 		#else
-		throw TestSkipped(reason: "Input.Manager is the SDL input (macOS only)")
+		throw TestSkipped(reason: "Input.Manager is the Mac input (macOS only)")
 		#endif
 	}
 
@@ -240,6 +262,47 @@ enum InputTests {
 		}
 		#else
 		throw TestSkipped(reason: "Input.Manager and NSEvent (macOS only)")
+		#endif
+	}
+
+	@MainActor
+	static func dpadTouchAfterMerge() throws {
+		#if os(macOS)
+		try withScratchStore { store in
+			store.dpadTouchEnabled = true
+			store.dpadTouchIncrement = 30
+			store.dpadTouchShortcut1 = 9 // L1
+			store.dpadTouchShortcut2 = 0
+			store.dpadTouchShortcut3 = 0
+			store.dpadTouchShortcut4 = 0
+			let source = FakeControllerSource()
+			let manager = Input.Manager(settings: store, controllers: source)
+			var controller = Input.idleState()
+			manager.controllerStates = { [controller] }
+			var delivered: [ChiakiControllerState] = []
+			manager.onStateChanged = { delivered.append($0) }
+			manager.setStreaming(true, isPS5: true)
+			try expectEqual(source.streaming, [true], "the source streams with the Manager")
+
+			// L1 on the controller switches the D-pad to touch mode
+			controller.buttons = CHIAKI_CONTROLLER_BUTTON_L1.rawValue
+			manager.controllerStateChanged()
+			controller.buttons = 0
+			manager.controllerStateChanged()
+
+			// A keyboard D-pad key now moves the touch: no D-pad button reaches the PlayStation
+			manager.keyboard.key(dpadLeft, pressed: true)
+			manager.sendFeedbackState()
+			let touched = try unwrap(delivered.last)
+			try expectEqual(touched.buttons & dpadLeft, 0, "the D-pad bit is taken out")
+			try expect(touched.touches.0.id >= 0, "a touch started")
+			try expectEqual(touched.touches.0.x, 0, "left starts at the left edge")
+
+			manager.setStreaming(false, isPS5: false)
+			try expectEqual(source.streaming, [true, false])
+		}
+		#else
+		throw TestSkipped(reason: "Input.Manager is the Mac input (macOS only)")
 		#endif
 	}
 

@@ -10,7 +10,8 @@ public struct ConnectedControllersView: View {
 	public init() {}
 
 	public var body: some View {
-		if let manager = (navigator?.input as? Input.Manager)?.controllerManager {
+		// The SDL controller manager left Input.Manager (task WZ step 2); step 3 lists GameController
+		if let manager = Optional<Input.ControllerManager>.none {
 			Input.ControllerList(manager: manager)
 		} else {
 			Text("The controller list is not available here.")
