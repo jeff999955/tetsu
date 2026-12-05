@@ -100,7 +100,20 @@ find_program(TETSU_SIPS sips REQUIRED)
 # Common Swift settings
 # ---------------------------------------------------------------------------------------
 
+# A Clang module cache for this build folder only. Without it swiftc uses the user's shared
+# cache (DARWIN_USER_CACHE_DIR/clang/ModuleCache). The include folders are not part of that
+# cache's key, so a CChiaki.pcm built by another build folder (same macos/Bridge module map, an
+# older generated chiaki_mac_version.h) is reused: a fresh build then misses TETSU_VERSION or
+# embeds a stale version.
+set(CHIAKI_MAC_MODULE_CACHE "${CMAKE_BINARY_DIR}/swift-module-cache")
+
 function(chiaki_mac_swift_target target)
+	if(CMAKE_GENERATOR STREQUAL "Xcode")
+		set_target_properties(${target} PROPERTIES
+			XCODE_ATTRIBUTE_MODULE_CACHE_DIR "${CHIAKI_MAC_MODULE_CACHE}")
+	endif()
+	target_compile_options(${target} PRIVATE
+		"$<$<COMPILE_LANGUAGE:Swift>:SHELL:-module-cache-path \"${CHIAKI_MAC_MODULE_CACHE}\">")
 	if(CMAKE_GENERATOR STREQUAL "Xcode")
 		# Swift_LANGUAGE_VERSION puts -swift-version into OTHER_SWIFT_FLAGS next to
 		# SWIFT_VERSION = 4.0, and Xcode warns about the mismatch (docs/ipados/TSK-601-report.md §5.6)
