@@ -1,4 +1,4 @@
-# Task WA report: Mac sound and microphone on AVAudioEngine, with device choice
+# Task TSK-611 report: Mac sound and microphone on AVAudioEngine, with device choice
 
 Branch `ipados/mac-audio`, from `plan/ipados`. Worktree `/Users/nl/Documents/chiaki-ng-wsWA`.
 
@@ -11,9 +11,9 @@ Branch `ipados/mac-audio`, from `plan/ipados`. Worktree `/Users/nl/Documents/chi
 | 3 | `AVAudioMicrophoneCapture` does the same for the input device. |
 | 4 | Five new Mac tests in `/Users/nl/Documents/chiaki-ng-wsWA/macos/Tests/Session/AVAudio/AudioDevicesTests.swift`. |
 
-`Backends` is unchanged. The Mac app still uses SDL until task WZ.
+`Backends` is unchanged. The Mac app still uses SDL until task TSK-612.
 
-## 2. The AudioDevices type, for task WZ
+## 2. The AudioDevices type, for task TSK-612
 
 `AudioDevices` is a top-level `public final class`, `@Observable @MainActor`, in module
 `ChiakiMacCore` (macOS only).
@@ -32,7 +32,7 @@ Branch `ipados/mac-audio`, from `plan/ipados`. Worktree `/Users/nl/Documents/chi
 Internal helpers: `device(named:input:)`, `defaultDevice(input:)`, `isAlive(_:)`,
 `names(input:)`, and `final class AliveWatch` (watches one device for the backends).
 
-Notes for WZ:
+Notes for TSK-612:
 - Touch `AudioDevices.shared` once at app start, so that the lists update from the start.
 - `Input.Manager` watches `sdl.audioOutputDevices` with `withObservationTracking` (DualSense
   audio). Watch `AudioDevices.shared.outputDevices` the same way.
@@ -103,4 +103,4 @@ in|MacBook Pro Microphone|
 ## 7. Not checked
 
 - Sound and microphone in a real stream, and a device that goes away during a stream. The
-  owner checks them after WZ.
+  owner checks them after TSK-612.

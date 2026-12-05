@@ -1,4 +1,4 @@
-# Task G: GameController input and feedback
+# Task TSK-604: GameController input and feedback
 
 One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) (§5 is the
 contract) first.
@@ -9,17 +9,17 @@ contract) first.
 | Worktree | `../chiaki-ng-wsG` |
 | Owns (edit only these) | `macos/Sources/Input/GameController/**`, `macos/Tests/Input/GameController/GameControllerTests.swift` |
 | Must not edit | `macos/Sources/Core/Contracts.swift` (the protocols), `macos/Sources/Platform/**`, other shared Swift, `lib/**` |
-| Runs in parallel with | V, A, H |
+| Runs in parallel with | TSK-603, TSK-605, TSK-606 |
 
 ## 1. Why: the problem
 
 On iOS, `Backends.makeInput(settings:)` returns `Input.GameControllerSource`, a stub. SDL
-cannot be used on iOS. The owner plays with a DualSense only (PLAN §4). Wave 3 (W) will use
+cannot be used on iOS. The owner plays with a DualSense only (PLAN §4). Wave 3 will use
 the same code on the Mac, so it must build and behave the same on both platforms.
 
 ## 2. What to do
 
-Make one commit per step. The code must build on macOS and iOS (README C4).
+Make one commit per step. The code must build on macOS and iOS (README CON-604).
 
 1. **Controller state.** `Input.GameControllerSource` (`ControllerStateSource`):
    - track `GCController` connect and disconnect; use the first DualSense (or the first

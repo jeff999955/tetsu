@@ -28,12 +28,12 @@ with the Qt app. The Qt app stays until the owner accepts the parity check.
 
 | Wave | Task | File | Branch | Owns |
 |---|---|---|---|---|
-| 0 | **W0: skeleton** | [W0-skeleton.md](W0-skeleton.md) | `native-ui/skeleton` | root `CMakeLists.txt`, `scripts/build-macos.sh`, `macos/CMakeLists.txt`, `macos/Info.plist.in`, `macos/Bridge/**`, `macos/Sources/App/**`, `macos/Sources/Core/**`, `macos/Tests/Core/**`, `macos/Tests/Runner/**`, `macos/Tests/Fixtures/**`, `macos/Render/CMakeLists.txt`, `macos/Render/include/chiaki_render.h`, `macos/Render/src/render_stub.c`, and the stub files in W0.7 |
-| 1 | **R: renderer** | [R-renderer.md](R-renderer.md) | `native-ui/renderer` | `macos/Render/**`, including its `CMakeLists.txt` |
-| 1 | **S: session and stream** | [S-session.md](S-session.md) | `native-ui/session` | `macos/Sources/Session/**`, `macos/Tests/Session/**` |
-| 1 | **I: input** | [I-input.md](I-input.md) | `native-ui/input` | `macos/Sources/Input/**`, `macos/Tests/Input/**` |
-| 1 | **H: hosts and pairing** | [H-hosts.md](H-hosts.md) | `native-ui/hosts` | `macos/Sources/Hosts/**`, `macos/Tests/Hosts/**` |
-| 1 | **U: settings screens** | [U-settings-ui.md](U-settings-ui.md) | `native-ui/settings-ui` | `macos/Sources/SettingsUI/**`, `macos/Tests/SettingsUI/**` |
+| 0 | **W0: skeleton** | [TSK-201-skeleton.md](TSK-201-skeleton.md) | `native-ui/skeleton` | root `CMakeLists.txt`, `scripts/build-macos.sh`, `macos/CMakeLists.txt`, `macos/Info.plist.in`, `macos/Bridge/**`, `macos/Sources/App/**`, `macos/Sources/Core/**`, `macos/Tests/Core/**`, `macos/Tests/Runner/**`, `macos/Tests/Fixtures/**`, `macos/Render/CMakeLists.txt`, `macos/Render/include/chiaki_render.h`, `macos/Render/src/render_stub.c`, and the stub files in W0.7 |
+| 1 | **R: renderer** | [TSK-202-renderer.md](TSK-202-renderer.md) | `native-ui/renderer` | `macos/Render/**`, including its `CMakeLists.txt` |
+| 1 | **S: session and stream** | [TSK-203-session.md](TSK-203-session.md) | `native-ui/session` | `macos/Sources/Session/**`, `macos/Tests/Session/**` |
+| 1 | **I: input** | [TSK-204-input.md](TSK-204-input.md) | `native-ui/input` | `macos/Sources/Input/**`, `macos/Tests/Input/**` |
+| 1 | **H: hosts and pairing** | [TSK-205-hosts.md](TSK-205-hosts.md) | `native-ui/hosts` | `macos/Sources/Hosts/**`, `macos/Tests/Hosts/**` |
+| 1 | **U: settings screens** | [TSK-206-settings-ui.md](TSK-206-settings-ui.md) | `native-ui/settings-ui` | `macos/Sources/SettingsUI/**`, `macos/Tests/SettingsUI/**` |
 
 W0 creates a stub in each wave 1 folder. The wave 1 task then owns that folder, stubs
 included. W0 is merged before any wave 1 task starts, so no two parallel tasks share a file.
@@ -350,11 +350,11 @@ These are settled. Do not reopen them. Wave 2 carries them out.
 
 | Task | File | Branch | Runs |
 |---|---|---|---|
-| **F1: decision fixes** | [F1-decision-fixes.md](F1-decision-fixes.md) | `native-ui/decision-fixes` | First. |
-| **F2: Core helpers refactor** | [F2-core-helpers.md](F2-core-helpers.md) | `native-ui/core-helpers` | After F1 is merged. Its own PR. |
-| **F3: Xcode spike** | [F3-xcode-spike.md](F3-xcode-spike.md) | `native-ui/xcode-spike` | In parallel with F1 and F2. It edits build files only. Done: [F3-REPORT.md](F3-REPORT.md). |
-| **F4: Xcode project** | [F4-xcode-project.md](F4-xcode-project.md) | `native-ui/xcode-project` | After F3. In parallel with F2. The owner approved it after F3-REPORT. |
-| **F5: owner feedback** | [F5-owner-feedback.md](F5-owner-feedback.md) | `native-ui/owner-feedback` | After the owner's first test. Fixes the manual address, the menu size, the cursor and the × button. |
+| **F1: decision fixes** | [TSK-207-decision-fixes.md](TSK-207-decision-fixes.md) | `native-ui/decision-fixes` | First. |
+| **F2: Core helpers refactor** | [TSK-208-core-helpers.md](TSK-208-core-helpers.md) | `native-ui/core-helpers` | After F1 is merged. Its own PR. |
+| **F3: Xcode spike** | [TSK-209-xcode-spike.md](TSK-209-xcode-spike.md) | `native-ui/xcode-spike` | In parallel with F1 and F2. It edits build files only. Done: [TSK-209-REPORT.md](TSK-209-REPORT.md). |
+| **F4: Xcode project** | [TSK-210-xcode-project.md](TSK-210-xcode-project.md) | `native-ui/xcode-project` | After F3. In parallel with F2. The owner approved it after F3-REPORT. |
+| **F5: owner feedback** | [TSK-211-owner-feedback.md](TSK-211-owner-feedback.md) | `native-ui/owner-feedback` | After the owner's first test. Fixes the manual address, the menu size, the cursor and the × button. |
 
 ## Checks that only the owner can do
 

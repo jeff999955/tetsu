@@ -1,4 +1,4 @@
-# Task F1: Game Mode and controller keys in the iPad plist
+# Task TSK-607: Game Mode and controller keys in the iPad plist
 
 One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) (§5 is the
 contract) first.
@@ -16,7 +16,7 @@ contract) first.
 The owner streamed on the iPad. The iPadOS performance HUD shows `Game Mode: Off`.
 iPadOS turns on Game Mode only for an app in the games category. `ipados/Info.plist.in` has
 no `LSApplicationCategoryType`. The Mac plist (`macos/Info.plist.in`) has
-`public.app-category.games`. Task G also reported that the plist declares no game controller
+`public.app-category.games`. Task TSK-604 also reported that the plist declares no game controller
 support (`GCSupportedGameControllers`).
 
 ## 2. What to do
@@ -27,7 +27,7 @@ support (`GCSupportedGameControllers`).
    - `GCSupportsControllerUserInteraction` = `true`;
    - `GCSupportedGameControllers`: an array with one dict, `ProfileName` = `ExtendedGamepad`
      (the DualSense's profile).
-   Put a short XML comment above them that says why (Game Mode, task F1). Check each key
+   Put a short XML comment above them that says why (Game Mode, task TSK-607). Check each key
    name against the iOS 27 SDK documentation or headers before you add it. Do not add a key
    that the SDK does not know; report it instead.
 

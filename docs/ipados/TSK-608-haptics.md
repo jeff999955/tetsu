@@ -1,4 +1,4 @@
-# Task F2: DualSense rumble and haptics do not work on the iPad
+# Task TSK-608: DualSense rumble and haptics do not work on the iPad
 
 One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) (§5 is the
 contract) first.
@@ -68,7 +68,7 @@ engine and a looping continuous player.
 ## 4. Expected result
 
 - Mac: `scripts/build-macos.sh -b build-wsF2`. `chiaki-unit` is flaky on this Mac now (two
-  takion tests, handover O6): report its line as it is. Run
+  takion tests, handover OPN-606): report its line as it is. Run
   `build-wsF2/macos/chiaki-macos-tests macos/Tests/Fixtures`: `N of N macOS tests passed`,
   N = 103 plus your new tests, `7 tests skipped on macOS`.
 - Simulator: `scripts/build-ipados.sh -s -b build-wsF2-sim -u chiaki-wsF2` (create the

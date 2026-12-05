@@ -7,7 +7,7 @@ first, in particular decision D10.
 |---|---|
 | Branch | `native-ui/xcode-spike`, from `native-ui/integration` |
 | Worktree | `../chiaki-ng-wsF3` |
-| Owns (edit only these) | `scripts/build-macos.sh`, `macos/CMakeLists.txt`, `macos/Render/CMakeLists.txt`, new files under `macos/Xcode/`, and a new `docs/native-macos-ui/F3-REPORT.md` |
+| Owns (edit only these) | `scripts/build-macos.sh`, `macos/CMakeLists.txt`, `macos/Render/CMakeLists.txt`, new files under `macos/Xcode/`, and a new `docs/native-macos-ui/TSK-209-REPORT.md` |
 | Must not edit | `lib/`, `gui/`, `test/`, root `CMakeLists.txt` (except to report), any `.swift` or `.c` file, `PLAN.md` |
 | Runs in parallel with | F1 and F2 |
 
@@ -36,7 +36,7 @@ or finds all of them today.
 3. **If step 1 works:** add a flag `-x` to `scripts/build-macos.sh` that makes the Xcode project
    in `build-<name>-xcode` and prints how to open it. Keep Ninja as the default build.
 4. **If step 1 needs more than small CMake changes:** stop. Commit no build change. Write the report.
-5. Write `docs/native-macos-ui/F3-REPORT.md`: what worked, the cost of each way, and a
+5. Write `docs/native-macos-ui/TSK-209-REPORT.md`: what worked, the cost of each way, and a
    recommendation (do it now, or postpone it).
 
 ## 3. Expected result
@@ -45,5 +45,5 @@ or finds all of them today.
    and the same macOS test count as before your change.
 2. If you added `-x`: `scripts/build-macos.sh -x -b build-wsF3` makes
    `build-wsF3-xcode/chiaki.xcodeproj` (or a similar name), and `xcodebuild` builds `ChiakiMac` from it.
-3. `F3-REPORT.md` exists and ends with a one-line recommendation.
+3. `TSK-209-REPORT.md` exists and ends with a one-line recommendation.
 4. Do not install Homebrew packages or Ruby gems. If a way needs one, write it in the report only.

@@ -1,7 +1,7 @@
-# Task F3: hide the settings that do nothing on the iPad
+# Task TSK-609: hide the settings that do nothing on the iPad
 
 One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) (§5 is the
-contract, §7a D4 is the decision) first.
+contract, §7a DEC-604 is the decision) first.
 
 | | |
 |---|---|
@@ -14,9 +14,9 @@ contract, §7a D4 is the decision) first.
 ## 1. Why: the problem
 
 The iOS stream view always fills the screen and has no cursor; `CAMetalLayer` has no
-`displaySyncEnabled` on iOS (task V). So three rows of the Video tab do nothing on the iPad:
+`displaySyncEnabled` on iOS (task TSK-603). So three rows of the Video tab do nothing on the iPad:
 "Toggle Fullscreen on Double-click", "Hide Cursor during Stream" and "Vertical Sync". The
-owner decided to hide them on the iPad (D4).
+owner decided to hide them on the iPad (DEC-604).
 
 ## 2. What to do
 
@@ -27,7 +27,7 @@ owner decided to hide them on the iPad (D4).
 ## 3. Expected result
 
 - Mac: `scripts/build-macos.sh -b build-wsF3` builds. `chiaki-unit` is flaky on this Mac (two
-  takion tests, handover O6): report its line as it is. Run
+  takion tests, handover OPN-606): report its line as it is. Run
   `build-wsF3/macos/chiaki-macos-tests macos/Tests/Fixtures`: `103 of 103 macOS tests passed`,
   `7 tests skipped on macOS`.
 - Simulator: `scripts/build-ipados.sh -s -b build-wsF3-sim -u chiaki-wsF3` (create the

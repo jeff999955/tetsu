@@ -1,4 +1,4 @@
-# Task A: AVAudioEngine sound and microphone
+# Task TSK-605: AVAudioEngine sound and microphone
 
 One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) (§5 is the
 contract) first.
@@ -9,16 +9,16 @@ contract) first.
 | Worktree | `../chiaki-ng-wsA` |
 | Owns (edit only these) | `macos/Sources/Session/AVAudio/**`, `macos/Tests/Session/AVAudio/AVAudioTests.swift` |
 | Must not edit | `macos/Sources/Core/Contracts.swift`, `macos/Sources/Session/Microphone.swift`, `StreamSession.swift`, `macos/Sources/Platform/**`, `lib/**` |
-| Runs in parallel with | V, G, H |
+| Runs in parallel with | TSK-603, TSK-604, TSK-606 |
 
 ## 1. Why: the problem
 
 On iOS, `Backends.makeAudioOutput` and `makeMicrophoneCapture` return stubs: the stream has
-no sound and no microphone. SDL is macOS only. Wave 3 (W) uses the same code on the Mac.
+no sound and no microphone. SDL is macOS only. Wave 3 uses the same code on the Mac.
 
 ## 2. What to do
 
-Make one commit per step. The code must build on macOS and iOS (README C4).
+Make one commit per step. The code must build on macOS and iOS (README CON-604).
 
 1. **Sound output.** `Session.AVAudioOutput` (`AudioOutputBackend`):
    - `AVAudioEngine` with an `AVAudioSourceNode` that reads from a lock-free ring
@@ -26,7 +26,7 @@ Make one commit per step. The code must build on macOS and iOS (README C4).
      thread and never blocks; an empty ring plays silence;
    - the ring size follows `bufferSize` (bytes), as the SDL output does;
    - `setVolume` (0 to 128) scales the samples; `push` calls `echo` with the scaled bytes
-     (the microphone's echo cancellation needs them, README C5);
+     (the microphone's echo cancellation needs them, README CON-605);
    - `deviceName` is ignored on iOS ("Auto" only); on macOS, "Auto" or empty means the
      default device.
 2. **Audio session (iOS only).** One small helper in `AVAudio/`:

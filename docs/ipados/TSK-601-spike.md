@@ -1,4 +1,4 @@
-# Task S: spike, video frames on the iPad
+# Task TSK-601: spike, video frames on the iPad
 
 One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) first.
 
@@ -6,7 +6,7 @@ One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) firs
 |---|---|
 | Branch | `ipados/spike`, from `plan/ipados` |
 | Worktree | `../chiaki-ng-wsS` |
-| Owns (edit only these) | `scripts/build-openssl-ios.sh` (new), `scripts/build-ipados.sh` (new), `cmake/Dependencies.cmake`, `cmake/ios/**` (new), root `CMakeLists.txt`, `lib/CMakeLists.txt`, `third-party/CMakeLists.txt`, `test/CMakeLists.txt`, `ipados/spike/**` (new), `docs/ipados/S-report.md` (new) |
+| Owns (edit only these) | `scripts/build-openssl-ios.sh` (new), `scripts/build-ipados.sh` (new), `cmake/Dependencies.cmake`, `cmake/ios/**` (new), root `CMakeLists.txt`, `lib/CMakeLists.txt`, `third-party/CMakeLists.txt`, `test/CMakeLists.txt`, `ipados/spike/**` (new), `docs/ipados/TSK-601-report.md` (new) |
 | Must not edit | `macos/**`, `lib/src/**`, `lib/include/**` (report a needed change instead) |
 | Runs in parallel with | Nothing |
 
@@ -30,10 +30,10 @@ Make one commit per step.
 3. **CMake for iOS.** Make the root build configure with `CMAKE_SYSTEM_NAME=iOS`:
    `lib/`, `third-party/` (jerasure, gf-complete, nanopb) and opus build for arm64 iOS.
    `nanopb`'s generator and `protoc` run on the Mac. The macOS app and the CLI stay off on iOS.
-   Write `scripts/build-ipados.sh -b <dir> [-s]` (C1 of the README: Xcode generator; `-s` for
+   Write `scripts/build-ipados.sh -b <dir> [-s]` (CON-601 of the README: Xcode generator; `-s` for
    the Simulator; unsigned unless `CHIAKI_IOS_TEAM` is set).
 4. **Unit tests in the Simulator.** Build `chiaki-unit` for the Simulator and run it with
-   `xcrun simctl spawn`. Expect the same count as on the Mac. This answers risk R1
+   `xcrun simctl spawn`. Expect the same count as on the Mac. This answers risk RSK-601
    (gf-complete).
 5. **Spike app** `ipados/spike/` (`ChiakiSpike.app`, bundle id `com.chiaki.ChiakiSpike`). No
    UI design: one SwiftUI text view with a log. It:
@@ -47,8 +47,8 @@ Make one commit per step.
 
    Info.plist: `NSLocalNetworkUsageDescription`. No discovery, no registration, no input,
    no sound. Never commit a profile file.
-6. **Report.** Write `docs/ipados/S-report.md`: the versions, the build commands, the
-   problems met, and what K must know (for example how CMake finds OpenSSL on iOS).
+6. **Report.** Write `docs/ipados/TSK-601-report.md`: the versions, the build commands, the
+   problems met, and what TSK-602 must know (for example how CMake finds OpenSSL on iOS).
 
 ## 3. Expected result
 

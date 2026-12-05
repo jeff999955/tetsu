@@ -1,4 +1,4 @@
-# Task H: iPad app flows
+# Task TSK-606: iPad app flows
 
 One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) (§5 is the
 contract) first.
@@ -8,25 +8,25 @@ contract) first.
 | Branch | `ipados/app-flows`, from `plan/ipados` |
 | Worktree | `../chiaki-ng-wsH` |
 | Owns (edit only these) | `macos/Sources/AppPad/**`, `macos/Sources/Platform/iOS/Hosts/**` (new), `ipados/Info.plist.in`, `scripts/build-ipados.sh`, the iOS branches (`#if os(iOS)` / `#else` of `#if os(macOS)`) in `macos/Sources/Hosts/**`, `macos/Sources/SettingsUI/**`, `macos/Sources/Session/StreamOverlays.swift` and `macos/Sources/Session/StreamRootView.swift`, `macos/Tests/Pad/PadTests.swift` |
-| Must not edit | macOS branches and shared code paths outside the iOS branches, `macos/Sources/Platform/macOS/**`, `macos/Sources/Platform/iOS/Stream/**` (V), `Input/GameController/**` (G), `Session/AVAudio/**` (A), `Contracts.swift`, `lib/**` |
-| Runs in parallel with | V, G, A |
+| Must not edit | macOS branches and shared code paths outside the iOS branches, `macos/Sources/Platform/macOS/**`, `macos/Sources/Platform/iOS/Stream/**` (TSK-603), `Input/GameController/**` (TSK-604), `Session/AVAudio/**` (TSK-605), `Contracts.swift`, `lib/**` |
+| Runs in parallel with | TSK-603, TSK-604, TSK-605 |
 
 ## 1. Why: the problem
 
 `ChiakiPad.app` shows the hosts view, but on the iPad the owner cannot yet: find the PS5
-(broadcast is blocked, README C6), import the Mac's profile, register, open settings, or
-use the stream menu's quit dialog. K left log-only stand-ins (README C4). The owner wants no
+(broadcast is blocked, README CON-606), import the Mac's profile, register, open settings, or
+use the stream menu's quit dialog. TSK-602 left log-only stand-ins (README CON-604). The owner wants no
 new UI design (PLAN §4): reuse the existing views; make them work.
 
 ## 2. What to do
 
 Make one commit per step.
 
-1. **Unicast discovery (C6).** On iOS, the discovery service sends no broadcast. It sends a
+1. **Unicast discovery (CON-606).** On iOS, the discovery service sends no broadcast. It sends a
    probe to each manual host's address every few seconds (`lib/` supports a send host:
    see `chiaki_discovery_service_init` options in `Hosts/DiscoveryService.swift`). Manual
    hosts then show their state (ready, standby) and wake works. On macOS nothing changes.
-2. **Profile import (C7).** On iOS, "Import" in the Config tab opens a `.fileImporter` for
+2. **Profile import (CON-607).** On iOS, "Import" in the Config tab opens a `.fileImporter` for
    `.propertyList` and calls the shared `SettingsTransfer.read` and `importProfile`. Also
    import a `.plist` that the owner drops into Documents (`UIFileSharingEnabled`), once,
    on launch, then delete it (it holds keys). After the import, a registered PS5 with a

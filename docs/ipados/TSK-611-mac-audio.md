@@ -1,21 +1,21 @@
-# Task WA: Mac sound and microphone on AVAudioEngine, with device choice
+# Task TSK-611: Mac sound and microphone on AVAudioEngine, with device choice
 
 One agent does this whole task. Read `AGENTS.md`, [README.md](README.md) (§5 is the
-contract) and [A-avaudio.md](A-avaudio.md) first.
+contract) and [TSK-605-avaudio.md](TSK-605-avaudio.md) first.
 
 | | |
 |---|---|
 | Branch | `ipados/mac-audio`, from `plan/ipados` |
 | Worktree | `../chiaki-ng-wsWA` |
-| Owns (edit only these) | `macos/Sources/Session/AVAudio/**` (shared with the iPad: the iPad behaviour must not change), one new file `macos/Sources/Platform/macOS/Session/AudioDevices.swift`, `macos/Tests/Session/AVAudio/**`, `docs/ipados/WA-report.md` (new) |
+| Owns (edit only these) | `macos/Sources/Session/AVAudio/**` (shared with the iPad: the iPad behaviour must not change), one new file `macos/Sources/Platform/macOS/Session/AudioDevices.swift`, `macos/Tests/Session/AVAudio/**`, `docs/ipados/TSK-611-report.md` (new) |
 | Must not edit | `macos/Sources/Core/Contracts.swift`, `macos/Sources/App/**`, `macos/Sources/SettingsUI/**`, the SDL files (`Platform/macOS/Session/SDL*.swift`, `Platform/macOS/Core/SDLRuntime.swift`), `macos/Sources/Session/*.swift` outside `AVAudio/`, `macos/Sources/Input/**`, `macos/CMakeLists.txt`, `lib/**`, the test runner |
-| Runs in parallel with | WI (Mac controllers). WZ starts after both are merged. |
+| Runs in parallel with | TSK-610 (Mac controllers). TSK-612 starts after both are merged. |
 
 ## 1. Why: the problem
 
 The Mac plays the stream's sound and records the microphone through SDL2
 (`Session.SDLAudioOutput`, `Session.SDLMicrophoneCapture`). The iPad uses AVAudioEngine (task
-A: `Session.AVAudioOutput`, `Session.AVAudioMicrophoneCapture`). Task W removes SDL from the
+TSK-605: `Session.AVAudioOutput`, `Session.AVAudioMicrophoneCapture`). Wave 3 removes SDL from the
 Mac. The Mac has what the iPad does not: the owner can pick the output and input device by
 name in Settings > Audio (`settings.audio_out_device`, `settings.audio_in_device`; the empty
 name is the system default). SDL on macOS lists Core Audio device names, so the stored names
@@ -28,7 +28,7 @@ are Core Audio names.
    `kAudioHardwarePropertyDevices` and default-device changes, and a lookup from a name to an
    `AudioDeviceID` (empty or unknown name: the default device; unknown name: log once). It
    replaces `SDLRuntime.audioOutputDevices`, `audioInputDevices` and `refreshAudioDevices()`
-   for task WZ. Name the type and its members in your report.
+   for task TSK-612. Name the type and its members in your report.
 2. **Output on macOS.** Make `AVAudioOutput` honour `deviceName` on macOS: set the output
    unit's current device (`kAudioOutputUnitProperty_CurrentDevice`) before the engine starts.
    On macOS there is no `AVAudioSession`: keep `AudioSessionLink` a no-op there. Keep the
@@ -46,11 +46,11 @@ are Core Audio names.
    permission is denied; never show a prompt from a test you cannot answer: check
    `AVCaptureDevice.authorizationStatus(for: .audio)` first).
 
-Do not change `Backends`: the Mac app still uses SDL until WZ.
+Do not change `Backends`: the Mac app still uses SDL until TSK-612.
 
 ## 3. Expected result
 
-- Mac: `scripts/build-macos.sh -b build-wsWA`: `121 of 121` (takion flaky under load, O6:
+- Mac: `scripts/build-macos.sh -b build-wsWA`: `121 of 121` (takion flaky under load, OPN-606:
   report the line as it is). App tests: `N of N macOS tests passed`, N = 108 plus your new
   tests, 8 skipped plus yours.
 - Simulator: `scripts/build-ipados.sh -s -b build-wsWA-sim -u chiaki-wsWA` (create and delete
@@ -69,4 +69,4 @@ Do not change `Backends`: the Mac app still uses SDL until WZ.
 
 ## Not your check
 
-- Sound and microphone in a real stream: the owner checks them after WZ.
+- Sound and microphone in a real stream: the owner checks them after TSK-612.

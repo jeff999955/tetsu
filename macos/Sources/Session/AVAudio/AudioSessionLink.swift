@@ -1,4 +1,4 @@
-// The app's audio session while a stream runs (docs/ipados/A-avaudio.md, step 2).
+// The app's audio session while a stream runs (docs/ipados/TSK-605-avaudio.md, step 2).
 // Shared folder: on iOS it drives `AVAudioSession`; on macOS (no audio session) `acquire`
 // only returns true.
 //

@@ -1,6 +1,6 @@
 # Task SR2: super resolution for 1080p streams (full VideoToolbox scaler)
 
-One agent does this whole task. Read `AGENTS.md`, [SR-vt-super-resolution.md](SR-vt-super-resolution.md)
+One agent does this whole task. Read `AGENTS.md`, [TSK-501-vt-super-resolution.md](TSK-501-vt-super-resolution.md)
 and the SR branch's `docs/super-resolution/README.md` first.
 
 | | |

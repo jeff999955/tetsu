@@ -940,7 +940,7 @@ static MunitResult body_frames_lost(void)
 
 /* The iOS Simulator has only software VideoToolbox codecs. These 5 tests check exactly how
  * the decoder recovers from a damaged stream, and the Simulator's software decoder recovers
- * differently from the hardware decoder of the Mac and the iPad (docs/ipados/S-report.md §4).
+ * differently from the hardware decoder of the Mac and the iPad (docs/ipados/TSK-601-report.md §4).
  * In the Simulator they are skipped; the owner's device test checks the hardware decoder. */
 #if TARGET_OS_SIMULATOR
 #define VT_TEST_HW(name, body) \

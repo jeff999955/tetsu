@@ -29,7 +29,7 @@ else()
 	set(CHIAKI_ENABLE_MACOS_APP OFF CACHE BOOL "Native macOS app" FORCE)
 endif()
 # The iPadOS app ChiakiPad.app, built from macos/ (docs/ipados/README.md, C1 and C3). iOS
-# only. (The spike app of docs/ipados/S-spike.md is removed: handover O8.)
+# only. (The spike app of docs/ipados/TSK-601-spike.md is removed: handover O8.)
 if(IOS)
 	option(CHIAKI_ENABLE_IPADOS_APP "iPadOS app ChiakiPad.app" ON)
 else()

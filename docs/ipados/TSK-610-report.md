@@ -1,4 +1,4 @@
-# Task WI report: Mac controllers on GameController, DualSense output over raw HID
+# Task TSK-610 report: Mac controllers on GameController, DualSense output over raw HID
 
 Branch `ipados/mac-controllers`, from `plan/ipados`. Written 2026-12-05.
 macOS 27.2.1 (26B131), Apple Silicon.
@@ -42,7 +42,7 @@ PROBE Audio output: "MacBook Pro Speakers" uid="BuiltInSpeakerDevice" channels=2
 Findings on USB:
 
 - GameController: every Core Haptics engine on the DualSense starts on macOS 27. The
-  iPadOS 27 fault (D5) does not occur on the Mac.
+  iPadOS 27 fault (DEC-605) does not occur on the Mac.
 - IOKit HID: the manager finds the DualSense while GameController uses it. A shared open
   (not seized) succeeds. A 48-byte output report 0x02 succeeds (`kIOReturnSuccess`).
 - IOKit HID: feature report 0x20 reads (64 bytes). Firmware 0x0630, so
@@ -51,7 +51,7 @@ Findings on USB:
 - TCC: no prompt was seen. The unified log shows only `kTCCServiceListenEvent` queries
   with `preflight=yes` for `chiaki-macos-tests`, no prompt and no denial. Open point: TCC
   charges the terminal app for a test run, not `ChiakiMac.app`. The app's first HID open
-  can still ask for Input Monitoring. The owner checks this after WZ.
+  can still ask for Input Monitoring. The owner checks this after TSK-612.
 - Core Audio: the DualSense is "DualSense Wireless Controller", 4 output channels, 48 kHz
   only.
 
@@ -76,8 +76,8 @@ The owner decided on 2026-12-05: no Bluetooth probe run. The coordinator gave th
 
 | Controller | Output | Why |
 |---|---|---|
-| DualSense, USB and Bluetooth | Rumble and triggers: IOKit HID output reports (D7). USB: report 0x02, 48 bytes. Bluetooth: report 0x31, 78 bytes, sequence, tag 0x10, CRC32 (SDL framing). | USB measured: open and `SetReport` give `kIOReturnSuccess`. Bluetooth is not measured. |
-| DualSense, HID fails | GameController: Core Haptics rumble, `GCDualSenseAdaptiveTrigger` for triggers. Log once with the IOReturn code. | Guard for the unmeasured Bluetooth path. Lost: raw trigger effects that have no GameController mode (risk R3). |
+| DualSense, USB and Bluetooth | Rumble and triggers: IOKit HID output reports (DEC-607). USB: report 0x02, 48 bytes. Bluetooth: report 0x31, 78 bytes, sequence, tag 0x10, CRC32 (SDL framing). | USB measured: open and `SetReport` give `kIOReturnSuccess`. Bluetooth is not measured. |
+| DualSense, HID fails | GameController: Core Haptics rumble, `GCDualSenseAdaptiveTrigger` for triggers. Log once with the IOReturn code. | Guard for the unmeasured Bluetooth path. Lost: raw trigger effects that have no GameController mode (risk RSK-603). |
 | DualSense haptics, USB | The PS5 haptic sound to the Core Audio device "DualSense Wireless Controller", channels 3 and 4, 48 kHz. | Measured: 4 channels, 48 kHz. |
 | DualSense haptics, Bluetooth | Haptics to rumble (`Input.hapticRumbleStrength`), as today. | Bluetooth has no audio device. |
 | Other controllers | GameController rumble through Core Haptics. If the engine fails, log once and go on. | Measured: Core Haptics engines start on macOS 27. |
@@ -86,11 +86,11 @@ Rumble firmware rule: the firmware comes from HID feature report 0x20 (USB: 0x06
 Haptic audio queue: at most 60 ms, as today with SDL (coordinator decision; the task file
 says 10 ms).
 
-## 3. What WI added
+## 3. What TSK-610 added
 
 | Item | Where |
 |---|---|
-| Factory for WZ: `Input.makeMacControllerSource(settings:) -> GameControllerSource` (`@MainActor`, macOS only) | `macos/Sources/Input/GameController/GameControllerSource.swift` |
+| Factory for TSK-612: `Input.makeMacControllerSource(settings:) -> GameControllerSource` (`@MainActor`, macOS only) | `macos/Sources/Input/GameController/GameControllerSource.swift` |
 | Mac feedback sink `Input.MacControllerFeedback` | `macos/Sources/Platform/macOS/Input/DualSenseHIDFeedback.swift` |
 | HID framing, device match, `Input.DualSenseHIDDevice` | `macos/Sources/Platform/macOS/Input/DualSenseHID.swift` |
 | Haptic audio: converter, queue, device choice, AUHAL output, device watcher | `macos/Sources/Platform/macOS/Input/HapticAudio.swift` |
@@ -109,7 +109,7 @@ The first haptic audio run crashed (SIGTRAP): the render callback was a closure 
 main-actor `open`, so Swift checked main-actor isolation on the audio thread. The callback is
 now a file-level function. The probe found this; a unit test without the device cannot.
 
-### Symbols used from the SDL files (WZ must keep them)
+### Symbols used from the SDL files (TSK-612 must keep them)
 
 From `macos/Sources/Platform/macOS/Input/ControllerFeedback.swift`:
 `Input.DualSenseEffect` (`.rumble`, `.triggers`), `Input.hapticRumbleStrength`
@@ -127,10 +127,10 @@ From `macos/Sources/Platform/macOS/Input/ControllerFeedback.swift`:
 - Bluetooth HID output is not measured. It sends sequence 0 always, as SDL. A failed open
   or report goes to GameController.
 - `makeMacControllerSource` gives a controller-only source. It does not conform to
-  `KeyboardMouseEventHandling` and does not merge the keyboard or the touch screen. WZ
+  `KeyboardMouseEventHandling` and does not merge the keyboard or the touch screen. TSK-612
   adds that.
 - The D-pad touch mode runs on the controller state only. `Input.Manager` ran it after the
-  merge with the keyboard and the touch screen. If WZ wraps this source in a merger that
+  merge with the keyboard and the touch screen. If TSK-612 wraps this source in a merger that
   also runs the D-pad touch mode, the mode runs two times. Keyboard D-pad keys do not
   move the touch in this source.
 - HID reports are synchronous `IOHIDDeviceSetReport` calls on the main actor. SDL sent them
@@ -143,5 +143,5 @@ From `macos/Sources/Platform/macOS/Input/ControllerFeedback.swift`:
 | `scripts/build-macos.sh -b build-wsWI` | `121 of 121 (100%) tests successful, 0 (0%) test skipped.` `118 of 118 macOS tests passed`, `9 tests skipped on macOS` |
 | App tests with `CHIAKI_CONTROLLER_PROBE=1` | `119 of 119 macOS tests passed`, `8 tests skipped on macOS` |
 | `scripts/build-ipados.sh -b build-wsWI-ios` | `Built (unsigned): /Users/nl/Documents/chiaki-ng-wsWI/build-wsWI-ios/macos/Release-iphoneos/ChiakiPad.app` |
-| Simulator | Not run: owner decision D8 (no iOS Simulator tests). |
+| Simulator | Not run: owner decision DEC-608 (no iOS Simulator tests). |
 | ChiakiMac.app, 5 s, `com.chiaki.ChiakiMac.test-WI` | SDL opens the DualSense, discovery finds the PS5, no error. The domain was not created. |

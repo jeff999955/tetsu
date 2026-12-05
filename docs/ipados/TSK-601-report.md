@@ -1,4 +1,4 @@
-# Task S report: spike, video frames on the iPad
+# Task TSK-601 report: spike, video frames on the iPad
 
 Branch `ipados/spike`, from `plan/ipados` (920f450c). Written 2026-12-04.
 
@@ -11,7 +11,7 @@ Branch `ipados/spike`, from `plan/ipados` (920f450c). Written 2026-12-04.
 | `scripts/build-ipados.sh -s -b build-wsS-sim` | Builds. `chiaki-unit` in the Simulator: **`116 of 121 (96%)`**. See §4. |
 | `scripts/build-ipados.sh -b build-wsS-ios` | Builds `ChiakiSpike.app` (unsigned). `otool -L` lists only `/System/Library/…` and `/usr/lib/…`. |
 | Spike app in the Simulator | Shows "Status: no profile" with no crash. |
-| Risk R1 (gf-complete) | **Closed.** gf-complete and jerasure build for arm64 iOS. All FEC tests pass in the Simulator. |
+| Risk RSK-601 (gf-complete) | **Closed.** gf-complete and jerasure build for arm64 iOS. All FEC tests pass in the Simulator. |
 
 ## 2. Versions
 
@@ -74,11 +74,11 @@ hardware decoder family as the Mac, so I expect the device to behave like the Ma
 check that: it needs a device.** The owner's spike test (§6) is the first real check of the
 decoder on the iPad.
 
-What K must decide (it needs `test/vtdecoder.c` or `test/main.c`): skip these 5 tests in the
+What TSK-602 must decide (it needs `test/vtdecoder.c` or `test/main.c`): skip these 5 tests in the
 Simulator (`TARGET_OS_SIMULATOR`), or accept 116 as the Simulator count. Until then, the
 Simulator count is 116 of 121, not 121.
 
-## 5. What K must know
+## 5. What TSK-602 must know
 
 1. **How CMake finds OpenSSL on iOS.** `cmake/ios/ChiakiIOS.cmake` reads `OPENSSL_VERSION` from
    `scripts/build-openssl-ios.sh`. It sets `OPENSSL_INCLUDE_DIR`, `OPENSSL_CRYPTO_LIBRARY` and
@@ -90,10 +90,10 @@ Simulator count is 116 of 121, not 121.
 3. **protoc** runs on the Mac. `ChiakiIOS.cmake` finds it with `NO_CMAKE_FIND_ROOT_PATH` and
    caches it as `PROTOC` and `nanopb_PROTOC_PATH`.
 4. **speexdsp on iOS** is the target `SpeexDSP::SpeexDSP`. The Mac app links
-   `PkgConfig::SpeexDSP`. K must link the right one per platform in `macos/CMakeLists.txt`.
+   `PkgConfig::SpeexDSP`. TSK-602 must link the right one per platform in `macos/CMakeLists.txt`.
 5. **Executables are bundles on iOS.** CMake makes every iOS executable an app bundle.
    `test/CMakeLists.txt` sets `MACOSX_BUNDLE OFF` on `chiaki-unit`, so
-   `xcrun simctl spawn <device> <path> --no-fork` runs it. Use the same for the iPadOS test runner (C9).
+   `xcrun simctl spawn <device> <path> --no-fork` runs it. Use the same for the iPadOS test runner (CON-609).
 6. **Swift version in the Xcode generator.** `Swift_LANGUAGE_VERSION 6` puts `-swift-version 6`
    in `OTHER_SWIFT_FLAGS` next to `SWIFT_VERSION = 4.0`. Xcode then warns "language mode was
    overridden". Set `XCODE_ATTRIBUTE_SWIFT_VERSION 6.0` instead (as `ipados/spike/CMakeLists.txt`
@@ -101,7 +101,7 @@ Simulator count is 116 of 121, not 121.
 7. **Info.plist.** Do not put `UIDeviceFamily` in the plist. Set `XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "2"`.
    `UIRequiresFullScreen` is deprecated since iOS 26: leave it out.
 8. **The root options.** On iOS, `CHIAKI_ENABLE_MACOS_APP` and `CHIAKI_ENABLE_CLI` are forced OFF.
-   `CHIAKI_ENABLE_IPADOS_SPIKE` is ON. K will add the `ChiakiPad` app beside it or replace it.
+   `CHIAKI_ENABLE_IPADOS_SPIKE` is ON. TSK-602 will add the `ChiakiPad` app beside it or replace it.
 9. **Harmless build lines.** The Xcode build prints the following lines. They do not stop the build:
    - `ld: warning: search path '…/usr/lib/swift/Release-iphonesimulator' not found` (from CMake's Xcode generator);
    - with `-quiet`, one line `error: the following command failed with exit code 0 but produced no further output`. The build succeeds. A verbose build shows only the `appintentsmetadataprocessor` "Metadata extraction skipped" warning at that step.
@@ -199,4 +199,4 @@ If it fails, read the log lines in the app. `Status: no profile` means that no `
 Documents. `quit: …` gives lib/'s reason. If the PS5 asks for a login PIN, the spike cannot
 enter it: turn off the PIN on the PS5 for this test.
 
-Acceptance (S-spike.md §3): "Frames decoded" counts up at about 60 per second.
+Acceptance (TSK-601-spike.md §3): "Frames decoded" counts up at about 60 per second.

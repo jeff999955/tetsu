@@ -17,10 +17,10 @@ the console as a manual host.
 
 | Task | File | Branch | Owns | Standalone check |
 |---|---|---|---|---|
-| **A: GUI** | [A-gui.md](A-gui.md) | `remove-remote/gui` | `gui/**` | full build, 125 of 125 |
-| **B: lib** | [B-lib.md](B-lib.md) | `remove-remote/lib` | `lib/**`, `test/**`, `third-party/CMakeLists.txt`, `.gitmodules`, `third-party/curl` | lib-only build, 113 of 113 |
-| **C: build** | [C-build.md](C-build.md) | `remove-remote/build` | root `CMakeLists.txt`, `cmake/**`, `scripts/build-macos.sh` | full build, 125 of 125 |
-| **D: docs** | [D-docs.md](D-docs.md) | `remove-remote/docs` | `docs/**` except this folder, `PLAN.md`, `scripts/holepunch/` | none (text only) |
+| **A: GUI** | [TSK-101-gui.md](TSK-101-gui.md) | `remove-remote/gui` | `gui/**` | full build, 125 of 125 |
+| **B: lib** | [TSK-102-lib.md](TSK-102-lib.md) | `remove-remote/lib` | `lib/**`, `test/**`, `third-party/CMakeLists.txt`, `.gitmodules`, `third-party/curl` | lib-only build, 113 of 113 |
+| **C: build** | [TSK-103-build.md](TSK-103-build.md) | `remove-remote/build` | root `CMakeLists.txt`, `cmake/**`, `scripts/build-macos.sh` | full build, 125 of 125 |
+| **D: docs** | [TSK-104-docs.md](TSK-104-docs.md) | `remove-remote/docs` | `docs/**` except this folder, `PLAN.md`, `scripts/holepunch/` | none (text only) |
 
 **Why these four can run in parallel:**
 - No file belongs to two tasks, so merges cannot conflict.

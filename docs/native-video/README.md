@@ -56,14 +56,14 @@ Status: **reviewed** (2026-12-04). The owner accepted every recommendation in §
 
 | Wave | Task | File | Branch | Owns |
 |---|---|---|---|---|
-| 0 | **V0: skeleton and contract** | [V0-skeleton.md](V0-skeleton.md) | `native-video/skeleton` | `lib/include/chiaki/videoframe.h`, `lib/include/chiaki/vtdecoder.h`, `lib/src/videoframe.c`, `lib/CMakeLists.txt`, `test/CMakeLists.txt`, `test/main.c`, `macos/CMakeLists.txt`, `macos/Bridge/**`, `macos/RenderMetal/CMakeLists.txt`, `macos/RenderMetal/include/**`, `macos/Render/include/chiaki_render.h`, `macos/Sources/Session/VideoPath.swift`, new `macos/Sources/Core/SettingsStore+Metal.swift`, new `macos/Tests/Core/MetalSettingsTests.swift`, `macos/Tests/Runner/main.swift`, `macos/Tests/Session/**`, and the stubs in V0 step 4. Added by the owner (2026-12-04): the pipeline wiring in `macos/Sources/Session/StreamSession.swift`, `MetalStreamView.swift`, `StreamRootView.swift` and `ConnectConfig.swift` |
-| 1 | **D: VideoToolbox decoder** | [D-vt-decoder.md](D-vt-decoder.md) | `native-video/vt-decoder` | `lib/src/vtdecoder.c`, `lib/src/vt_*.c`, `test/vtdecoder.c` |
-| 1 | **M: Metal renderer core** | [M-metal-renderer.md](M-metal-renderer.md) | `native-video/metal-renderer` | `macos/RenderMetal/src/**`, `macos/RenderMetal/shaders/**`, `macos/RenderMetal/tests/**` |
-| 1 | **U: video settings screen** | [U-video-settings.md](U-video-settings.md) | `native-video/video-settings` | `macos/Sources/SettingsUI/**`, `macos/Tests/SettingsUI/**` |
-| 2 | **P: post-processing** | [P-post-processing.md](P-post-processing.md) | `native-video/post-processing` | `macos/RenderMetal/src/**`, `macos/RenderMetal/shaders/**`, `macos/RenderMetal/tests/**` |
+| 0 | **V0: skeleton and contract** | [TSK-401-skeleton.md](TSK-401-skeleton.md) | `native-video/skeleton` | `lib/include/chiaki/videoframe.h`, `lib/include/chiaki/vtdecoder.h`, `lib/src/videoframe.c`, `lib/CMakeLists.txt`, `test/CMakeLists.txt`, `test/main.c`, `macos/CMakeLists.txt`, `macos/Bridge/**`, `macos/RenderMetal/CMakeLists.txt`, `macos/RenderMetal/include/**`, `macos/Render/include/chiaki_render.h`, `macos/Sources/Session/VideoPath.swift`, new `macos/Sources/Core/SettingsStore+Metal.swift`, new `macos/Tests/Core/MetalSettingsTests.swift`, `macos/Tests/Runner/main.swift`, `macos/Tests/Session/**`, and the stubs in V0 step 4. Added by the owner (2026-12-04): the pipeline wiring in `macos/Sources/Session/StreamSession.swift`, `MetalStreamView.swift`, `StreamRootView.swift` and `ConnectConfig.swift` |
+| 1 | **D: VideoToolbox decoder** | [TSK-402-vt-decoder.md](TSK-402-vt-decoder.md) | `native-video/vt-decoder` | `lib/src/vtdecoder.c`, `lib/src/vt_*.c`, `test/vtdecoder.c` |
+| 1 | **M: Metal renderer core** | [TSK-403-metal-renderer.md](TSK-403-metal-renderer.md) | `native-video/metal-renderer` | `macos/RenderMetal/src/**`, `macos/RenderMetal/shaders/**`, `macos/RenderMetal/tests/**` |
+| 1 | **U: video settings screen** | [TSK-404-video-settings.md](TSK-404-video-settings.md) | `native-video/video-settings` | `macos/Sources/SettingsUI/**`, `macos/Tests/SettingsUI/**` |
+| 2 | **P: post-processing** | [TSK-405-post-processing.md](TSK-405-post-processing.md) | `native-video/post-processing` | `macos/RenderMetal/src/**`, `macos/RenderMetal/shaders/**`, `macos/RenderMetal/tests/**` |
 | 2 | **F: owner feedback** | written after the owner's A/B test | `native-video/owner-feedback` | per the findings |
-| 3 | **X: remove the old path** | [X-remove-old-path.md](X-remove-old-path.md) | `native-video/remove-old` | see the task file |
-| 4 | **Y: clean up after X** | [Y-cleanup.md](Y-cleanup.md) | `native-video/cleanup` | see the task file |
+| 3 | **X: remove the old path** | [TSK-408-remove-old-path.md](TSK-408-remove-old-path.md) | `native-video/remove-old` | see the task file |
+| 4 | **Y: clean up after X** | [TSK-409-cleanup.md](TSK-409-cleanup.md) | `native-video/cleanup` | see the task file |
 
 P owns the same folder as M, so P starts after M is merged.
 
@@ -214,8 +214,8 @@ VD7: MetalFX and MPS both count as "Metal"; the owner confirmed the recommendati
 |---|---|---|
 | T-1 | Result | Native is about equal to Placebo. Both are better than FFmpeg + Metal. |
 | T-2 | Broken pixels after packet loss | Cause: `lib/` repairs a lost reference ("Missing reference frame … changed to …"), VideoToolbox decodes the repaired frame without an error, and nothing requests an IDR. **Error concealment (hole filling) is the owner's own work, after this plan.** No task implements concealment or frame holding. Tasks keep the loss data (`frames_lost`, `recovered`) available to it. |
-| T-3 | Follow-ups | Task F ([F-followups.md](F-followups.md)): perceptual sliders, IDR on FEC failure on by default, retry delay 1 s, Video tab clean-up, pipeline log line, CoreGraphics link. Then X. |
-| T-4 | Packet loss inside chiaki | Task T ([T-takion-receive.md](T-takion-receive.md)): 4 MB socket buffer, 512-entry video reorder queue, drop counters. Before X. State: [handover.md](handover.md). |
+| T-3 | Follow-ups | Task F ([TSK-406-followups.md](TSK-406-followups.md)): perceptual sliders, IDR on FEC failure on by default, retry delay 1 s, Video tab clean-up, pipeline log line, CoreGraphics link. Then X. |
+| T-4 | Packet loss inside chiaki | Task T ([TSK-407-takion-receive.md](TSK-407-takion-receive.md)): 4 MB socket buffer, 512-entry video reorder queue, drop counters. Before X. State: [handover.md](handover.md). |
 
 ### VD8: the placebo settings, keep or drop (decided)
 

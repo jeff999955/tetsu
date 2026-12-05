@@ -46,9 +46,9 @@ Status: **done** on `plan/qt-and-native-video` (2026-12-04). The owner's decisio
 
 | Wave | Task | File | Branch | Owns |
 |---|---|---|---|---|
-| 1 | **Q1: delete the Qt app and its build** | [Q1-delete-gui.md](Q1-delete-gui.md) | `remove-qt/delete-gui` | `gui/**`, root `CMakeLists.txt`, `third-party/CMakeLists.txt`, `third-party/cpp-steam-tools`, `.gitmodules`, `scripts/build-macos.sh`, `.github/workflows/**` |
-| 1 | **Q2: documents** | [Q2-docs.md](Q2-docs.md) | `remove-qt/docs` | `README.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, `.github/copilot-instructions.md` |
-| 1 | **Q3: rename the settings import** | [Q3-rename-import.md](Q3-rename-import.md) | `remove-qt/rename-import` | `macos/Sources/Core/QtSettingsImport.swift` (renamed), `macos/Sources/Core/SettingsStore.swift`, `macos/Sources/App/AppModel.swift`, `macos/Tests/Core/CoreTests.swift` |
+| 1 | **Q1: delete the Qt app and its build** | [TSK-301-delete-gui.md](TSK-301-delete-gui.md) | `remove-qt/delete-gui` | `gui/**`, root `CMakeLists.txt`, `third-party/CMakeLists.txt`, `third-party/cpp-steam-tools`, `.gitmodules`, `scripts/build-macos.sh`, `.github/workflows/**` |
+| 1 | **Q2: documents** | [TSK-302-docs.md](TSK-302-docs.md) | `remove-qt/docs` | `README.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, `.github/copilot-instructions.md` |
+| 1 | **Q3: rename the settings import** | [TSK-303-rename-import.md](TSK-303-rename-import.md) | `remove-qt/rename-import` | `macos/Sources/Core/QtSettingsImport.swift` (renamed), `macos/Sources/Core/SettingsStore.swift`, `macos/Sources/App/AppModel.swift`, `macos/Tests/Core/CoreTests.swift` |
 
 ## 4. Layout after the plan
 

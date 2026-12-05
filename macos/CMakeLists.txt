@@ -88,7 +88,7 @@ file(CONFIGURE OUTPUT "${CHIAKI_MAC_GENERATED_INCLUDE}/chiaki_mac_version.h" CON
 function(chiaki_mac_swift_target target)
 	if(CMAKE_GENERATOR STREQUAL "Xcode")
 		# Swift_LANGUAGE_VERSION puts -swift-version into OTHER_SWIFT_FLAGS next to
-		# SWIFT_VERSION = 4.0, and Xcode warns about the mismatch (docs/ipados/S-report.md §5.6)
+		# SWIFT_VERSION = 4.0, and Xcode warns about the mismatch (docs/ipados/TSK-601-report.md §5.6)
 		set_target_properties(${target} PROPERTIES
 			XCODE_ATTRIBUTE_SWIFT_VERSION 6.0
 			XCODE_ATTRIBUTE_SWIFT_STRICT_CONCURRENCY complete)

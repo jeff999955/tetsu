@@ -1,4 +1,4 @@
-# Task HP report: haptics fixes (stop the iPad error flood; iPad haptics as sound on USB)
+# Task TSK-613 report: haptics fixes (stop the iPad error flood; iPad haptics as sound on USB)
 
 Branch `ipados/haptics-fix`, from `plan/ipados` at `a22bb730`. Written 2026-12-05.
 Worktree: `/Users/nl/Documents/chiaki-ng-wsHP`.
@@ -10,7 +10,7 @@ Worktree: `/Users/nl/Documents/chiaki-ng-wsHP`.
 | 1 | A failed Core Haptics channel stays off. `send()` never starts the player. One log line per channel per stream, with the error domain and code. | `macos/Sources/Input/GameController/GameControllerFeedback.swift` |
 | 2 | iOS: one `Audio route:` line at each output engine start. With `CHIAKI_HAPTIC_AUDIO_PROBE=1`: a 0.5 s tone on channels 3 and 4. | `macos/Sources/Session/AVAudio/AVAudioOutput.swift`, new `macos/Sources/Session/AVAudio/HapticSound.swift` |
 | 3 | iOS: the haptics as sound on channels 3 and 4 when the route is the DualSense on USB. | new `macos/Sources/Input/HapticAudioBus.swift`, new `macos/Sources/Input/HapticAudioConverter.swift`, `AVAudioOutput.swift`, `GameControllerFeedback.swift`, `macos/Sources/Platform/macOS/Input/HapticAudio.swift` (converter moved out) |
-| 4 | Contract C5 and CHECKLIST 3.4. | `docs/ipados/README.md`, `docs/ipados/CHECKLIST.md` |
+| 4 | Contract CON-605 and CHECKLIST 3.4. | `docs/ipados/README.md`, `docs/ipados/CHECKLIST.md` |
 
 ### 1.1 Start rule (step 1)
 
@@ -35,9 +35,9 @@ Worktree: `/Users/nl/Documents/chiaki-ng-wsHP`.
 - The reader never waits: `withLockIfAvailable`. A busy lock gives one silent render.
 - After each read, at most 10 ms (480 frames) stay queued. The newest frames win.
 
-## 2. New C5 text (README §5)
+## 2. New CON-605 text (README §5)
 
-> - **Haptic sound on iOS (task HP).** When the route out is the DualSense on USB (port name
+> - **Haptic sound on iOS (task TSK-613).** When the route out is the DualSense on USB (port name
 >   contains "Wireless Controller", 4 or more channels, 48 kHz), `Session.AVAudioOutput`
 >   opens 4 channels: the stream sound on 1 and 2, the haptics on 3 and 4. It marks
 >   `Input.HapticAudioBus.shared` active, and inactive on close or on a route change.
@@ -50,7 +50,7 @@ Worktree: `/Users/nl/Documents/chiaki-ng-wsHP`.
 >   use the bus.
 
 CHECKLIST 3.4 is now: "Rumble and haptics. USB: haptics felt (haptic sound on channels 3 and 4).
-Bluetooth: none (iPadOS 27, D5)."
+Bluetooth: none (iPadOS 27, DEC-605)."
 
 ## 3. Owner steps on the iPad
 
@@ -110,7 +110,7 @@ Haptic sound off: the route changed to [<port names>], the output falls back to 
 
 ## 4. Deviations and open points
 
-- **Queue limit.** The task file says "at most 10 ms queued, as on the Mac". The Mac queue is 60 ms (`HapticAudioQueue.defaultLimit`, coordinator decision in WI-report.md §2). I used 10 ms from the task file, as the backlog kept after each read (`HapticAudioBus.latencyFrames = 480`). The ring holds 100 ms before the writer drops old frames. If the iPad's IO buffer is long, the owner's `ioBufferDuration` value shows it.
+- **Queue limit.** The task file says "at most 10 ms queued, as on the Mac". The Mac queue is 60 ms (`HapticAudioQueue.defaultLimit`, coordinator decision in TSK-610-report.md §2). I used 10 ms from the task file, as the backlog kept after each read (`HapticAudioBus.latencyFrames = 480`). The ring holds 100 ms before the writer drops old frames. If the iPad's IO buffer is long, the owner's `ioBufferDuration` value shows it.
 - **Rumble.** I mapped it to a tone, because it is small and capped. 100 Hz, at most 0.5 of full scale, cleared at stream stop and at deactivation. Not felt on a device.
 - **Core Haptics before the bus.** `streamStarted` runs before the audio output opens. So on the iPad, Core Haptics tries one start per handle at stream start. This gives Apple's `_Haptic_Check` line and our one `haptic player failed` line per handle, one time. Then the bus becomes active and the channels stop.
 - **Core Haptics at stream end.** If the output closes before `streamStopped`, the bus becomes inactive while the stream is still active. Then `GameControllerFeedback` makes new channels once. On the iPad this can give one more start attempt and one more log line at stream end. I did not find the order on a device.
@@ -119,7 +119,7 @@ Haptic sound off: the route changed to [<port names>], the output falls back to 
 - **Shared pure code.** The route rule, the tone and the bus build on the Mac too, so the Mac tests reach them. The Mac output never calls them: all output wiring is `#if os(iOS)`.
 - **New file in `Session/AVAudio/`.** `HapticSound.swift`. It is inside the Owns row (`macos/Sources/Session/AVAudio/**`).
 - **Converter tests.** The converter tests stay in `macos/Tests/Input/MacControllerTests.swift`, unchanged (still skipped on iOS).
-- **CHECKLIST line 10.** It still says "all lines pass except 3.4 (blocked, D5)". I own only the 3.4 item text, so I did not change it. The coordinator updates it.
+- **CHECKLIST line 10.** It still says "all lines pass except 3.4 (blocked, DEC-605)". I own only the 3.4 item text, so I did not change it. The coordinator updates it.
 - **iPad build log.** `scripts/build-ipados.sh` prints `error: the following command failed with exit code 0 but produced no further output` after the munit warnings. The script exits 0 and prints `Built (unsigned)`. I did not compare it with a build of `plan/ipados`.
 
 ## 5. What I could not check
@@ -155,7 +155,7 @@ report update follows them.
 | `scripts/build-macos.sh -b build-wsHP` (before the change, same worktree) | `121 of 121 (100%) tests successful, 0 (0%) test skipped.` `122 of 122 macOS tests passed` `9 tests skipped on macOS` |
 | `scripts/build-macos.sh -b build-wsHP` (after the fix commit) | `121 of 121 (100%) tests successful, 0 (0%) test skipped.` `131 of 131 macOS tests passed` `9 tests skipped on macOS` (122 + 9 new tests; skipped 9 + 0) |
 | `scripts/build-ipados.sh -b build-wsHP-ios` (after the fix commit) | `==> Built (unsigned): /Users/nl/Documents/chiaki-ng-wsHP/build-wsHP-ios/macos/Release-iphoneos/ChiakiPad.app` |
-| Simulator | Not run (D8). |
+| Simulator | Not run (DEC-608). |
 | `git grep -n "startPlayer()" macos/Sources/Input/GameController/GameControllerFeedback.swift` | `617: startPlayer()` (in `start(on:)`), `644: startPlayer()` (in `engineStopped()`). No call from `send`. |
 | ChiakiMac.app, 5 s, `CHIAKI_MAC_SETTINGS_SUITE=com.chiaki.ChiakiMac.test-HP` | Log: `[chiaki] [I] Discovery Service detected new host with id 68286C564B5A`, `[ChiakiMac] Discovered PS5 (ready)`. No error. The domain was not created (`defaults delete`: `Domain 'com.chiaki.ChiakiMac.test-HP' not found`). |
 
@@ -186,9 +186,9 @@ the failure.
 
 | Try | Result |
 |---|---|
-| Core Haptics through GameController (F2, HP step 1) | Every engine start fails: NSCocoaErrorDomain 4097 (`gamecontrollerd.haptics`), then CoreHaptics -4810 / -4811. On USB and Bluetooth. The official PS Remote Play app has no haptics either. |
-| Haptic sound through the mixer (HP step 3) | Route accepted: `outputNumberOfChannels 4`, `hardware 4 channels @ 48000`. Not felt. |
-| Haptic sound without the mixer, identity channel map, probe 1.5 s at 0.5 (HP step 5) | Not felt. The log proves the signal is written: `ch3/ch4 peak 0.500/0.500` (probe), `0.791/0.826` with 20976 to 42336 bus frames per 2 s (game haptics). Channel map `[0, 1, 2, 3]`. Output node input `4 ch, 48000.0 Hz, layout tag 0x00930004`. Route channels: `DualSense Wireless Controller 1` to `4`, label unknown (4294967295). `outputVolume 0.75`. |
+| Core Haptics through GameController (TSK-608, TSK-613 step 1) | Every engine start fails: NSCocoaErrorDomain 4097 (`gamecontrollerd.haptics`), then CoreHaptics -4810 / -4811. On USB and Bluetooth. The official PS Remote Play app has no haptics either. |
+| Haptic sound through the mixer (TSK-613 step 3) | Route accepted: `outputNumberOfChannels 4`, `hardware 4 channels @ 48000`. Not felt. |
+| Haptic sound without the mixer, identity channel map, probe 1.5 s at 0.5 (TSK-613 step 5) | Not felt. The log proves the signal is written: `ch3/ch4 peak 0.500/0.500` (probe), `0.791/0.826` with 20976 to 42336 bus frames per 2 s (game haptics). Channel map `[0, 1, 2, 3]`. Output node input `4 ch, 48000.0 Hz, layout tag 0x00930004`. Route channels: `DualSense Wireless Controller 1` to `4`, label unknown (4294967295). `outputVolume 0.75`. |
 
 Conclusion: iPadOS 27.2 takes 4 output channels on the DualSense but does not pass channels
 3 and 4 to the haptic actuators, or the controller ignores them.

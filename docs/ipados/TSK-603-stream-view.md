@@ -1,4 +1,4 @@
-# Task V: Metal stream view on UIKit
+# Task TSK-603: Metal stream view on UIKit
 
 One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) (§5 is the
 contract) first.
@@ -9,11 +9,11 @@ contract) first.
 | Worktree | `../chiaki-ng-wsV` |
 | Owns (edit only these) | `macos/RenderMetal/**`, `macos/Sources/Platform/iOS/Stream/**` (and deleting `RenderStub/`), `macos/CMakeLists.txt`, `macos/Tests/Stream/StreamViewTests.swift` |
 | Must not edit | `macos/Sources/Platform/macOS/**`, shared Swift outside your set, `lib/**` |
-| Runs in parallel with | G, A, H |
+| Runs in parallel with | TSK-604, TSK-605, TSK-606 |
 
 ## 1. Why: the problem
 
-On iOS, `ChiakiPad.app` builds a stub instead of the Metal renderer (README C1, "Renderer
+On iOS, `ChiakiPad.app` builds a stub instead of the Metal renderer (README CON-601, "Renderer
 stub"), and the iOS `Session.MetalStreamView` shows black. The spike proved that frames reach
 the VideoToolbox decoder on the iPad. They must now reach the screen.
 
@@ -31,7 +31,7 @@ Make one commit per step.
    Build `chiaki-metal-render-test` on the Mac as before (it must still pass).
 2. **iOS stream view.** `Platform/iOS/Stream/MetalStreamView.swift`: a `UIViewRepresentable`
    around a `UIView` whose layer is a `CAMetalLayer`, with the same memberwise initializer as
-   the Mac view (README C5). It creates the renderer on the layer, resizes it on layout
+   the Mac view (README CON-605). It creates the renderer on the layer, resizes it on layout
    (`contentScaleFactor`), sets the render mode, applies `metalParams` live, and destroys the
    renderer on dismantle. It shows the stream full screen and hides the home indicator and
    status bar while it shows.
@@ -55,4 +55,4 @@ Make one commit per step.
   `ChiakiPad` lists MetalFX.
 - `find macos/Sources/Platform/iOS/Stream/RenderStub` finds nothing.
 
-Not your check: the picture on the iPad (the owner, after H and G are merged).
+Not your check: the picture on the iPad (the owner, after TSK-606 and TSK-604 are merged).

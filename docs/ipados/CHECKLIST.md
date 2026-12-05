@@ -7,7 +7,7 @@ passes. Write a problem in `feedback.md` (not committed).
 - [x] 0.1 `ChiakiSpike.app` decodes 1920x1080 HEVC at about 60 fps, lost 0. (2026-12-04,
   iPad Pro 11-inch M4.)
 
-Owner result (2026-12-05, iPad Pro 11-inch M4, iPadOS 27.2): all lines pass except 3.4 (blocked, D5; HP haptic sound on USB tested: not felt, now off). 3.6 is dropped (D2).
+Owner result (2026-12-05, iPad Pro 11-inch M4, iPadOS 27.2): all lines pass except 3.4 (blocked, DEC-605; TSK-613 haptic sound on USB tested: not felt, now off). 3.6 is dropped (DEC-602).
 
 ## 1. Setup
 - [x] 1.1 Import the Mac's exported profile (Files, or drop it in with Finder). The PS5 shows in the list.
@@ -25,12 +25,12 @@ Owner result (2026-12-05, iPad Pro 11-inch M4, iPadOS 27.2): all lines pass exce
 - [x] 3.1 Every button, both sticks, analog triggers, D-pad, PS button.
 - [x] 3.2 Touchpad: touch and click.
 - [x] 3.3 Motion (a game with gyro aiming).
-- [ ] 3.4 Rumble and haptics. **Blocked by iPadOS 27** (D5): Core Haptics fails on USB and
-  Bluetooth. HP's haptic sound on USB channels 3 and 4 was written (peaks 0.5 to 0.8) but not
+- [ ] 3.4 Rumble and haptics. **Blocked by iPadOS 27** (DEC-605): Core Haptics fails on USB and
+  Bluetooth. TSK-613's haptic sound on USB channels 3 and 4 was written (peaks 0.5 to 0.8) but not
   felt (owner, 2026-12-05); it is off unless `CHIAKI_HAPTIC_AUDIO=1`.
 - [x] 3.5 Adaptive triggers in a game that uses them.
 - ~~3.6 The stream menu opens with the controller combination.~~ Dropped: the controller has
-  no interaction with the stream menu (D2).
+  no interaction with the stream menu (DEC-602).
 
 ## 4. Life cycle
 - [x] 4.1 Home gesture during a stream: the stream stops cleanly. Back in the app: reconnect works.
@@ -39,14 +39,14 @@ Owner result (2026-12-05, iPad Pro 11-inch M4, iPadOS 27.2): all lines pass exce
 ## 5. Mac regression (after each wave or merge into `plan/ipados`)
 
 The Mac-only code (`macos/Sources/Platform/macOS/`) has no iPad test. A bug there broke
-Command+O and all keyboard and mouse input from task K to 287b5347 (handover O5).
+Command+O and all keyboard and mouse input from task TSK-602 to 287b5347 (handover OPN-605).
 Start the merged Mac build, then check:
 
-- [x] 5.1 Command+O during a stream opens the stream menu. Command+O again closes it. (2026-12-05; again after WZ, 2026-12-05) Fails after a switch to another window and back: handover O9.
-- [x] 5.2 Settings > Keys: turn on "Keyboard as controller". A mapped key moves the game. (after WZ, 2026-12-05)
+- [x] 5.1 Command+O during a stream opens the stream menu. Command+O again closes it. (2026-12-05; again after TSK-612, 2026-12-05) Fails after a switch to another window and back: handover OPN-609.
+- [x] 5.2 Settings > Keys: turn on "Keyboard as controller". A mapped key moves the game. (after TSK-612, 2026-12-05)
 - [ ] 5.3 Settings > Keys: turn on "Enable Mouse Touchpad". A drag moves on the touchpad. (skipped by the owner, 2026-12-05)
-- [x] 5.4 DualSense: buttons, rumble and adaptive triggers in a game. (after WZ, 2026-12-05)
-- [ ] 5.5 Settings > Keys: change one key; the change stays after the app restarts. FAILS after WZ (2026-12-05): the changed key is lost after a restart. Handover O10.
-- [x] 5.6 Settings > Controllers lists the DualSense (no mapping screen). (after WZ, 2026-12-05)
+- [x] 5.4 DualSense: buttons, rumble and adaptive triggers in a game. (after TSK-612, 2026-12-05)
+- [ ] 5.5 Settings > Keys: change one key; the change stays after the app restarts. FAILS after TSK-612 (2026-12-05): the changed key is lost after a restart. Handover OPN-610.
+- [x] 5.6 Settings > Controllers lists the DualSense (no mapping screen). (after TSK-612, 2026-12-05)
 - [ ] 5.7 Sound plays on the chosen output device; the microphone works. (skipped by the owner, 2026-12-05)
-- [x] 5.8 DualSense on USB: haptics felt; on Bluetooth: rumble felt. (USB haptics: pass after WZ, 2026-12-05)
+- [x] 5.8 DualSense on USB: haptics felt; on Bluetooth: rumble felt. (USB haptics: pass after TSK-612, 2026-12-05)

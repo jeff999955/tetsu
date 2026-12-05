@@ -1,14 +1,14 @@
-# Task HP: haptics fixes (stop the iPad error flood; iPad haptics as sound on USB)
+# Task TSK-613: haptics fixes (stop the iPad error flood; iPad haptics as sound on USB)
 
-One agent does this whole task. Read `AGENTS.md`, [README.md](README.md) (§5 contract C5;
-§7a D5, D7, D8), [WI-report.md](WI-report.md), [WA-report.md](WA-report.md) and
-[F2-haptics.md](F2-haptics.md) (archived: read it for the facts, do not merge its branch).
+One agent does this whole task. Read `AGENTS.md`, [README.md](README.md) (§5 contract CON-605;
+§7a DEC-605, DEC-607, DEC-608), [TSK-610-report.md](TSK-610-report.md), [TSK-611-report.md](TSK-611-report.md) and
+[TSK-608-haptics.md](TSK-608-haptics.md) (archived: read it for the facts, do not merge its branch).
 
 | | |
 |---|---|
 | Branch | `ipados/haptics-fix`, from `plan/ipados` at `902012b7` or later |
 | Worktree | `/Users/nl/Documents/chiaki-ng-wsHP` |
-| Owns (edit only these) | `macos/Sources/Input/GameController/GameControllerFeedback.swift`; `macos/Sources/Session/AVAudio/**` (iOS-only changes: the Mac behaviour must not change); `macos/Sources/Platform/macOS/Input/HapticAudio.swift` (only to move `HapticAudioConverter` out); one new shared file `macos/Sources/Input/HapticAudioConverter.swift`; one new shared file `macos/Sources/Input/HapticAudioBus.swift`; `macos/Tests/Input/GameController/**`, `macos/Tests/Input/MacControllerTests.swift` (converter tests may move), `macos/Tests/Session/AVAudio/**`; `docs/ipados/README.md` §5 (C5 text only); `docs/ipados/CHECKLIST.md` §3 (item 3.4 text only); `docs/ipados/HP-report.md` (new) |
+| Owns (edit only these) | `macos/Sources/Input/GameController/GameControllerFeedback.swift`; `macos/Sources/Session/AVAudio/**` (iOS-only changes: the Mac behaviour must not change); `macos/Sources/Platform/macOS/Input/HapticAudio.swift` (only to move `HapticAudioConverter` out); one new shared file `macos/Sources/Input/HapticAudioConverter.swift`; one new shared file `macos/Sources/Input/HapticAudioBus.swift`; `macos/Tests/Input/GameController/**`, `macos/Tests/Input/MacControllerTests.swift` (converter tests may move), `macos/Tests/Session/AVAudio/**`; `docs/ipados/README.md` §5 (CON-605 text only); `docs/ipados/CHECKLIST.md` §3 (item 3.4 text only); `docs/ipados/TSK-613-report.md` (new) |
 | Must not edit | `lib/**`, `macos/RenderMetal/**`, `macos/Sources/Core/Contracts.swift`, `macos/Sources/App/**`, `macos/Sources/AppPad/**`, the other files of `macos/Sources/Platform/**`, the settings key names, the test runner's `main.swift` |
 | Runs in parallel with | Nothing |
 
@@ -22,7 +22,7 @@ HapticUtils.h:78    _Haptic_Check: -[CHHapticEngine startAndReturnError:]: self.
 [E] Input: GameController: haptic player failed: The operation couldn't be completed. (com.apple.CoreHaptics error -4810.)
 ```
 
-- `self.player != nil` is Apple's text, not ours. It is the known iPadOS 27 fault (D5): every
+- `self.player != nil` is Apple's text, not ours. It is the known iPadOS 27 fault (DEC-605): every
   Core Haptics engine on the DualSense fails. The official PS Remote Play app has no haptics
   either. We cannot fix Core Haptics.
 - The flood is ours: `HapticChannel.send()` calls `startPlayer()` on every rumble and
@@ -37,7 +37,7 @@ Audio Device 'Auto' opened with 2 channels @ 48000.000000 Hz, buffer size 9600, 
 
 So on USB, iPadOS already sends the stream sound to the DualSense's audio device, and that
 device has 4 channels. On the Mac, the real haptics are the PS5's haptic stream played on
-channels 3 and 4 of that device (task WI, `HapticAudio.swift`; CHECKLIST 5.8 passed). The
+channels 3 and 4 of that device (task TSK-610, `HapticAudio.swift`; CHECKLIST 5.8 passed). The
 same path can give the iPad real haptics on USB, without Core Haptics.
 
 ## 2. What to do (one commit per step)
@@ -75,22 +75,22 @@ same path can give the iPad real haptics on USB, without Core Haptics.
      with the rule of step 1.
    - If the route changes during a stream (cable out), fall back to 2 channels and log once.
    - The Mac code path must not change: `#if os(iOS)` around the new output code.
-4. **Contract and checklist.** README §5 C5: the haptic sound path on iOS (who writes the bus,
+4. **Contract and checklist.** README §5 CON-605: the haptic sound path on iOS (who writes the bus,
    who reads it). CHECKLIST 3.4: "USB: haptics felt (haptic sound on channels 3 and 4).
-   Bluetooth: none (iPadOS 27, D5)."
+   Bluetooth: none (iPadOS 27, DEC-605)."
 
 ## 3. Expected result
 
-- Mac: `scripts/build-macos.sh -b build-wsHP`: `121 of 121` (takion flaky under load, O6:
+- Mac: `scripts/build-macos.sh -b build-wsHP`: `121 of 121` (takion flaky under load, OPN-606:
   report the line as it is). App tests (`build-wsHP/macos/chiaki-macos-tests
   macos/Tests/Fixtures`): `N of N macOS tests passed`, N = 122 plus your new tests; skipped =
   9 plus any new.
-- Device (unsigned): `scripts/build-ipados.sh -b build-wsHP-ios` builds. **No Simulator (D8).**
+- Device (unsigned): `scripts/build-ipados.sh -b build-wsHP-ios` builds. **No Simulator (DEC-608).**
 - `git grep -n "startPlayer()" macos/Sources/Input/GameController/GameControllerFeedback.swift`:
   no call from `send`.
 - Mac app with `CHIAKI_MAC_SETTINGS_SUITE=com.chiaki.ChiakiMac.test-HP` for 5 s: no new error.
   Delete the test domain after.
-- `HP-report.md`: the commits, the counts, the new C5 text, the probe lines the owner must
+- `TSK-613-report.md`: the commits, the counts, the new CON-605 text, the probe lines the owner must
   look for, and what you could not check.
 
 ## 4. Rules
