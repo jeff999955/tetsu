@@ -15,6 +15,9 @@ enum GameControllerTests {
 		TestCase("GameController: trigger effects, slope and positional", triggerPositional),
 		TestCase("GameController: trigger effects, unknown and invalid", triggerUnknown),
 		TestCase("GameController: haptic PCM to envelope", hapticEnvelope),
+		TestCase("GameController: haptic start rule (gate)", hapticStartGate),
+		TestCase("GameController: failing haptic engine, one start and one log", hapticChannelFailing),
+		TestCase("GameController: working haptic engine restarts after a stop", hapticChannelWorking),
 	] + MacControllerTests.all
 
 	typealias Snapshot = Input.GamepadSnapshot
@@ -266,5 +269,112 @@ enum GameControllerTests {
 		// Empty input
 		let empty = [Int16]().withUnsafeBufferPointer { Input.HapticEnvelope.levels($0) }
 		try expect(empty.left.isEmpty && empty.right.isEmpty)
+	}
+
+	// MARK: Haptic start rule (task HP)
+
+	@MainActor
+	static func hapticStartGate() throws {
+		var gate = Input.HapticStartGate()
+		try expect(gate.mayStart)
+		try expect(gate.engineReset(), "a reset of a working engine may start")
+		try expect(gate.startFailed(), "the first failure logs")
+		try expect(!gate.mayStart, "no start after a failure")
+		try expect(!gate.startFailed(), "the second failure does not log")
+		try expect(gate.engineReset(), "one start after a reset")
+		try expect(!gate.engineReset(), "only one start after a reset")
+		gate.startSucceeded()
+		try expect(gate.mayStart)
+		let error = NSError(domain: "com.apple.CoreHaptics", code: -4810)
+		try expectEqual(Input.HapticStartGate.describe(error), "CoreHaptics -4810")
+		try expectEqual(Input.HapticStartGate.describe(NSError(domain: "Other", code: 3)), "Other 3")
+	}
+
+	/// A haptic engine stand-in: counts the starts, throws `error` if it is set.
+	final class FakeEngine: Input.HapticEngineControl, @unchecked Sendable {
+		var error: (any Error)?
+		var starts = 0
+		var reset: (@Sendable () -> Void)?
+		var stopped: (@Sendable (Int) -> Void)?
+		let player = FakePlayer()
+
+		func setHandlers(reset: @escaping @Sendable () -> Void, stopped: @escaping @Sendable (Int) -> Void) {
+			self.reset = reset
+			self.stopped = stopped
+		}
+		func clearHandlers() { reset = nil; stopped = nil }
+		func startPlayer(level: Float) throws -> any Input.HapticPlayerControl {
+			starts += 1
+			if let error { throw error }
+			return player
+		}
+		func stop() {}
+	}
+
+	final class FakePlayer: Input.HapticPlayerControl {
+		var sent = 0
+		func send(_ steps: [(Float, TimeInterval)]) { sent += 1 }
+		func stop() {}
+	}
+
+	@MainActor
+	static func hapticChannelFailing() throws {
+		let engine = FakeEngine()
+		engine.error = NSError(domain: "com.apple.CoreHaptics", code: -4810)
+		nonisolated(unsafe) var logs: [String] = []
+		let channel = Input.HapticChannel(engine: engine, log: { logs.append($0) })
+		let queue = DispatchQueue(label: "test.haptics")
+		queue.sync {
+			channel.start(on: queue)
+			for i in 0..<500 {
+				channel.rumble = Float(i % 3) / 2
+				channel.send([(channel.level, 0)])
+			}
+		}
+		try expectEqual(engine.starts, 1, "one start attempt for 500 send calls")
+		try expectEqual(channel.startAttempts, 1)
+		try expectEqual(logs.count, 1, "one log line")
+		try expect(logs.first?.contains("CoreHaptics -4810") == true, "domain and code in \(logs)")
+		try expect(!channel.isPlaying)
+		// A stop does not start a failed channel again
+		queue.sync { channel.engineStopped() }
+		try expectEqual(engine.starts, 1)
+		// Resets: one new start, no new log line
+		queue.sync {
+			channel.engineReset()
+			channel.engineReset()
+			channel.engineReset()
+			channel.send([(1, 0)])
+		}
+		try expectEqual(engine.starts, 2, "one start after the resets")
+		try expectEqual(logs.count, 1)
+		queue.sync { channel.stop() }
+	}
+
+	@MainActor
+	static func hapticChannelWorking() throws {
+		let engine = FakeEngine()
+		nonisolated(unsafe) var logs: [String] = []
+		let channel = Input.HapticChannel(engine: engine, log: { logs.append($0) })
+		let queue = DispatchQueue(label: "test.haptics")
+		queue.sync {
+			channel.start(on: queue)
+			channel.send([(0.5, 0)])
+			channel.send([])
+		}
+		try expectEqual(engine.starts, 1)
+		try expectEqual(engine.player.sent, 1, "steps reach the player; empty steps do not")
+		// The system stops the engine: the stopped handler starts it again
+		queue.sync { channel.engineStopped() }
+		try expectEqual(engine.starts, 2)
+		try expect(channel.isPlaying)
+		// A reset starts it again too, any number of times
+		queue.sync { channel.engineReset(); channel.engineReset() }
+		try expectEqual(engine.starts, 4)
+		try expect(logs.isEmpty, "\(logs)")
+		// After stop, nothing starts
+		queue.sync { channel.stop(); channel.engineStopped(); channel.engineReset() }
+		try expectEqual(engine.starts, 4)
+		try expect(engine.reset == nil, "stop clears the handlers")
 	}
 }

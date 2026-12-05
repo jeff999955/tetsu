@@ -391,45 +391,119 @@ extension Input {
 		}
 	}
 
-	// MARK: - Haptic channel
+	// MARK: - Start rule (pure, tested)
 
-	/// One Core Haptics engine with a looping continuous player. Its intensity control
-	/// follows `level`. Used on the feedback queue only.
-	final class HapticChannel: @unchecked Sendable {
-		private let engine: CHHapticEngine
-		private var player: CHHapticAdvancedPatternPlayer?
-		private var stopped = false
-		private var lastStartAttempt: TimeInterval = -.infinity
-		/// 0...1 from the console's rumble.
-		var rumble: Float = 0
-		/// 0...1 from the last haptics window.
-		var haptic: Float = 0
-		var level: Float { max(rumble, haptic) }
+	/// When a `HapticChannel` may start its engine (task HP). iPadOS 27 fails every Core
+	/// Haptics engine on the DualSense (D5), and Core Haptics logs each failed start itself.
+	/// So a failed channel stays failed: `send` never starts it again. A new channel comes
+	/// with the next `attach` or `streamStarted`.
+	struct HapticStartGate {
+		/// The last start failed.
+		private(set) var failed = false
+		/// The failure was logged (once per channel).
+		private(set) var logged = false
+		/// The engine reset gave its one new start after a failure.
+		private(set) var resetRetryUsed = false
 
-		init(engine: CHHapticEngine) {
-			self.engine = engine
+		/// A start from `start(on:)` or after the engine stopped.
+		var mayStart: Bool { !failed }
+
+		/// The engine was reset. Returns true if the channel may try a start: always if it
+		/// did not fail, else one time per channel.
+		mutating func engineReset() -> Bool {
+			guard failed else { return true }
+			guard !resetRetryUsed else { return false }
+			resetRetryUsed = true
+			return true
 		}
 
-		func start(on queue: DispatchQueue) {
+		mutating func startSucceeded() {
+			failed = false
+		}
+
+		/// A start failed. Returns true if this failure must be logged (the first one).
+		mutating func startFailed() -> Bool {
+			failed = true
+			guard !logged else { return false }
+			logged = true
+			return true
+		}
+
+		/// "CoreHaptics -4810" for an error of the domain "com.apple.CoreHaptics".
+		static func describe(_ error: any Error) -> String {
+			let e = error as NSError
+			let domain = e.domain.hasPrefix("com.apple.") ? String(e.domain.dropFirst("com.apple.".count)) : e.domain
+			return "\(domain) \(e.code)"
+		}
+	}
+
+	// MARK: - Engine access
+
+	/// What a `HapticChannel` uses of a haptic engine. `CoreHapticsEngine` in the app; a
+	/// stand-in in the tests.
+	protocol HapticEngineControl: AnyObject {
+		/// `reset` and `stopped` run on any thread.
+		func setHandlers(reset: @escaping @Sendable () -> Void, stopped: @escaping @Sendable (Int) -> Void)
+		func clearHandlers()
+		/// Starts the engine and a looping continuous player at intensity `level`.
+		func startPlayer(level: Float) throws -> any HapticPlayerControl
+		func stop()
+	}
+
+	protocol HapticPlayerControl: AnyObject {
+		/// Intensity steps (value, seconds from now).
+		func send(_ steps: [(Float, TimeInterval)])
+		func stop()
+	}
+
+	/// `HapticEngineControl` on a `CHHapticEngine`.
+	final class CoreHapticsEngine: HapticEngineControl {
+		private let engine: CHHapticEngine
+
+		init(_ engine: CHHapticEngine) {
+			self.engine = engine
 			engine.playsHapticsOnly = true
 			engine.isAutoShutdownEnabled = false
-			engine.resetHandler = { [weak self] in
-				queue.async { [weak self] in
-					self?.player = nil
-					self?.startPlayer()
-				}
-			}
-			engine.stoppedHandler = { [weak self] reason in
-				queue.async { [weak self] in self?.player = nil }
-				Input.log.info("GameController: haptic engine stopped (\(reason.rawValue))")
-			}
-			startPlayer()
 		}
 
-		/// Sends intensity steps (value, seconds from now).
+		func setHandlers(reset: @escaping @Sendable () -> Void, stopped: @escaping @Sendable (Int) -> Void) {
+			engine.resetHandler = reset
+			engine.stoppedHandler = { stopped($0.rawValue) }
+		}
+
+		func clearHandlers() {
+			engine.resetHandler = {}
+			engine.stoppedHandler = { _ in }
+		}
+
+		func startPlayer(level: Float) throws -> any HapticPlayerControl {
+			try engine.start()
+			let event = CHHapticEvent(eventType: .hapticContinuous, parameters: [
+				CHHapticEventParameter(parameterID: .hapticIntensity, value: 1),
+				CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.5),
+			], relativeTime: 0, duration: 30)
+			let pattern = try CHHapticPattern(events: [event], parameters: [])
+			let player = try engine.makeAdvancedPlayer(with: pattern)
+			player.loopEnabled = true
+			try player.start(atTime: CHHapticTimeImmediate)
+			try player.sendParameters([CHHapticDynamicParameter(parameterID: .hapticIntensityControl,
+				value: level, relativeTime: 0)], atTime: CHHapticTimeImmediate)
+			return CoreHapticsPlayer(player)
+		}
+
+		func stop() {
+			engine.stop(completionHandler: nil)
+		}
+	}
+
+	final class CoreHapticsPlayer: HapticPlayerControl {
+		private let player: CHHapticAdvancedPatternPlayer
+
+		init(_ player: CHHapticAdvancedPatternPlayer) {
+			self.player = player
+		}
+
 		func send(_ steps: [(Float, TimeInterval)]) {
-			if player == nil { startPlayer() }
-			guard let player, !steps.isEmpty else { return }
 			let parameters = steps.map {
 				CHHapticDynamicParameter(parameterID: .hapticIntensityControl, value: $0.0, relativeTime: $0.1)
 			}
@@ -437,35 +511,92 @@ extension Input {
 		}
 
 		func stop() {
-			stopped = true
-			engine.resetHandler = {}
-			engine.stoppedHandler = { _ in }
-			try? player?.stop(atTime: CHHapticTimeImmediate)
-			player = nil
-			engine.stop(completionHandler: nil)
+			try? player.stop(atTime: CHHapticTimeImmediate)
+		}
+	}
+
+	// MARK: - Haptic channel
+
+	/// One haptic engine with a looping continuous player. Its intensity control follows
+	/// `level`. Used on the feedback queue only.
+	///
+	/// Start rule (`HapticStartGate`): `start(on:)` starts the player one time. A stopped
+	/// engine starts again from its stopped handler; a reset engine from its reset handler.
+	/// `send` never starts the player. After a failure the channel stays silent and logs one
+	/// line with the error domain and code.
+	final class HapticChannel: @unchecked Sendable {
+		private let engine: any HapticEngineControl
+		private let log: (String) -> Void
+		private var player: (any HapticPlayerControl)?
+		private var stopped = false
+		private(set) var gate = HapticStartGate()
+		/// Start attempts (tests).
+		private(set) var startAttempts = 0
+		/// 0...1 from the console's rumble.
+		var rumble: Float = 0
+		/// 0...1 from the last haptics window.
+		var haptic: Float = 0
+		var level: Float { max(rumble, haptic) }
+
+		init(engine: any HapticEngineControl, log: @escaping (String) -> Void = { Input.log.error($0) }) {
+			self.engine = engine
+			self.log = log
 		}
 
-		/// Starts the engine and the player; at most once a second after a failure.
-		private func startPlayer() {
-			guard !stopped, player == nil else { return }
-			let now = ProcessInfo.processInfo.systemUptime
-			guard now - lastStartAttempt >= 1 else { return }
-			lastStartAttempt = now
+		convenience init(engine: CHHapticEngine) {
+			self.init(engine: CoreHapticsEngine(engine))
+		}
+
+		var isPlaying: Bool { player != nil }
+
+		func start(on queue: DispatchQueue) {
+			engine.setHandlers(reset: { [weak self] in
+				queue.async { [weak self] in self?.engineReset() }
+			}, stopped: { [weak self] reason in
+				Input.log.info("GameController: haptic engine stopped (\(reason))")
+				queue.async { [weak self] in self?.engineStopped() }
+			})
+			startPlayer()
+		}
+
+		/// Sends intensity steps (value, seconds from now). Does nothing without a player.
+		func send(_ steps: [(Float, TimeInterval)]) {
+			guard let player, !steps.isEmpty else { return }
+			player.send(steps)
+		}
+
+		func stop() {
+			stopped = true
+			engine.clearHandlers()
+			player?.stop()
+			player = nil
+			engine.stop()
+		}
+
+		/// The engine's reset handler (on the queue): one new start, by the gate's rule.
+		func engineReset() {
+			player = nil
+			guard !stopped, gate.engineReset() else { return }
+			startPlayer(afterReset: true)
+		}
+
+		/// The engine's stopped handler (on the queue): start again if it did not fail.
+		func engineStopped() {
+			player = nil
+			startPlayer()
+		}
+
+		/// Starts the engine and the player if the gate allows it.
+		private func startPlayer(afterReset: Bool = false) {
+			guard !stopped, player == nil, afterReset || gate.mayStart else { return }
+			startAttempts += 1
 			do {
-				try engine.start()
-				let event = CHHapticEvent(eventType: .hapticContinuous, parameters: [
-					CHHapticEventParameter(parameterID: .hapticIntensity, value: 1),
-					CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.5),
-				], relativeTime: 0, duration: 30)
-				let pattern = try CHHapticPattern(events: [event], parameters: [])
-				let player = try engine.makeAdvancedPlayer(with: pattern)
-				player.loopEnabled = true
-				try player.start(atTime: CHHapticTimeImmediate)
-				try player.sendParameters([CHHapticDynamicParameter(parameterID: .hapticIntensityControl,
-					value: level, relativeTime: 0)], atTime: CHHapticTimeImmediate)
-				self.player = player
+				player = try engine.startPlayer(level: level)
+				gate.startSucceeded()
 			} catch {
-				Input.log.error("GameController: haptic player failed: \(error.localizedDescription)")
+				if gate.startFailed() {
+					log("GameController: haptic player failed (\(HapticStartGate.describe(error))), haptics off for this controller until the next stream: \(error.localizedDescription)")
+				}
 			}
 		}
 	}
