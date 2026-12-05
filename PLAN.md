@@ -21,7 +21,7 @@ by sideloading. No App Store. Step 7 holds the open points.
 | `lib/` | The protocol core in plain C. |
 | `test/` | Unit tests over `lib/`: 121 of 121. |
 | `cli/` | Headless client. |
-| `macos/` | The SwiftUI app `ChiakiMac.app`, its Metal renderer and its tests. |
+| `macos/` | The SwiftUI app `Tetsu.app` (Mac and iPad), its Metal renderer and its tests. |
 
 The macOS build uses Homebrew's libraries (OpenSSL, SDL2, speexdsp). opus comes from `cmake/Dependencies.cmake`
 (CPM.cmake, pinned archives with SHA-256). `docs/ARCHITECTURE.md` describes the code.

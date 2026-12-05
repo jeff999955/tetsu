@@ -3,7 +3,7 @@
 Written 2026-12-05. Owner decisions: PLAN §4 "Distribution" and PLAN Step 7 (DEC-701 to DEC-705).
 Plan number 7.
 
-Status: **reviewed** (2026-12-05). DEC-705 to DEC-709 given. Ready for wave 1.
+Status: **all tasks merged** (2026-12-06). Integration: `121 of 121`, `139 of 139 macOS tests passed`; ad-hoc `scripts/release-macos.sh` passes (0 Homebrew links, strict signature valid). Waiting for the owner: CHECKLIST.md.
 
 The goal: anyone can download **Tetsu** for the Mac (a notarized DMG) and the iPad (an `.ipa`),
 and get its full source. The app is open source under AGPL-3.0.
@@ -143,6 +143,8 @@ docs/RELEASING.md          the owner's release steps (TSK-704)
 | RSK-701 | Hardened runtime blocks the microphone without `com.apple.security.device.audio-input`. TSK-702 adds it; the owner tests the mic (CHECKLIST 2.4). |
 | RSK-702 | A missed Homebrew library makes the app crash on other Macs. TSK-702 checks with `otool -L`; the owner tests on a Mac user without Homebrew (CHECKLIST 2.1). |
 | RSK-703 | New signature and bundle ID: macOS asks again for Local Network and Microphone. Expected; CHECKLIST 2.2. |
+| RSK-704 | Static OpenSSL keeps Homebrew's built-in paths (OPENSSLDIR). On a Mac with Homebrew openssl@3, libcrypto may read that Mac's `openssl.cnf`. Low impact; noted by TSK-702. |
+| RSK-705 | `scripts/release-ipados.sh -a` (ad-hoc) and `-m` are not tested end to end: they need the owner's team. |
 
 ## 10. IDs
 
@@ -161,7 +163,7 @@ docs/RELEASING.md          the owner's release steps (TSK-704)
 | DEC-701 – DEC-709 | §7 |
 | OPN-701 – OPN-704 | PLAN.md Step 7 (all closed) |
 | OPN-705 – OPN-708 | §8 |
-| RSK-701 – RSK-703 | §9 |
+| RSK-701 – RSK-705 | §9 |
 
 ## 11. Checks that only the owner can do
 

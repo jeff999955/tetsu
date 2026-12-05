@@ -77,14 +77,19 @@ for macOS, iOS and iPadOS. Read these first:
   - After the remote-play removal: **113 of 113** (49 functions).
   - After Steps 4b and 4c (Qt and FFmpeg removed, 2026-12-04): **121 of 121**, and
     **85 of 85 macOS tests passed**.
+  - After Step 5 (iPadOS) and TSK-701 (Tetsu, 2026-12-06): **121 of 121**, and
+    **139 of 139 macOS tests passed**.
   - The macOS app tests (`chiaki-macos-tests`) print `N of N macOS tests passed`.
   - A task file states the count its branch must reach. A different count is a failure to
     investigate, not to explain away.
-- The app is `ChiakiMac.app`. It runs unsigned from the build tree.
+- The app is `Tetsu.app` (bundle ID `com.yangchetseng.tetsu`). It runs unsigned from the build tree.
+  The CMake target names stay `ChiakiMac` and `ChiakiPad`.
+- Starting the app writes AppKit window keys into `com.yangchetseng.tetsu`, even with a test
+  domain. Start it only when a check needs it.
 - Always start it with a test settings domain. Do not use the owner's settings:
   ```sh
   CHIAKI_MAC_SETTINGS_SUITE=com.chiaki.ChiakiMac.test-<name> \
-    build-<name>/macos/ChiakiMac.app/Contents/MacOS/ChiakiMac
+    build-<name>/macos/Tetsu.app/Contents/MacOS/Tetsu
   ```
 - Its log goes to the terminal. Read the log for errors after each change in `macos/`.
 - Do not install system packages (Homebrew) without the owner's approval. Report what is
@@ -97,7 +102,7 @@ for macOS, iOS and iPadOS. Read these first:
   libraries come from Homebrew (`scripts/build-macos.sh -h`).
 - Home network only: remote play over the internet is being removed. Players outside the
   home use their own VPN and a manual host.
-- `lib/` is plain C and stays C. `macos/` is the only app: `ChiakiMac.app`, in SwiftUI.
+- `lib/` is plain C and stays C. `macos/` is the only app: `Tetsu.app` (Mac and iPad), in SwiftUI.
   `cli/` is a small command-line tool over `lib/`.
 - The app keeps the old settings key names in `UserDefaults` (for example
   `settings.bitrate_local_ps5`). Do not rename them.
@@ -116,7 +121,7 @@ Use these rules for reports, documents, plans and pages that the owner reads.
 
 **Paths and commands.**
 - Give every path as an absolute real path (for example
-  `/Users/nl/Documents/chiaki-ng-TSK-615/build-TSK-615/macos/ChiakiMac.app`). The owner does not
+  `/Users/nl/Documents/chiaki-ng-TSK-615/build-TSK-615/macos/Tetsu.app`). The owner does not
   know your working directory.
 - Write commands so the owner can paste them from any folder: absolute paths, or a
   `cd /absolute/path &&` prefix.
