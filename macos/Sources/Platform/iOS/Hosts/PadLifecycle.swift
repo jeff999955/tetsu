@@ -17,7 +17,7 @@ extension Session {
 	@discardableResult
 	static func stopStreamInBackground(_ phase: ScenePhase, navigator: any AppNavigating) -> Bool {
 		guard phase == .background, navigator.isStreaming else { return false }
-		AppLog.app.info("ChiakiPad went to the background: the stream stops")
+		AppLog.app.info("Tetsu went to the background: the stream stops")
 		navigator.endStream(sleep: false)
 		return true
 	}

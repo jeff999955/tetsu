@@ -17,9 +17,10 @@ enum CoreTests {
 		TestCase("arrays: write and read back", arraysRoundTrip),
 		TestCase("suite from CHIAKI_MAC_SETTINGS_SUITE", suiteFromEnvironment),
 		TestCase("lib/ links: version and error string", libLinks),
+		TestCase("versions: Tetsu 1.0.0, lib/ 1.10.1 (CON-703)", versions),
 		TestCase("key names: each captured name maps back to its key", keyNamesRoundTrip),
 		TestCase("key names: each default key maps to its button", keyNamesDefaults),
-		TestCase("log folder: Application Support/ChiakiMac/log", logDirectoryPath),
+		TestCase("log folder: Application Support/Tetsu/log", logDirectoryPath),
 	]
 
 	// MARK: Helpers
@@ -276,7 +277,8 @@ enum CoreTests {
 		try expectEqual(SettingsStore.suiteOverride(["CHIAKI_MAC_SETTINGS_SUITE": TestEnvironment.scratchSuite]), TestEnvironment.scratchSuite)
 		let store = SettingsStore.fromEnvironment(["CHIAKI_MAC_SETTINGS_SUITE": TestEnvironment.scratchSuite])
 		try expectEqual(store.suiteName, TestEnvironment.scratchSuite)
-		try expectEqual(SettingsStore.defaultSuiteName, "com.chiaki.ChiakiMac")
+		try expectEqual(SettingsStore.defaultSuiteName, "com.yangchetseng.tetsu")
+		try expectEqual(SettingsStore.previousSuiteName, "com.chiaki.ChiakiMac")
 	}
 
 	@MainActor
@@ -284,6 +286,12 @@ enum CoreTests {
 		try expect(!LibInfo.version.isEmpty)
 		try expectEqual(LibInfo.successString, "Success")
 		try expect(LibInfo.initialize())
+	}
+
+	/// The app has its own version (DEC-707); lib/ keeps CHIAKI_VERSION.
+	static func versions() throws {
+		try expectEqual(LibInfo.appVersion, "1.0.0")
+		try expectEqual(LibInfo.version, "1.10.1")
 	}
 
 	// MARK: Shared helpers (task TSK-208)
@@ -334,7 +342,7 @@ enum CoreTests {
 
 	static func logDirectoryPath() throws {
 		let url = SettingsStore.logDirectory
-		try expect(url.path.hasSuffix("Library/Application Support/ChiakiMac/log"), url.path)
+		try expect(url.path.hasSuffix("Library/Application Support/Tetsu/log"), url.path)
 		try expect(url.hasDirectoryPath, "a folder URL")
 	}
 }

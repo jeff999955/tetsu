@@ -141,7 +141,7 @@ extension Session {
 			let layerPointer = Unmanaged.passUnretained(metalLayer).toOpaque()
 			guard let r = chiaki_mtl_renderer_create(layerPointer, &mp, log.pointer) else {
 				AppLog.app.error("chiaki_mtl_renderer_create failed")
-				FileHandle.standardError.write(Data("[ChiakiMac] [E] chiaki_mtl_renderer_create failed\n".utf8))
+				FileHandle.standardError.write(Data("[Tetsu] [E] chiaki_mtl_renderer_create failed\n".utf8))
 				return
 			}
 			metalRenderer = r

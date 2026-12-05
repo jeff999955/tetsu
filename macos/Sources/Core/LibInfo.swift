@@ -5,6 +5,10 @@ public enum LibInfo {
 	/// CHIAKI_VERSION of the build, for example "1.10.1".
 	public static let version: String = CHIAKI_VERSION
 
+	/// TETSU_VERSION of the build: the version of the app Tetsu, for example "1.0.0" (CON-703).
+	/// The bundle version keys hold the same value.
+	public static let appVersion: String = TETSU_VERSION
+
 	/// chiaki_error_string(CHIAKI_ERR_SUCCESS): a real call into lib/.
 	public static var successString: String {
 		String(cString: chiaki_error_string(CHIAKI_ERR_SUCCESS))

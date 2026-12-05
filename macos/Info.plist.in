@@ -6,14 +6,16 @@
 	<string>English</string>
 	<key>CFBundleExecutable</key>
 	<string>${MACOSX_BUNDLE_EXECUTABLE_NAME}</string>
+	<key>CFBundleIconFile</key>
+	<string>${MACOSX_BUNDLE_ICON_FILE}</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.chiaki.ChiakiMac</string>
+	<string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>ChiakiMac</string>
+	<string>Tetsu</string>
 	<key>CFBundleDisplayName</key>
-	<string>ChiakiMac</string>
+	<string>Tetsu</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -29,8 +31,8 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>ChiakiMac finds and connects to your PlayStation on the local network.</string>
+	<string>Tetsu finds and connects to your PlayStation on the local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>For mic support, chiaki-ng requires access to your microphone.</string>
+	<string>For mic support, Tetsu requires access to your microphone.</string>
 </dict>
 </plist>

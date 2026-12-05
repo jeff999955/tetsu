@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- ChiakiPad.app (docs/ipados/README.md, contract C3). macos/CMakeLists.txt fills the ${...}
+<!-- Tetsu.app for the iPad (target ChiakiPad; docs/ipados/README.md, contract C3; docs/distribution/, CON-701). macos/CMakeLists.txt fills the ${...}
      values. UIDeviceFamily (iPad only) comes from the TARGETED_DEVICE_FAMILY build setting.
      UIFileSharingEnabled and LSSupportsOpeningDocumentsInPlace show the Documents folder in
      Finder and in Files: the owner copies the profile exported by the Mac app there (C7). -->
@@ -15,9 +15,9 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>ChiakiPad</string>
+	<string>Tetsu</string>
 	<key>CFBundleDisplayName</key>
-	<string>ChiakiPad</string>
+	<string>Tetsu</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -51,9 +51,9 @@
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>ChiakiPad finds and connects to your PlayStation on the local network.</string>
+	<string>Tetsu finds and connects to your PlayStation on the local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>For mic support, chiaki-ng requires access to your microphone.</string>
+	<string>For mic support, Tetsu requires access to your microphone.</string>
 	<!-- Game Mode (task F1). iPadOS turns on Game Mode only for an app in the games category
 	     that declares Game Mode support. The DualSense uses the ExtendedGamepad profile. -->
 	<key>LSApplicationCategoryType</key>

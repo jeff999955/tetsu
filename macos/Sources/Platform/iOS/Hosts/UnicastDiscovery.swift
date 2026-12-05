@@ -1,7 +1,7 @@
 // Discovery without broadcast on iPadOS (docs/ipados/README.md, contract CON-606).
 //
 // iPadOS gives an app UDP broadcast and multicast only with the Apple entitlement
-// com.apple.developer.networking.multicast. ChiakiPad does not have it. So discovery sends
+// com.apple.developer.networking.multicast. Tetsu on the iPad does not have it. So discovery sends
 // no broadcast: it sends a unicast probe to the address of each manual host. A manual host
 // then shows its state (ready, standby), and a wakeup packet goes to that address.
 

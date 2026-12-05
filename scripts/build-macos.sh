@@ -1,5 +1,5 @@
 #!/bin/bash
-# Configure, build and test chiaki-ng on macOS arm64 with Homebrew dependencies.
+# Configure, build and test lib/ and the Tetsu app (macos/) on macOS arm64 with Homebrew dependencies.
 # This is the BASELINE.md C3 recipe. Step 5 of PLAN.md replaces Homebrew with a fork-built, pinned dependency set.
 #
 # Usage: scripts/build-macos.sh [options]
@@ -24,11 +24,11 @@
 # The script creates .venv with Python protobuf matched to protoc (see BASELINE.md §8).
 #
 # Running the app after a successful build (default build dir shown):
-#   open build/macos/ChiakiMac.app                       # like double-clicking it in Finder
-#   build/macos/ChiakiMac.app/Contents/MacOS/ChiakiMac   # in the terminal, logs go to stdout
+#   open build/macos/Tetsu.app                       # like double-clicking it in Finder
+#   build/macos/Tetsu.app/Contents/MacOS/Tetsu       # in the terminal, logs go to stdout
 #   CHIAKI_MAC_SETTINGS_SUITE=com.chiaki.ChiakiMac.test \
-#     build/macos/ChiakiMac.app/Contents/MacOS/ChiakiMac   # native app on a test settings domain
-# With -x, the Xcode app is in build-xcode/macos/<Config>/ChiakiMac.app.
+#     build/macos/Tetsu.app/Contents/MacOS/Tetsu     # native app on a test settings domain
+# With -x, the Xcode app is in build-xcode/macos/<Config>/Tetsu.app (scheme ChiakiMac).
 # The app is not deployed: it links Homebrew's libraries in place and runs only on this Mac.
 # To use the PS5, first register it in the app (Add console > PIN from the PS5's
 # Settings > System > Remote Play > Pair Device). macOS asks for Local Network access on
@@ -135,11 +135,11 @@ if (( xcode )); then
 
 ==> Xcode project ready: $project
 
-Open it in Xcode, then pick the ChiakiMac scheme:
+Open it in Xcode, then pick the ChiakiMac scheme (it builds Tetsu.app):
   open "$project"
 Or build it in the terminal:
   xcodebuild -project "$project" -scheme ChiakiMac -configuration $build_type build
-The app is then in $build_dir/macos/$build_type/ChiakiMac.app.
+The app is then in $build_dir/macos/$build_type/Tetsu.app.
 Make new files on disk, not with Xcode's New File menu: the next CMake run drops them.
 EOF
 	exit 0
@@ -157,7 +157,7 @@ if (( run_tests )); then
 	fi
 fi
 
-app="$build_dir/macos/ChiakiMac.app"
+app="$build_dir/macos/Tetsu.app"
 if [[ -d "$app" ]]; then
 	cat <<EOF
 
@@ -167,7 +167,7 @@ Run it:
   # Launch like a normal app
   open "$app"
   # Launch in this terminal, with logs
-  "$app/Contents/MacOS/ChiakiMac"
+  "$app/Contents/MacOS/Tetsu"
 
 First run: allow Local Network access when macOS asks, then add your PS5 and
 pair it with the PIN from PS5 Settings > System > Remote Play > Pair Device.

@@ -14,7 +14,7 @@ extension Session {
 	@MainActor
 	enum QuitAlert {
 		static func message(for reason: StreamQuitReason) -> String {
-			var m = "Chiaki Session has quit:\n" + reason.description
+			var m = "Tetsu Session has quit:\n" + reason.description
 			if let text = reason.message, !text.isEmpty {
 				m += "\nReason: \"\(text)\""
 			}

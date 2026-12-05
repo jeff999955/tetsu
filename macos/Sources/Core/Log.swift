@@ -4,7 +4,7 @@ import CChiaki
 
 /// Swift-side loggers of the app.
 public enum AppLog {
-	public static let subsystem = "com.chiaki.ChiakiMac"
+	public static let subsystem = "com.yangchetseng.tetsu"
 	public static let app = Logger(subsystem: subsystem, category: "app")
 	public static let lib = Logger(subsystem: subsystem, category: "lib")
 }
