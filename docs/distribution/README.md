@@ -3,7 +3,7 @@
 Written 2026-12-05. Owner decisions: PLAN §4 "Distribution" and PLAN Step 7 (DEC-701 to DEC-705).
 Plan number 7.
 
-Status: **draft, for owner review.** No task has started.
+Status: **reviewed** (2026-12-05). DEC-706 to DEC-709 given. Open: the copyright name (DEC-709). No task has started.
 
 The goal: anyone can download **Tetsu** for the Mac (a notarized DMG) and the iPad (an `.ipa`),
 and get its full source. The app is open source under AGPL-3.0.
@@ -94,7 +94,7 @@ docs/RELEASING.md          the owner's release steps (TSK-704)
   `LibInfo.version` stays `CHIAKI_VERSION`.
 - **CON-704. Legal notices in the app.** The About screen shows: "Tetsu", its version, the
   copyright line, "Based on chiaki-ng by Street Pea and Chiaki by Florian Märkl", the AGPL-3.0
-  notice, the no-warranty text, and the source URL `https://github.com/jeff999955/chiaki-apple`
+  notice, the no-warranty text, and the source URL `https://github.com/jeff999955/tetsu`
   (DEC-709). Each is required (AGPL §5, §13). The same About screen exists on the iPad.
 - **CON-705. Settings domain.** Per DEC-706. The iPad keeps `Bundle.main.bundleIdentifier` as its domain.
 - **CON-706. Release scripts.** They read secrets only from the environment:
@@ -122,10 +122,10 @@ docs/RELEASING.md          the owner's release steps (TSK-704)
 | DEC-703 | (PLAN.md) The app name is Tetsu. |
 | DEC-704 | (PLAN.md) The Mac app is notarized with a paid Apple Developer account. |
 | DEC-705 | The bundle ID is `com.yangchetseng.tetsu`, one ID for the Mac and the iPad (2026-12-05). The iPad app is a new app: the owner pairs the PS5 again once. |
-| DEC-706 | **Open: OPN-705.** Mac settings domain. |
-| DEC-707 | **Open: OPN-706.** App version. |
-| DEC-708 | **Open: OPN-707.** App icon. |
-| DEC-709 | **Open: OPN-708.** Source URL and copyright name in the About screen. |
+| DEC-706 | Mac settings: the new domain is `com.yangchetseng.tetsu`. Copy `com.chiaki.ChiakiMac` once; never change the old domain (2026-12-05). |
+| DEC-707 | Tetsu **1.0.0**. `lib/` keeps `CHIAKI_VERSION` 1.10.1, shown in the About screen (2026-12-05). |
+| DEC-708 | The owner gives a 1024x1024 PNG. Until then TSK-701 ships the fallback (鉄 on a dark square) from a script; the PNG replaces one source file later (2026-12-05). |
+| DEC-709 | Rename the GitHub repo to `tetsu` first. Source URL: `https://github.com/jeff999955/tetsu`. Copyright name: **open** (2026-12-05). |
 
 ## 8. Open points for the review
 
