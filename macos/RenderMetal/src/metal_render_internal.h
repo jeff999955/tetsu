@@ -248,10 +248,13 @@ ChiakiMtlScalePath chiaki_mtl_renderer_last_scale_path(ChiakiMtlRenderer *r);
 bool chiaki_mtl_super_resolution_supported(void);
 
 /* The super resolution of the last new frame that the renderer applied (use_frame): true if
- * the frame went through it. *out_w and *out_h get the size of the current frame (the output
- * of the super resolution, or the source size without it), *ms the processing time (0 without
- * it). Any pointer may be NULL. Call it on the thread that draws (the offscreen tests). */
-bool chiaki_mtl_renderer_last_super_resolution(ChiakiMtlRenderer *r, uint32_t *out_w, uint32_t *out_h, double *ms);
+ * the frame went through it. *out_w and *out_h get the picture size of the current frame (the
+ * output of the super resolution without its padding, or the source size without it), *ms the
+ * processing time with the padding copy (0 without it), *pad_ms the padding copy alone (0 for
+ * a source that needs none). Any pointer may be NULL. Call it on the thread that draws (the
+ * offscreen tests). */
+bool chiaki_mtl_renderer_last_super_resolution(ChiakiMtlRenderer *r, uint32_t *out_w, uint32_t *out_h, double *ms,
+	double *pad_ms);
 
 /* A new CAMetalLayer (retained, not in a window) for the layer path test. */
 void *chiaki_mtl_test_layer_create(void);

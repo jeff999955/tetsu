@@ -44,10 +44,14 @@
  *   error:). Frames that come meanwhile wait in the pending slot, where the newest wins: at
  *   most one frame is in the processor. Frames never wait on the main thread.
  * - Fallback to MetalFX, logged once per reason: no API in this SDK (the iOS Simulator), not
- *   supported on this device, a source over the maximum size or with a width or height that
- *   is not a multiple of 16, a pixel format that the scaler does not take (10 bit, full
- *   range), a session that does not start. A frame that fails is drawn without super
+ *   supported on this device, a source over the maximum size, a pixel format that the scaler
+ *   does not take (10 bit, full range), a session that does not start. A frame that fails is drawn without super
  *   resolution, and super resolution stays off for the stream.
+ * - The scaler fails on sources whose width or height is not a multiple of 16 (960x540,
+ *   640x360; task SR2). Such a frame is copied (CPU, edge replication) into a padded buffer;
+ *   the output keeps the padding, and the mapped frame's width and height (the picture) are
+ *   smaller than its textures (tex_width, tex_height). The geometry uses the picture size,
+ *   the texture coordinates the texture size: the padding is never drawn.
  * - Every 5 s with super resolution, the log gets "Metal renderer: stats sr <mean> ms".
  *
  * Threads (C3, as C4 of docs/native-macos-ui/README.md):
@@ -175,7 +179,8 @@ typedef struct chiaki_mtl_mapped_t
 	CVPixelBufferRef buffer;
 	CVMetalTextureRef luma;
 	CVMetalTextureRef chroma;
-	uint32_t width, height;
+	uint32_t width, height;         /* the picture: the frame, or the crop of a padded frame */
+	uint32_t tex_width, tex_height; /* the luma plane (texture coordinates are relative to it) */
 	unsigned bit_depth;
 	ChiakiVideoColor color;
 	uint64_t arrival_us; /* 0 once the frame was presented */
@@ -211,12 +216,14 @@ typedef enum chiaki_mtl_sr_state_t
 @public
 	uint32_t in_w, in_h;
 	float factor;
+	bool padded;            /* in_w x in_h is the source padded to multiples of 16 */
 	_Atomic int state;      /* ChiakiMtlSrState */
 	_Atomic bool cancelled; /* the render thread no longer wants it: do not start */
 	bool started;           /* render thread: the start is on sr_queue */
 	NSString *error;
 	double start_ms;
-	CVPixelBufferPoolRef pool;
+	CVPixelBufferPoolRef pool;     /* destination buffers */
+	CVPixelBufferPoolRef src_pool; /* padded source buffers (only for a padded source) */
 	uint32_t out_w, out_h;
 #if CHIAKI_MTL_HAS_VT_SR
 	VTLowLatencySuperResolutionScalerConfiguration *config;
@@ -231,6 +238,8 @@ typedef enum chiaki_mtl_sr_state_t
 {
 	if(pool)
 		CVPixelBufferPoolRelease(pool);
+	if(src_pool)
+		CVPixelBufferPoolRelease(src_pool);
 }
 
 @end
@@ -296,6 +305,7 @@ typedef enum chiaki_mtl_sr_state_t
 	int64_t sr_pts;                /* presentation time stamps of the processor frames */
 	bool sr_last_applied;          /* the last new frame went through it */
 	double sr_last_ms;
+	double sr_last_pad_ms;         /* the padding copy of the last frame, part of sr_last_ms */
 	double sr_sum_ms, sr_max_ms;   /* stats since sr_window_us */
 	uint32_t sr_count;
 	uint64_t sr_window_us;
@@ -451,8 +461,11 @@ static unsigned bit_depth_of(OSType fmt)
 	}
 }
 
-/* Maps the planes of frame into out. Takes ownership of frame. */
-static bool map_frame(ChiakiMtlRendererObj *o, ChiakiVideoFrame *frame, uint64_t arrival_us, ChiakiMtlMapped *out)
+/* Maps the planes of frame into out. Takes ownership of frame. content_w x content_h is the
+ * picture at the top left of the frame (a padded super resolution output); 0 means the whole
+ * frame. */
+static bool map_frame(ChiakiMtlRendererObj *o, ChiakiVideoFrame *frame, uint64_t arrival_us,
+	uint32_t content_w, uint32_t content_h, ChiakiMtlMapped *out)
 {
 	memset(out, 0, sizeof(*out));
 	CVPixelBufferRef buf = frame->pixel_buffer;
@@ -481,13 +494,15 @@ static bool map_frame(ChiakiMtlRendererObj *o, ChiakiVideoFrame *frame, uint64_t
 	chiaki_video_frame_release(frame);
 
 	out->bit_depth = depth;
-	out->width = (uint32_t)CVPixelBufferGetWidthOfPlane(buf, 0);
-	out->height = (uint32_t)CVPixelBufferGetHeightOfPlane(buf, 0);
+	out->tex_width = (uint32_t)CVPixelBufferGetWidthOfPlane(buf, 0);
+	out->tex_height = (uint32_t)CVPixelBufferGetHeightOfPlane(buf, 0);
+	out->width = content_w && content_w <= out->tex_width ? content_w : out->tex_width;
+	out->height = content_h && content_h <= out->tex_height ? content_h : out->tex_height;
 	out->arrival_us = arrival_us;
 	const MTLPixelFormat luma_fmt = depth == 8 ? MTLPixelFormatR8Unorm : MTLPixelFormatR16Unorm;
 	const MTLPixelFormat chroma_fmt = depth == 8 ? MTLPixelFormatRG8Unorm : MTLPixelFormatRG16Unorm;
 	CVReturn rl = CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, o->texture_cache, buf, NULL,
-		luma_fmt, out->width, out->height, 0, &out->luma);
+		luma_fmt, out->tex_width, out->tex_height, 0, &out->luma);
 	CVReturn rc = CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, o->texture_cache, buf, NULL,
 		chroma_fmt, CVPixelBufferGetWidthOfPlane(buf, 1), CVPixelBufferGetHeightOfPlane(buf, 1), 1, &out->chroma);
 	if(rl != kCVReturnSuccess || rc != kCVReturnSuccess || !out->luma || !out->chroma)
@@ -573,6 +588,54 @@ static const char *pixel_format_text(OSType fmt, char *buf, size_t size)
 }
 
 #if CHIAKI_MTL_HAS_VT_SR
+/* w rounded up to a multiple of CHIAKI_MTL_SR_ALIGN */
+static uint32_t sr_align(uint32_t w)
+{
+	return (w + CHIAKI_MTL_SR_ALIGN - 1) / CHIAKI_MTL_SR_ALIGN * CHIAKI_MTL_SR_ALIGN;
+}
+
+/* Copies the bi-planar 8 bit frame src to the top left of the larger dst and fills the rest
+ * with the last row and column of src (edge replication). */
+static bool sr_pad_copy(CVPixelBufferRef src, CVPixelBufferRef dst)
+{
+	if(CVPixelBufferGetPlaneCount(src) != 2 || CVPixelBufferGetPlaneCount(dst) != 2)
+		return false;
+	if(CVPixelBufferLockBaseAddress(src, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess)
+		return false;
+	if(CVPixelBufferLockBaseAddress(dst, 0) != kCVReturnSuccess)
+	{
+		CVPixelBufferUnlockBaseAddress(src, kCVPixelBufferLock_ReadOnly);
+		return false;
+	}
+	bool ok = true;
+	for(size_t plane = 0; plane < 2 && ok; plane++)
+	{
+		const size_t bpp = plane == 0 ? 1 : 2; /* Y, or interleaved CbCr */
+		const size_t sw = CVPixelBufferGetWidthOfPlane(src, plane), sh = CVPixelBufferGetHeightOfPlane(src, plane);
+		const size_t dw = CVPixelBufferGetWidthOfPlane(dst, plane), dh = CVPixelBufferGetHeightOfPlane(dst, plane);
+		const uint8_t *sp = CVPixelBufferGetBaseAddressOfPlane(src, plane);
+		uint8_t *dp = CVPixelBufferGetBaseAddressOfPlane(dst, plane);
+		const size_t ss = CVPixelBufferGetBytesPerRowOfPlane(src, plane);
+		const size_t ds = CVPixelBufferGetBytesPerRowOfPlane(dst, plane);
+		if(!sp || !dp || !sw || !sh || dw < sw || dh < sh)
+		{
+			ok = false;
+			break;
+		}
+		for(size_t y = 0; y < dh; y++)
+		{
+			const uint8_t *row = sp + (y < sh ? y : sh - 1) * ss;
+			uint8_t *out = dp + y * ds;
+			memcpy(out, row, sw * bpp);
+			for(size_t x = sw; x < dw; x++)
+				memcpy(out + x * bpp, row + (sw - 1) * bpp, bpp);
+		}
+	}
+	CVPixelBufferUnlockBaseAddress(dst, 0);
+	CVPixelBufferUnlockBaseAddress(src, kCVPixelBufferLock_ReadOnly);
+	return ok;
+}
+
 static bool vt_sr_supported(void)
 {
 	static dispatch_once_t once;
@@ -584,7 +647,7 @@ static bool vt_sr_supported(void)
 }
 
 /* A new session for in_w x in_h and factor, with its configuration. sr_start starts it. */
-static ChiakiMtlSrSession *sr_begin(ChiakiMtlRendererObj *o, uint32_t in_w, uint32_t in_h, float factor)
+static ChiakiMtlSrSession *sr_begin(ChiakiMtlRendererObj *o, uint32_t in_w, uint32_t in_h, float factor, bool padded)
 {
 	if(!o->sr_queue)
 		o->sr_queue = dispatch_queue_create("chiaki-metal-super-resolution", DISPATCH_QUEUE_SERIAL);
@@ -592,6 +655,7 @@ static ChiakiMtlSrSession *sr_begin(ChiakiMtlRendererObj *o, uint32_t in_w, uint
 	s->in_w = in_w;
 	s->in_h = in_h;
 	s->factor = factor;
+	s->padded = padded;
 	atomic_init(&s->state, CHIAKI_MTL_SR_STARTING);
 	atomic_init(&s->cancelled, false);
 	s->config = [[VTLowLatencySuperResolutionScalerConfiguration alloc] initWithFrameWidth:in_w
@@ -636,6 +700,29 @@ static void sr_start(ChiakiMtlRendererObj *o, ChiakiMtlSrSession *s)
 			return;
 		}
 		s->pool = pool;
+		if(s->padded)
+		{
+			/* The padded source buffers: the scaler's source attributes, IOSurface and Metal */
+			NSMutableDictionary *src_attrs = [s->config.sourcePixelBufferAttributes mutableCopy];
+			if(!src_attrs)
+				src_attrs = [NSMutableDictionary dictionary];
+			if(!src_attrs[(__bridge NSString *)kCVPixelBufferIOSurfacePropertiesKey])
+				src_attrs[(__bridge NSString *)kCVPixelBufferIOSurfacePropertiesKey] = @{};
+			src_attrs[(__bridge NSString *)kCVPixelBufferMetalCompatibilityKey] = @YES;
+			src_attrs[(__bridge NSString *)kCVPixelBufferWidthKey] = @(s->in_w);
+			src_attrs[(__bridge NSString *)kCVPixelBufferHeightKey] = @(s->in_h);
+			src_attrs[(__bridge NSString *)kCVPixelBufferPixelFormatTypeKey] = @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
+			CVPixelBufferPoolRef src_pool = NULL;
+			const CVReturn sr = CVPixelBufferPoolCreate(kCFAllocatorDefault, NULL, (__bridge CFDictionaryRef)src_attrs,
+				&src_pool);
+			if(sr != kCVReturnSuccess || !src_pool)
+			{
+				s->error = [NSString stringWithFormat:@"no padded source pool for %ux%u (%d)", s->in_w, s->in_h, (int)sr];
+				atomic_store(&s->state, CHIAKI_MTL_SR_FAILED);
+				return;
+			}
+			s->src_pool = src_pool;
+		}
 		VTFrameProcessor *processor = [VTFrameProcessor new];
 		NSError *err = nil;
 		if(![processor startSessionWithConfiguration:s->config error:&err])
@@ -673,11 +760,16 @@ static void sr_stats_add(ChiakiMtlRendererObj *o, double ms)
 
 /* The super resolution stage: replaces the pixel buffer of frame with a larger one for a view
  * of view_w x view_h (render thread, or the offscreen test's thread). On any fallback the
- * frame stays as it is. */
-static void super_resolve(ChiakiMtlRendererObj *o, ChiakiVideoFrame *frame, uint32_t view_w, uint32_t view_h)
+ * frame stays as it is. A source whose width or height is not a multiple of 16 is copied into
+ * a padded buffer first; *content_w x *content_h then gets the picture part of the output
+ * (else 0: the whole output). */
+static void super_resolve(ChiakiMtlRendererObj *o, ChiakiVideoFrame *frame, uint32_t view_w, uint32_t view_h,
+	uint32_t *content_w, uint32_t *content_h)
 {
+	*content_w = *content_h = 0;
 	o->sr_last_applied = false;
 	o->sr_last_ms = 0.0;
+	o->sr_last_pad_ms = 0.0;
 	if(o->params.upscaler != CHIAKI_MTL_UPSCALER_VT_SUPER_RESOLUTION)
 	{
 		if(o->sr)
@@ -704,8 +796,13 @@ static void super_resolve(ChiakiMtlRendererObj *o, ChiakiVideoFrame *frame, uint
 	char fmt_text[64];
 	pixel_format_text(fmt, fmt_text, sizeof(fmt_text));
 
+	/* Measured on macOS 27 (docs/super-resolution/README.md): every frame of a source whose
+	 * width or height is not a multiple of 16 (960x540, 640x360) fails with -19730, although
+	 * the size is in the supported range. Such a source goes through a padded copy. */
+	const uint32_t pad_w = sr_align(in_w), pad_h = sr_align(in_h);
+	const bool padded = pad_w != in_w || pad_h != in_h;
 	NSArray<NSNumber *> *supported = [VTLowLatencySuperResolutionScalerConfiguration
-		supportedScaleFactorsForFrameWidth:in_w frameHeight:in_h];
+		supportedScaleFactorsForFrameWidth:pad_w frameHeight:pad_h];
 	if(!supported.count)
 	{
 		sr_end(o);
@@ -720,16 +817,6 @@ static void super_resolve(ChiakiMtlRendererObj *o, ChiakiVideoFrame *frame, uint
 			(long)[VTLowLatencySuperResolutionScalerConfiguration maximumDimensionForSpatialScaleFactor:smallest],
 			(long)[VTLowLatencySuperResolutionScalerConfiguration maximumPixelCountForSpatialScaleFactor:smallest],
 			(double)smallest);
-		return;
-	}
-	/* Measured on macOS 27 (docs/super-resolution/README.md): every frame of a source whose
-	 * width or height is not a multiple of 16 (960x540, 640x360) fails with -19730, although
-	 * the size is in the supported range. */
-	if(in_w % CHIAKI_MTL_SR_ALIGN || in_h % CHIAKI_MTL_SR_ALIGN)
-	{
-		sr_end(o);
-		sr_note(o, true, "off: source %ux%u: the scaler takes only widths and heights that are multiples of %d; "
-			"using MetalFX", in_w, in_h, CHIAKI_MTL_SR_ALIGN);
 		return;
 	}
 	float factors[16];
@@ -747,10 +834,10 @@ static void super_resolve(ChiakiMtlRendererObj *o, ChiakiVideoFrame *frame, uint
 			dest.w, dest.h, in_w, in_h);
 		return;
 	}
-	if(!o->sr || o->sr->in_w != in_w || o->sr->in_h != in_h || o->sr->factor != factor)
+	if(!o->sr || o->sr->in_w != pad_w || o->sr->in_h != pad_h || o->sr->factor != factor || o->sr->padded != padded)
 	{
 		sr_end(o);
-		o->sr = sr_begin(o, in_w, in_h, factor);
+		o->sr = sr_begin(o, pad_w, pad_h, factor, padded);
 	}
 	ChiakiMtlSrSession *s = o->sr;
 
@@ -783,27 +870,44 @@ static void super_resolve(ChiakiMtlRendererObj *o, ChiakiVideoFrame *frame, uint
 			break;
 	}
 
+	const uint64_t t0 = chiaki_mtl_now_us();
+	/* A padded source: copy the frame into a padded buffer with edge replication */
+	CVPixelBufferRef src_buf = in;
+	CVPixelBufferRef padded_buf = NULL;
+	bool pad_ok = true;
+	if(s->padded)
+	{
+		pad_ok = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, s->src_pool, &padded_buf) == kCVReturnSuccess
+			&& padded_buf && sr_pad_copy(in, padded_buf);
+		src_buf = padded_buf;
+	}
+	const uint64_t t_pad = chiaki_mtl_now_us();
 	CVPixelBufferRef out = NULL;
-	const CVReturn pr = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, s->pool, &out);
+	const CVReturn pr = pad_ok ? CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, s->pool, &out) : kCVReturnError;
 	VTFrameProcessorFrame *src = nil, *dst = nil;
 	if(pr == kCVReturnSuccess && out)
 	{
 		const CMTime pts = CMTimeMake(o->sr_pts++, 60);
-		src = [[VTFrameProcessorFrame alloc] initWithBuffer:in presentationTimeStamp:pts];
+		src = [[VTFrameProcessorFrame alloc] initWithBuffer:src_buf presentationTimeStamp:pts];
 		dst = [[VTFrameProcessorFrame alloc] initWithBuffer:out presentationTimeStamp:pts];
 	}
 	NSError *err = nil;
-	const uint64_t t0 = chiaki_mtl_now_us();
 	const bool ok = src && dst && [s->processor processWithParameters:
 		[[VTLowLatencySuperResolutionScalerParameters alloc] initWithSourceFrame:src destinationFrame:dst] error:&err];
-	const double ms = (double)(chiaki_mtl_now_us() - t0) / 1000.0;
+	const uint64_t t1 = chiaki_mtl_now_us();
+	const double ms = (double)(t1 - t0) / 1000.0;
+	src = nil; /* drops its reference to padded_buf */
+	if(padded_buf)
+		CVPixelBufferRelease(padded_buf);
 	if(!ok)
 	{
 		if(out)
 			CVPixelBufferRelease(out);
 		o->sr_disabled = true;
 		sr_end(o);
-		if(!src || !dst)
+		if(!pad_ok)
+			sr_note(o, true, "off for this stream: the padded copy of %ux%u failed; using MetalFX", in_w, in_h);
+		else if(!dst)
 			sr_note(o, true, "off for this stream: no destination buffer (%d); using MetalFX", (int)pr);
 		else
 			sr_note(o, true, "off for this stream: a frame failed: %s (%ld); using MetalFX",
@@ -813,10 +917,29 @@ static void super_resolve(ChiakiMtlRendererObj *o, ChiakiVideoFrame *frame, uint
 	CVBufferPropagateAttachments(in, out);
 	CVPixelBufferRelease(in);
 	frame->pixel_buffer = out;
+	uint32_t cw = s->out_w, ch = s->out_h;
+	if(s->padded)
+	{
+		/* The picture part of the output: the source size times the factor, even (4:2:0) */
+		cw = (uint32_t)floor(in_w * (double)factor) & ~1u;
+		ch = (uint32_t)floor(in_h * (double)factor) & ~1u;
+		if(cw > s->out_w)
+			cw = s->out_w;
+		if(ch > s->out_h)
+			ch = s->out_h;
+		*content_w = cw;
+		*content_h = ch;
+	}
 	o->sr_last_applied = true;
 	o->sr_last_ms = ms;
-	sr_note(o, false, "%ux%u to %ux%u factor %.2g, %s (session start %.0f ms)", in_w, in_h, s->out_w, s->out_h,
-		(double)factor, fmt_text, s->start_ms);
+	o->sr_last_pad_ms = (double)(t_pad - t0) / 1000.0;
+	if(s->padded)
+		sr_note(o, false, "%ux%u to %ux%u factor %.2g, %s, padded to %ux%u and cropped from %ux%u "
+			"(session start %.0f ms)", in_w, in_h, cw, ch, (double)factor, fmt_text, s->in_w, s->in_h, s->out_w,
+			s->out_h, s->start_ms);
+	else
+		sr_note(o, false, "%ux%u to %ux%u factor %.2g, %s (session start %.0f ms)", in_w, in_h, s->out_w, s->out_h,
+			(double)factor, fmt_text, s->start_ms);
 	sr_stats_add(o, ms);
 #endif
 }
@@ -939,7 +1062,7 @@ static bool encode_frame(ChiakiMtlRendererObj *o, id<MTLCommandBuffer> cb, id<MT
 	if(!m->buffer)
 		return false;
 	ChiakiMtlYuvConvert conv;
-	if(!chiaki_mtl_yuv_convert_init(&conv, &m->color, m->bit_depth, m->width))
+	if(!chiaki_mtl_yuv_convert_init(&conv, &m->color, m->bit_depth, m->tex_width))
 		return false;
 	chiaki_mtl_post_init(&conv, &o->params, &m->color, m->bit_depth, o->frame_seed++);
 
@@ -969,7 +1092,7 @@ static bool encode_frame(ChiakiMtlRendererObj *o, id<MTLCommandBuffer> cb, id<MT
 			return false;
 		id<MTLRenderCommandEncoder> enc = begin_pass(cb, scaled);
 		ChiakiMtlQuad quad;
-		chiaki_mtl_quad_init(&quad, 0, 0, iw, ih, iw, ih, &vis.src, m->width, m->height);
+		chiaki_mtl_quad_init(&quad, 0, 0, iw, ih, iw, ih, &vis.src, m->tex_width, m->tex_height);
 		[enc setFragmentTexture:CVMetalTextureGetTexture(m->luma) atIndex:0];
 		[enc setFragmentTexture:CVMetalTextureGetTexture(m->chroma) atIndex:1];
 		[enc setFragmentBytes:&conv length:sizeof(conv) atIndex:0];
@@ -1012,7 +1135,7 @@ static bool encode_frame(ChiakiMtlRendererObj *o, id<MTLCommandBuffer> cb, id<MT
 		/* Pass A: the visible source part, 1:1 */
 		id<MTLRenderCommandEncoder> enc = begin_pass(cb, converted);
 		ChiakiMtlQuad quad;
-		chiaki_mtl_quad_init(&quad, 0, 0, iw, ih, iw, ih, &vis.src, m->width, m->height);
+		chiaki_mtl_quad_init(&quad, 0, 0, iw, ih, iw, ih, &vis.src, m->tex_width, m->tex_height);
 		[enc setFragmentTexture:CVMetalTextureGetTexture(m->luma) atIndex:0];
 		[enc setFragmentTexture:CVMetalTextureGetTexture(m->chroma) atIndex:1];
 		[enc setFragmentBytes:&conv length:sizeof(conv) atIndex:0];
@@ -1059,7 +1182,7 @@ static bool encode_frame(ChiakiMtlRendererObj *o, id<MTLCommandBuffer> cb, id<MT
 		else
 		{
 			chiaki_mtl_quad_init(&quad, vis.dst_x, vis.dst_y, vis.dst_w, vis.dst_h, tw, th,
-				&vis.src, m->width, m->height);
+				&vis.src, m->tex_width, m->tex_height);
 			[enc setFragmentTexture:CVMetalTextureGetTexture(m->luma) atIndex:0];
 			[enc setFragmentTexture:CVMetalTextureGetTexture(m->chroma) atIndex:1];
 			[enc setFragmentBytes:&conv length:sizeof(conv) atIndex:0];
@@ -1185,9 +1308,10 @@ static void configure_layer(ChiakiMtlRendererObj *o)
 static void use_frame(ChiakiMtlRendererObj *o, ChiakiVideoFrame *frame, uint64_t arrival_us,
 	uint32_t view_w, uint32_t view_h)
 {
-	super_resolve(o, frame, view_w, view_h);
+	uint32_t content_w, content_h;
+	super_resolve(o, frame, view_w, view_h, &content_w, &content_h);
 	ChiakiMtlMapped m;
-	if(!map_frame(o, frame, arrival_us, &m))
+	if(!map_frame(o, frame, arrival_us, content_w, content_h, &m))
 	{
 		chiaki_mtl_stats_add_dropped(&o->stats->stats, chiaki_mtl_now_us(), 1);
 		return;
@@ -1601,8 +1725,11 @@ bool chiaki_mtl_super_resolution_supported(void)
 #endif
 }
 
-bool chiaki_mtl_renderer_last_super_resolution(ChiakiMtlRenderer *r, uint32_t *out_w, uint32_t *out_h, double *ms)
+bool chiaki_mtl_renderer_last_super_resolution(ChiakiMtlRenderer *r, uint32_t *out_w, uint32_t *out_h, double *ms,
+	double *pad_ms)
 {
+	if(pad_ms)
+		*pad_ms = r ? obj_of(r)->sr_last_pad_ms : 0.0;
 	ChiakiMtlRendererObj *o = r ? obj_of(r) : nil;
 	if(out_w)
 		*out_w = o ? o->current.width : 0;

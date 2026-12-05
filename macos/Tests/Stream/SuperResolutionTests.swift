@@ -34,7 +34,8 @@ private func chiakiMtlSuperResolutionSupported() -> Bool
 
 @_silgen_name("chiaki_mtl_renderer_last_super_resolution")
 private func chiakiMtlRendererLastSuperResolution(_ r: OpaquePointer?, _ outW: UnsafeMutablePointer<UInt32>?,
-	_ outH: UnsafeMutablePointer<UInt32>?, _ ms: UnsafeMutablePointer<Double>?) -> Bool
+	_ outH: UnsafeMutablePointer<UInt32>?, _ ms: UnsafeMutablePointer<Double>?,
+	_ padMs: UnsafeMutablePointer<Double>?) -> Bool
 
 /// A ChiakiLog that keeps every line.
 fileprivate final class SRLogCapture: @unchecked Sendable {
@@ -72,7 +73,9 @@ enum SuperResolutionTests {
 	static let all: [TestCase] = [
 		TestCase("super resolution: 1280x720 (factor 1.5) and 640x352 (factor 2) in a 1080p view, size and median time",
 			upscale),
-		TestCase("super resolution: 1920x1080, 960x540 and 10-bit frames fall back to MetalFX, logged once", fallback),
+		TestCase("super resolution: 960x540 and 640x360 through a padded copy, cropped; size, crop and median time",
+			paddedSources),
+		TestCase("super resolution: 1920x1080 and 10-bit frames fall back to MetalFX, logged once", fallback),
 		TestCase("super resolution: measure the full VTSuperResolutionScaler at 1920x1080 and 1280x720 (task SR2)",
 			measureFullScaler),
 	]
@@ -92,8 +95,10 @@ enum SuperResolutionTests {
 		#endif
 	}
 
-	/// A grey ramp in an IOSurface-backed NV12 (8 bit) or P010 (10 bit) pixel buffer.
-	static func syntheticFrame(width: Int, height: Int, tenBit: Bool) throws -> ChiakiVideoFrame {
+	/// A grey ramp in an IOSurface-backed NV12 (8 bit) or P010 (10 bit) pixel buffer. With
+	/// bottomBand > 0 (8 bit only), the ramp stays below luma 120 and the last bottomBand rows
+	/// are white (luma 235).
+	static func syntheticFrame(width: Int, height: Int, tenBit: Bool, bottomBand: Int = 0) throws -> ChiakiVideoFrame {
 		let pb = try StreamViewTests.pixelBuffer(width: width, height: height, tenBit: tenBit)
 		CVPixelBufferLockBaseAddress(pb, [])
 		for plane in 0..<2 {
@@ -109,8 +114,17 @@ enum SuperResolutionTests {
 					}
 				} else {
 					let px = row.assumingMemoryBound(to: UInt8.self)
+					let band = bottomBand > 0 && plane == 0 && y >= rows - bottomBand
 					for x in 0..<stride {
-						px[x] = plane == 0 ? UInt8(16 + (x * 219) / max(width, 1) % 220) : 128
+						if plane != 0 {
+							px[x] = 128
+						} else if band {
+							px[x] = 235
+						} else if bottomBand > 0 {
+							px[x] = UInt8(16 + (x * 100) / max(width, 1) % 101)
+						} else {
+							px[x] = UInt8(16 + (x * 219) / max(width, 1) % 220)
+						}
 					}
 				}
 			}
@@ -129,16 +143,30 @@ enum SuperResolutionTests {
 		return r
 	}
 
-	/// Draws one new frame to the view size. Returns (applied, output w, output h, ms).
-	static func draw(_ r: OpaquePointer, width: Int, height: Int, tenBit: Bool = false) throws
-		-> (applied: Bool, w: UInt32, h: UInt32, ms: Double) {
-		var vf = try syntheticFrame(width: width, height: height, tenBit: tenBit)
-		guard chiakiMtlRendererRenderOffscreen(r, &vf, viewW, viewH, nil) else {
+	/// Draws one new frame to the view size. Returns (applied, output w, output h, ms, pad ms).
+	/// rgba (viewW * viewH * 4 floats) gets the view if given.
+	static func draw(_ r: OpaquePointer, width: Int, height: Int, tenBit: Bool = false, bottomBand: Int = 0,
+		rgba: UnsafeMutablePointer<Float>? = nil) throws -> (applied: Bool, w: UInt32, h: UInt32, ms: Double, padMs: Double) {
+		var vf = try syntheticFrame(width: width, height: height, tenBit: tenBit, bottomBand: bottomBand)
+		guard chiakiMtlRendererRenderOffscreen(r, &vf, viewW, viewH, rgba) else {
 			throw TestFailure(description: "render_offscreen failed for \(width)x\(height)")
 		}
-		var w: UInt32 = 0, h: UInt32 = 0, ms = 0.0
-		let applied = chiakiMtlRendererLastSuperResolution(r, &w, &h, &ms)
-		return (applied, w, h, ms)
+		var w: UInt32 = 0, h: UInt32 = 0, ms = 0.0, padMs = 0.0
+		let applied = chiakiMtlRendererLastSuperResolution(r, &w, &h, &ms, &padMs)
+		return (applied, w, h, ms, padMs)
+	}
+
+	/// Draws until the session is ready (the model loads on a queue; MetalFX until then).
+	fileprivate static func drawUntilApplied(_ r: OpaquePointer, _ log: SRLogCapture, width: Int, height: Int) throws
+		-> (applied: Bool, w: UInt32, h: UInt32, ms: Double, padMs: Double) {
+		let end = Date().addingTimeInterval(10)
+		var d = try draw(r, width: width, height: height)
+		while !d.applied && Date() < end {
+			if log.count("super resolution off") > 0 { break }
+			Thread.sleep(forTimeInterval: 0.02)
+			d = try draw(r, width: width, height: height)
+		}
+		return d
 	}
 
 	/// Sources that the scaler takes, in the 1080p view: 1280x720 at factor 1.5 fills it;
@@ -185,9 +213,9 @@ enum SuperResolutionTests {
 		withExtendedLifetime(log) {}
 	}
 
-	/// 1920x1080 is over the scaler's maximum here, 960x540 is not a multiple of 16, and
-	/// 10-bit (P010, HDR) is not a format it takes: the frames go through MetalFX at their own
-	/// size, nothing is dropped, and each reason is in the log once.
+	/// 1920x1080 is over the scaler's maximum here, and 10-bit (P010, HDR) is not a format it
+	/// takes: the frames go through MetalFX at their own size, nothing is dropped, and each
+	/// reason is in the log once.
 	@MainActor
 	static func fallback() throws {
 		try requireSupport()
@@ -206,18 +234,67 @@ enum SuperResolutionTests {
 			let d = try draw(r, width: 1280, height: 720, tenBit: true)
 			try expect(!d.applied && d.w == 1280 && d.h == 720, "10 bit: \(d)")
 		}
-		for _ in 0..<3 {
-			let d = try draw(r, width: 960, height: 540)
-			try expect(!d.applied && d.w == 960 && d.h == 540, "540p: \(d)")
-		}
-		let align = "super resolution off: source 960x540: the scaler takes only widths and heights that are multiples of 16"
-		try expectEqual(log.count(align), 1, "\(log.all)")
-		print("      \(log.all.first { $0.contains(align) } ?? "")")
-
 		let format = "super resolution off: pixel format x420 (10 bit 4:2:0 video range) is not supported"
 		try expectEqual(log.count(format), 1, "\(log.all)")
 		print("      \(log.all.first { $0.contains(format) } ?? "")")
 		try expect(log.count("cannot") == 0 && log.count("failed") == 0, "\(log.all)")
+		withExtendedLifetime(log) {}
+	}
+
+	/// Task SR2, step 3: the PS5 sizes 960x540 and 640x360 are not multiples of 16, which the
+	/// scaler rejects. The renderer copies them into a buffer padded to 960x544 and 640x368 and
+	/// crops the output. In the 1080p view: 960x540 at factor 2 gives 1920x1080; 640x360 needs
+	/// 3 and gets the largest factor, 2 (1280x720). Prints the median of 30 frames with and
+	/// without the copy. The crop check: a white band in the last 8 source rows of 640x360 must
+	/// start at view row 1056 (8 * 2 * 1.5 rows from the bottom); a wrong crop moves it up.
+	@MainActor
+	static func paddedSources() throws {
+		try requireSupport()
+		let log = SRLogCapture()
+		let r = try makeRenderer(log)
+		defer { chiaki_mtl_renderer_destroy(r) }
+		for (w, h, ow, oh, padded) in [(960, 540, UInt32(1920), UInt32(1080), "960x544 and cropped from 1920x1088"),
+			(640, 360, UInt32(1280), UInt32(720), "640x368 and cropped from 1280x736")] {
+			let first = try drawUntilApplied(r, log, width: w, height: h)
+			try expect(first.applied, "\(w)x\(h): no super resolution: \(log.all)")
+			try expect(first.w == ow && first.h == oh, "\(w)x\(h): output \(first.w)x\(first.h)")
+			var total: [Double] = [], pad: [Double] = []
+			for _ in 0..<30 {
+				let d = try draw(r, width: w, height: h)
+				try expect(d.applied && d.w == ow && d.h == oh, "\(w)x\(h): \(d)")
+				total.append(d.ms)
+				pad.append(d.padMs)
+			}
+			total.sort()
+			pad.sort()
+			print(String(format: "      super resolution %dx%d (padded) to %ux%u (factor 2, 8 bit): median %.2f ms of 30 "
+				+ "frames (min %.2f, max %.2f), of which the padding copy median %.2f ms (max %.2f)", w, h, ow, oh,
+				(total[14] + total[15]) / 2, total.first!, total.last!, (pad[14] + pad[15]) / 2, pad.last!))
+			try expect(log.count("Metal renderer: super resolution \(w)x\(h) to \(ow)x\(oh) factor 2, 420v "
+				+ "(8 bit 4:2:0 video range), padded to \(padded)") == 1, "\(log.all)")
+		}
+
+		// The crop: 640x360 with a white band in its last 8 rows
+		let n = Int(viewW * viewH)
+		let rgba = UnsafeMutablePointer<Float>.allocate(capacity: n * 4)
+		defer { rgba.deallocate() }
+		let d = try draw(r, width: 640, height: 360, bottomBand: 8, rgba: rgba)
+		try expect(d.applied, "band frame: \(d)")
+		func rowLuma(_ y: Int) -> Float {
+			var sum: Float = 0
+			let x0 = Int(viewW) / 4, x1 = Int(viewW) * 3 / 4
+			for x in x0..<x1 {
+				let p = (y * Int(viewW) + x) * 4
+				sum += (rgba[p] + rgba[p + 1] + rgba[p + 2]) / 3
+			}
+			return sum / Float(x1 - x0)
+		}
+		let inside = rowLuma(1070), above = rowLuma(1045), top = rowLuma(500)
+		print(String(format: "      crop check (640x360, white band in the last 8 rows): view row 1070 %.2f, row 1045 %.2f, "
+			+ "row 500 %.2f", inside, above, top))
+		try expect(inside > 0.8, "the band is not at the bottom: \(inside)")
+		try expect(above < 0.6, "the band starts too high (wrong crop): \(above)")
+		try expect(log.count("super resolution off") == 0, "\(log.all)")
 		withExtendedLifetime(log) {}
 	}
 
