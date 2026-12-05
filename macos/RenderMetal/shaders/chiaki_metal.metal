@@ -1,4 +1,4 @@
-// Shaders of the Metal renderer (macos/RenderMetal, task M).
+// Shaders of the Metal renderer (macos/RenderMetal, task TSK-403).
 //
 // This file is self-contained: without the Metal Toolchain the renderer compiles it at run
 // time (newLibraryWithSource). The uniform structs match src/metal_render_internal.h.
@@ -9,7 +9,7 @@
 // - chiaki_mtl_copy_linear_fragment: draws an RGB texture with bilinear sampling (the
 //   debanded frame on the bilinear scale path).
 //
-// Post-processing (task P) runs in chiaki_mtl_yuv_fragment on the decoded planes, before any
+// Post-processing (task TSK-405) runs in chiaki_mtl_yuv_fragment on the decoded planes, before any
 // scaler: deband (chiaki_mtl_deband, below) when ChiakiMtlYuvConvert.deband is not zero, then
 // the colour adjustment. The C side folds brightness, contrast, saturation, hue and
 // temperature into the matrix rows; the shader only applies the gamma (chroma.z, 1 = off).

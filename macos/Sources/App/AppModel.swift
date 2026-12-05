@@ -4,14 +4,13 @@ import SwiftUI
 import ChiakiMacCore
 
 /// The app's state. It owns the settings, the stream session and the input, and implements
-/// `AppNavigating` for the area views (contract C5).
+/// `AppNavigating` for the area views (contract CON-205).
 @Observable
 @MainActor
 final class AppModel: AppNavigating {
 	let settings: SettingsStore
 	let session: any StreamSessionControlling
 	let input: any ControllerStateSource
-	let sdl: SDLRuntime
 
 	/// Set by the root view: SwiftUI's action that opens the Settings scene.
 	@ObservationIgnored var openSettingsAction: OpenSettingsAction?
@@ -29,10 +28,10 @@ final class AppModel: AppNavigating {
 		}
 		self.settings = settings
 
-		sdl = SDLRuntime.shared
-		sdl.start(allowJoystickBackgroundEvents: settings.allowJoystickBackgroundEvents)
+		// Start the Core Audio device lists now, so that they are current from the start
+		_ = AudioDevices.shared
 
-		let input = makeInput(settings: settings, sdl: sdl)
+		let input = Backends.makeInput(settings: settings)
 		self.input = input
 		session = makeStreamSession(settings: settings, input: input)
 	}
@@ -66,8 +65,7 @@ final class AppModel: AppNavigating {
 		if isStreaming {
 			session.stop(sleep: false)
 		}
-		// Stop the controller output (rumble, triggers, haptics) before SDL closes (D3)
+		// Stop the controller output (rumble, triggers, haptics) before the app quits (DEC-203)
 		input.setStreaming(false, isPS5: false)
-		sdl.stop()
 	}
 }

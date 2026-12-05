@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import CChiaki
 
-/// The settings of the app (contract C3). The only code that reads or writes `UserDefaults`.
+/// The settings of the app (contract CON-203). The only code that reads or writes `UserDefaults`.
 ///
 /// - The domain is `com.chiaki.ChiakiMac`. `SettingsStore(suiteName:)` takes another one, and
 ///   `fromEnvironment()` reads `CHIAKI_MAC_SETTINGS_SUITE`.

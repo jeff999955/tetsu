@@ -1,10 +1,12 @@
 // The host list. Port of MainView.qml.
 
+#if os(macOS)
 import AppKit
+#endif
 import SwiftUI
 import CChiaki
 
-/// The host list. App shows it when no stream runs (contract C5).
+/// The host list. App shows it when no stream runs (contract CON-205).
 public struct HostsRootView: View {
 	@Environment(\.appNavigator) private var navigator
 
@@ -137,6 +139,18 @@ extension Hosts {
 			.sheet(isPresented: $showHidden) {
 				HiddenHostsView(model: model)
 			}
+			#if os(iOS)
+			// "Session has quit" (Session.QuitAlert): the stream screen is gone at .quit
+			.confirmationDialog("Session has quit", isPresented: Binding(
+				get: { Session.QuitDialogState.shared.message != nil },
+				set: { if !$0 { Session.QuitDialogState.shared.message = nil } }),
+				titleVisibility: .visible) {
+				// No .cancel role: an iPad popover hides the cancel button
+				Button("OK") {}
+			} message: {
+				Text(Session.QuitDialogState.shared.message ?? "")
+			}
+			#endif
 		}
 
 		// MARK: Parts
@@ -145,13 +159,24 @@ extension Hosts {
 			HStack(spacing: 8) {
 				Image(systemName: "exclamationmark.triangle.fill")
 					.foregroundStyle(.yellow)
+				#if os(macOS)
 				Text("ChiakiMac cannot reach the local network. Allow ChiakiMac in System Settings > Privacy & Security > Local Network.")
 					.font(.callout)
+				#else
+				Text("ChiakiPad cannot reach the local network. Allow ChiakiPad in Settings > Privacy & Security > Local Network.")
+					.font(.callout)
+				#endif
 				Spacer()
 				Button("Open Settings") {
+					#if os(macOS)
 					if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork") {
 						NSWorkspace.shared.open(url)
 					}
+					#else
+					if let url = URL(string: UIApplication.openSettingsURLString) {
+						UIApplication.shared.open(url)
+					}
+					#endif
 				}
 			}
 			.padding(10)

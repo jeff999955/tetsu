@@ -1,15 +1,17 @@
-// The stream session of task S (contract C5): the Swift port of gui/src/streamsession.cpp.
+// The stream session of task TSK-203 (contract CON-205): the Swift port of gui/src/streamsession.cpp.
 //
 // One `Session.StreamSession` lives for the whole app. Each `start` makes one `Session.Run`,
 // which owns one `ChiakiSession` and everything that lib/ threads touch. `stop` and a quit
 // tear the run down synchronously, in the order of the Qt destructor.
 //
-// Callbacks follow contract C6: the user pointer is the run (unretained), the C callback
+// Callbacks follow contract CON-206: the user pointer is the run (unretained), the C callback
 // copies the data into a Sendable value and sends it to the main actor in order with
 // `CallbackBox.toMain`. Each main-queued closure carries the run, and is ignored if that run
 // has already ended.
 
+#if os(macOS)
 import AppKit
+#endif
 import Foundation
 import Observation
 import CChiaki
@@ -48,7 +50,7 @@ extension Session {
 		}
 	}
 
-	/// A lib/ event, copied out of the C union in the callback (contract C6).
+	/// A lib/ event, copied out of the C union in the callback (contract CON-206).
 	enum Event: Sendable {
 		case connected
 		case quit(StreamQuitReason)
@@ -104,7 +106,9 @@ extension Session {
 		@ObservationIgnored private var lastMenuToggle = Date.distantPast
 		/// Set when the Mac went to sleep during a stream (`resume_session`).
 		@ObservationIgnored var resumeAfterWake = false
+		#if os(macOS)
 		@ObservationIgnored private var sleepWake: SleepWakeObserver?
+		#endif
 
 		var muted: Bool {
 			get { mutedState }
@@ -118,9 +122,11 @@ extension Session {
 			input.onStateChanged = { [weak self] state in
 				self?.setControllerState(state)
 			}
+			#if os(macOS)
 			sleepWake = SleepWakeObserver(
 				willSleep: { [weak self] in self?.macWillSleep() },
 				didWake: { [weak self] in self?.macDidWake() })
+			#endif
 		}
 
 		var isRunning: Bool { run != nil }
@@ -375,7 +381,7 @@ extension Session {
 			case .triggerIntensity(let raw):
 				run.setTriggerIntensity(raw)
 			case .motionReset, .ledColor, .playerIndex:
-				// ControllerFeedbackSink has no method for these (contract C5). Dropped.
+				// ControllerFeedbackSink has no method for these (contract CON-205). Dropped.
 				break
 			case .videoFecFailure, .other:
 				break
@@ -471,7 +477,7 @@ private let sessionEventCallback: ChiakiEventCallback = { event, user in
 }
 
 /// `HapticsFrameCb`: interleaved stereo S16 samples straight to the feedback sink, on the
-/// lib/ thread (contract C6 exception).
+/// lib/ thread (contract CON-206 exception).
 private let sessionHapticsCallback: ChiakiAudioSinkFrame = { buf, size, user in
 	guard let buf, size > 0, let run = CallbackBox.object(user, as: Session.Run.self) else { return }
 	guard size % (2 * MemoryLayout<Int16>.size) == 0 else { return }
@@ -491,7 +497,7 @@ private let sessionAudioSettingsCallback: ChiakiOpusDecoderSettingsCallback = { 
 }
 
 /// `AudioFrameCb`: decoded PCM straight to the audio output, on the lib/ thread
-/// (contract C6 exception).
+/// (contract CON-206 exception).
 private let sessionAudioFrameCallback: ChiakiOpusDecoderFrameCallback = { buf, frames, user in
 	guard let buf, let run = CallbackBox.object(user, as: Session.Run.self) else { return }
 	run.audio.push(buf, frames: frames) { echo in
@@ -502,7 +508,7 @@ private let sessionAudioFrameCallback: ChiakiOpusDecoderFrameCallback = { buf, f
 extension Session {
 	// MARK: - One run of a session
 
-	/// Owns one `ChiakiSession` and everything lib/ threads touch (contract C6: final,
+	/// Owns one `ChiakiSession` and everything lib/ threads touch (contract CON-206: final,
 	/// `@unchecked Sendable`, the mutable state behind `lock`).
 	final class Run: @unchecked Sendable {
 		let id: Int
@@ -519,8 +525,9 @@ extension Session {
 		private(set) var mic: Microphone?
 		/// True after `chiaki_session_connect_microphone` (main actor only).
 		var micConnected = false
-		/// The SDL audio output. Opened on the main actor when the stream's format is known.
-		let audio: AudioOutput
+		/// The sound out (`Backends.makeAudioOutput`). Opened on the main actor when the
+		/// stream's format is known.
+		let audio: any AudioOutputBackend
 		/// The opus decoder of lib/ (audio from the console).
 		let opusDecoder: UnsafeMutablePointer<ChiakiOpusDecoder>
 
@@ -542,7 +549,7 @@ extension Session {
 			log = ChiakiLogBridge(levelMask: ChiakiLogBridge.levelMask(verbose: config.logVerbose))
 			session = .allocate(capacity: 1)
 			hostCString = strdup(info.host)
-			audio = AudioOutput(bufferSize: config.audioBufferSize, volume: config.audioVolume, log: log)
+			audio = Backends.makeAudioOutput(bufferSize: config.audioBufferSize, volume: config.audioVolume)
 			opusDecoder = .allocate(capacity: 1)
 			chiaki_opus_decoder_init(opusDecoder, log.pointer)
 			// From here on, a throw runs deinit, which frees what exists.
@@ -597,7 +604,7 @@ extension Session {
 				sink.frame_cb = sessionHapticsCallback
 				chiaki_session_set_haptics_sink(session, &sink)
 			}
-			// The VideoToolbox decoder (docs/native-video/README.md, C2)
+			// The VideoToolbox decoder (docs/native-video/README.md, CON-402)
 			chiaki_session_set_video_sample_cb(session, video.sampleCallback, video.sampleUser)
 			chiaki_opus_decoder_set_cb(opusDecoder, sessionAudioSettingsCallback, sessionAudioFrameCallback, user)
 			var audioSink = ChiakiAudioSink()

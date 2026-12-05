@@ -18,6 +18,13 @@ struct TestFailure: Error, CustomStringConvertible {
 	let description: String
 }
 
+/// Thrown by a test that cannot run on this platform (for example an AppKit or IOKit test in
+/// the iOS Simulator; docs/ipados/README.md, CON-609). The runner counts it as skipped, not as
+/// run.
+struct TestSkipped: Error {
+	let reason: String
+}
+
 func expect(_ condition: Bool, _ message: @autoclosure () -> String = "", file: StaticString = #fileID, line: UInt = #line) throws {
 	if !condition {
 		throw TestFailure(description: "\(file):\(line): expectation failed. \(message())")

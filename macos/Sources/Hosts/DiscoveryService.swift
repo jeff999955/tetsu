@@ -163,6 +163,7 @@ extension Hosts {
 		/// `DiscoveryManager::SetActive`.
 		func setActive(_ active: Bool) {
 			if active {
+				#if os(macOS)
 				if ipv4 == nil {
 					ipv4 = startBroadcastIPv4()
 				}
@@ -170,6 +171,11 @@ extension Hosts {
 					ipv6 = startMulticastIPv6()
 				}
 				isActive = ipv4 != nil || ipv6 != nil
+				#else
+				// CON-606: no broadcast on iPadOS (it needs the multicast entitlement). Discovery is
+				// the unicast probes of the manual services alone (Platform/iOS/Hosts).
+				isActive = true
+				#endif
 				syncManualServices()
 			} else {
 				guard isActive || ipv4 != nil || ipv6 != nil || !manualServices.isEmpty else { return }
@@ -331,7 +337,11 @@ extension Hosts {
 			pingInitialMs: UInt64) -> ServiceHandle? {
 			let handle = ServiceHandle(owner: self)
 			var options = ChiakiDiscoveryServiceOptions()
+			#if os(macOS)
 			options.ping_ms = DiscoveryService.pingMs
+			#else
+			options.ping_ms = sendHost == nil ? DiscoveryService.pingMs : Hosts.unicastPingMs
+			#endif
 			options.ping_initial_ms = pingInitialMs
 			options.hosts_max = hostsMax
 			options.host_drop_pings = DiscoveryService.dropPings
@@ -401,7 +411,7 @@ extension Hosts {
 	}
 }
 
-/// One lib/ discovery service. Holds the C struct (contract C6): final, `@unchecked Sendable`,
+/// One lib/ discovery service. Holds the C struct (contract CON-206): final, `@unchecked Sendable`,
 /// and the pointer is guarded by a lock.
 private final class ServiceHandle: @unchecked Sendable {
 	let pointer: UnsafeMutablePointer<ChiakiDiscoveryService>

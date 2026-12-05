@@ -5,7 +5,7 @@
  *
  * The C files hold the parts without Metal: the YUV matrices (color.c), the geometry
  * (geometry.c) and the statistics (stats.c). metal_render.m holds
- * every Metal, MetalFX, MPS and Core Animation call (VD10).
+ * every Metal, MetalFX, MPS and Core Animation call (DEC-410).
  */
 
 #ifndef CHIAKI_METAL_RENDER_INTERNAL_H
@@ -38,7 +38,7 @@ typedef struct chiaki_mtl_quad_t
  * that the plane textures give. chroma[0..1] is added to the luma texture coordinate before
  * the chroma plane is sampled (chroma siting).
  *
- * Post-processing (task P), in the same uniform:
+ * Post-processing (task TSK-405), in the same uniform:
  * - chroma[2]: 1 / gamma of the colour adjustment; exactly 1 skips the pow.
  * - chroma[3]: the random seed of the deband shader (a whole number, changes every frame).
  * - deband: iterations, threshold, radius, grain. The shader skips deband if iterations and
@@ -70,7 +70,7 @@ bool chiaki_mtl_yuv_convert_init(ChiakiMtlYuvConvert *out, const ChiakiVideoColo
 	unsigned bit_depth, uint32_t luma_width);
 
 /* ------------------------------------------------------------------------------------------
- * Post-processing (post.c, task P)
+ * Post-processing (post.c, task TSK-405)
  * ------------------------------------------------------------------------------------------ */
 
 /* The deband values of p after the preset (CHIAKI_MTL_DEBAND_PRESET_DEFAULT gives
@@ -101,7 +101,7 @@ void chiaki_mtl_color_adjust(const ChiakiMtlRenderParams *p, const ChiakiVideoCo
 void chiaki_mtl_post_init(ChiakiMtlYuvConvert *conv, const ChiakiMtlRenderParams *p,
 	const ChiakiVideoColor *c, unsigned bit_depth, uint32_t seed);
 
-/* What the layer shows (VD6). The shader output is R'G'B' in the frame's transfer; the layer
+/* What the layer shows (DEC-406). The shader output is R'G'B' in the frame's transfer; the layer
  * colour space tells macOS how to show it. No tone mapping in the renderer. */
 typedef enum chiaki_mtl_output_kind_t
 {
@@ -117,6 +117,15 @@ static inline bool chiaki_mtl_output_is_hdr(ChiakiMtlOutputKind k)
 {
 	return k == CHIAKI_MTL_OUTPUT_PQ || k == CHIAKI_MTL_OUTPUT_HLG;
 }
+
+/* The text of the output log line (DEC-406; docs/ipados/ task TSK-603): the output kind, the HDR10
+ * metadata, and the EDR headroom of the display when it is known (iOS). headroom_potential
+ * 0 means unknown (macOS): the text is then the output kind only. The output kind never
+ * depends on the headroom: the system tone maps EDR content to the display. On a display
+ * without EDR headroom (potential <= 1) the text says so. Writes at most size bytes with
+ * the NUL; returns buf. */
+const char *chiaki_mtl_output_describe(ChiakiMtlOutputKind kind, bool has_hdr_metadata,
+	float headroom_current, float headroom_potential, char *buf, size_t size);
 
 /* The HDR10 static metadata as the SEI payloads that CAEDRMetadata takes (big-endian):
  * mdcv: mastering display colour volume (H.265 D.2.28; primaries in the order G, B, R),
@@ -158,7 +167,7 @@ bool chiaki_mtl_visible_part(const ChiakiMtlRect *dest, uint32_t src_w, uint32_t
 void chiaki_mtl_quad_init(ChiakiMtlQuad *q, uint32_t dst_x, uint32_t dst_y, uint32_t dst_w, uint32_t dst_h,
 	uint32_t target_w, uint32_t target_h, const ChiakiMtlRect *src, uint32_t src_w, uint32_t src_h);
 
-/* How the visible part of the frame reaches its view size (VD7). */
+/* How the visible part of the frame reaches its view size (DEC-407). */
 typedef enum chiaki_mtl_scale_path_t
 {
 	CHIAKI_MTL_SCALE_DIRECT = 0,  /* one pass, bilinear (also for equal sizes) */
@@ -171,6 +180,15 @@ typedef enum chiaki_mtl_scale_path_t
  * 0.1 %) take the direct path. */
 ChiakiMtlScalePath chiaki_mtl_scale_path(const ChiakiMtlRenderParams *p, double src_w, double src_h,
 	uint32_t dst_w, uint32_t dst_h);
+
+/* The scale factor of the VideoToolbox super resolution (docs/super-resolution/) for a
+ * src_w x src_h frame that fills dest_w x dest_h view pixels, out of the count factors that
+ * VTLowLatencySuperResolutionScalerConfiguration supports for that source size. Only
+ * whole-number factors count (1.5x is softer than MetalFX, owner test): the smallest
+ * factor whose output is at least dest (within one pixel), else the largest. 0 (no super
+ * resolution) if dest is not larger than the source or no whole-number factor is above 1. */
+float chiaki_mtl_sr_pick_factor(const float *factors, size_t count, uint32_t src_w, uint32_t src_h,
+	double dest_w, double dest_h);
 
 /* ------------------------------------------------------------------------------------------
  * Statistics (stats.c)
@@ -225,6 +243,19 @@ double chiaki_mtl_renderer_last_gpu_ms(ChiakiMtlRenderer *r);
 
 /* The scale path of the last draw (after fallbacks, for example MetalFX to Lanczos). */
 ChiakiMtlScalePath chiaki_mtl_renderer_last_scale_path(ChiakiMtlRenderer *r);
+
+/* True if VideoToolbox can run the low-latency super resolution here: the SDK has it (not the
+ * iOS Simulator) and VTLowLatencySuperResolutionScalerConfiguration.isSupported. */
+bool chiaki_mtl_super_resolution_supported(void);
+
+/* The super resolution of the last new frame that the renderer applied (use_frame): true if
+ * the frame went through it. *out_w and *out_h get the picture size of the current frame (the
+ * output of the super resolution without its padding, or the source size without it), *ms the
+ * processing time with the padding copy (0 without it), *pad_ms the padding copy alone (0 for
+ * a source that needs none). Any pointer may be NULL. Call it on the thread that draws (the
+ * offscreen tests). */
+bool chiaki_mtl_renderer_last_super_resolution(ChiakiMtlRenderer *r, uint32_t *out_w, uint32_t *out_h, double *ms,
+	double *pad_ms);
 
 /* A new CAMetalLayer (retained, not in a window) for the layer path test. */
 void *chiaki_mtl_test_layer_create(void);

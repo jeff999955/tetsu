@@ -1,7 +1,9 @@
-// Tests of task H. The runner calls HostsTests.all.
+// Tests of task TSK-205. The runner calls HostsTests.all.
 // No test starts discovery or uses the network.
 
+#if os(macOS)
 import AppKit
+#endif
 import Foundation
 import SwiftUI
 import CChiaki
@@ -22,7 +24,7 @@ enum HostsTests {
 		TestCase("registered host from lib/ keeps all bytes", registeredHostConversion),
 		TestCase("manual host is saved and read back", manualHostPersists),
 		TestCase("auto-connect finds the discovered host by MAC", autoConnectTarget),
-		TestCase("manual host sheet: Return adds the full typed address (F5.1)", manualHostSheetKeepsAddress),
+		TestCase("manual host sheet: Return adds the full typed address (TSK-211 step 1)", manualHostSheetKeepsAddress),
 	]
 
 	static let mac = Data([0x00, 0x11, 0x22, 0x33, 0x44, 0x55])
@@ -179,12 +181,13 @@ enum HostsTests {
 		return value
 	}
 
-	/// F5.1: the owner typed 192.168.50.63 and pressed Return; the host list showed
+	/// TSK-211 step 1: the owner typed 192.168.50.63 and pressed Return; the host list showed
 	/// 192.168.50.6. The "Add" button becomes enabled at the first valid prefix
 	/// (192.168.50.6), and the Return shortcut kept the action of that body run. This test
 	/// types into the real sheet, one character per run-loop turn, then presses Return.
 	/// The window is borderless and off screen, and the app never activates.
 	static func manualHostSheetKeepsAddress() throws {
+		#if os(macOS)
 		TestEnvironment.clearScratchSuite()
 		defer { TestEnvironment.clearScratchSuite() }
 		let settings = SettingsStore(suiteName: TestEnvironment.scratchSuite)
@@ -215,8 +218,12 @@ enum HostsTests {
 		spinRunLoop()
 		spinRunLoop()
 		try expectEqual(settings.manualHosts.map(\.host), ["192.168.50.63"])
+		#else
+		throw TestSkipped(reason: "an AppKit window and NSEvent (macOS only)")
+		#endif
 	}
 
+	#if os(macOS)
 	private final class OffscreenKeyWindow: NSWindow {
 		override var canBecomeKey: Bool { true }
 	}
@@ -240,4 +247,5 @@ enum HostsTests {
 		}
 		return try unwrap(find(view), "editable text field")
 	}
+	#endif
 }

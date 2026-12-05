@@ -1,5 +1,5 @@
 /*
- * Post-processing values of the Metal renderer (task P), without Metal: the deband values,
+ * Post-processing values of the Metal renderer (task TSK-405), without Metal: the deband values,
  * the colour adjustment matrix and the uniforms of the shader (shaders/chiaki_metal.metal).
  *
  * The colour adjustment is folded into the YUV to R'G'B' matrix, so it costs nothing in the

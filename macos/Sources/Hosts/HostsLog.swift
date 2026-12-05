@@ -9,7 +9,7 @@ extension Hosts {
 	///
 	/// lib/ keeps the pointer (for example `ChiakiDiscoveryService.log`), so the owner keeps this
 	/// object alive for longer than the lib/ object that uses it. The C struct is written once in
-	/// `init` and only read after that (contract C6).
+	/// `init` and only read after that (contract CON-206).
 	final class LibLog: @unchecked Sendable {
 		let pointer: UnsafeMutablePointer<ChiakiLog>
 		/// Called on a lib/ thread for each line. Copies what it needs.

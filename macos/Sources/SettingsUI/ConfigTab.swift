@@ -1,7 +1,9 @@
 // The "Config" tab of SettingsDialog.qml: profiles, export and import, About, and the log
 // options.
 
+#if os(macOS)
 import AppKit
+#endif
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -11,6 +13,11 @@ extension SettingsUI {
 		@State private var showProfiles = false
 		@State private var showAbout = false
 		@State private var transferError: String?
+		#if os(iOS)
+		@State private var showImporter = false
+		@State private var exportDocument: ProfileDocument?
+		@State private var showExporter = false
+		#endif
 
 		var body: some View {
 			Form {
@@ -48,10 +55,32 @@ extension SettingsUI {
 			} message: {
 				Text(transferError ?? "")
 			}
+			#if os(iOS)
+			.fileImporter(isPresented: $showImporter, allowedContentTypes: [.propertyList]) { result in
+				switch result {
+				case .success(let url):
+					do {
+						try PadProfileFiles.importProfile(from: url, into: settings)
+					} catch {
+						transferError = "Import failed: \(error.localizedDescription)"
+					}
+				case .failure(let error):
+					transferError = "Import failed: \(error.localizedDescription)"
+				}
+			}
+			.fileExporter(isPresented: $showExporter, document: exportDocument, contentType: .propertyList,
+				defaultFilename: "chiaki-ng-\(settings.currentProfile.isEmpty ? "Default" : settings.currentProfile).plist") { result in
+				exportDocument = nil
+				if case .failure(let error) = result {
+					transferError = "Export failed: \(error.localizedDescription)"
+				}
+			}
+			#endif
 		}
 
 		/// `QmlSettings::exportSettings`: a save panel, then `Settings::ExportSettings`.
 		private func exportSettings() {
+			#if os(macOS)
 			let profile = settings.currentProfile.isEmpty ? "Default" : settings.currentProfile
 			let panel = NSSavePanel()
 			panel.title = "Export \(profile) Profile To File"
@@ -64,10 +93,19 @@ extension SettingsUI {
 			} catch {
 				transferError = "Export failed: \(error.localizedDescription)"
 			}
+			#else
+			do {
+				exportDocument = try ProfileDocument(values: SettingsTransfer.exportProfile(settings))
+				showExporter = true
+			} catch {
+				transferError = "Export failed: \(error.localizedDescription)"
+			}
+			#endif
 		}
 
 		/// `QmlSettings::importSettings`: an open panel, then `Settings::ImportSettings`.
 		private func importSettings() {
+			#if os(macOS)
 			let panel = NSOpenPanel()
 			panel.title = "Import Profile From File"
 			panel.allowedContentTypes = [.propertyList]
@@ -78,6 +116,9 @@ extension SettingsUI {
 			} catch {
 				transferError = "Import failed: \(error.localizedDescription)"
 			}
+			#else
+			showImporter = true
+			#endif
 		}
 	}
 

@@ -1,6 +1,8 @@
-// Yes/no dialogs. Port of ConfirmDialog.qml. RemindDialog.qml (Steam shortcut) is dropped (D14).
+// Yes/no dialogs. Port of ConfirmDialog.qml. RemindDialog.qml (Steam shortcut) is dropped (DEC-214).
 
+#if os(macOS)
 import AppKit
+#endif
 import SwiftUI
 
 extension Hosts {
@@ -17,7 +19,9 @@ extension Hosts {
 	/// "Are you sure you want to quit?" (MainView.qml, Escape key).
 	static func quitConfirm() -> Confirm {
 		Confirm(title: "Quit", text: "Are you sure you want to quit?") {
+			#if os(macOS)
 			NSApp.terminate(nil)
+			#endif
 		}
 	}
 }

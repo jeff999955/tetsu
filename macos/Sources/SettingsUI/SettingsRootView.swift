@@ -1,4 +1,4 @@
-// The settings window (task U, contract C5). It ports gui/src/qml/SettingsDialog.qml.
+// The settings window (task TSK-206, contract CON-205). It ports gui/src/qml/SettingsDialog.qml.
 //
 // Every control binds to its SettingsStore property. No view keeps a copy of a value.
 // The tabs, labels, choices and their order are those of the Qt dialog.
@@ -80,8 +80,14 @@ extension SettingsUI {
 			case .stream: StreamTab(settings: settings)
 			case .audioWifi: AudioWifiTab(settings: settings)
 			case .consoles: ConsolesTab(settings: settings)
+			#if os(macOS)
 			case .keys: KeysTab(settings: settings)
 			case .controllers: ControllersTab(settings: settings)
+			#else
+			// Keys: no keyboard on the iPad. Controllers: the Mac settings of the controllers
+			// (background events, D-pad touch, buttons by position) are macOS only.
+			case .keys, .controllers: Text("Not available on iPadOS").foregroundStyle(.secondary)
+			#endif
 			case .config: ConfigTab(settings: settings)
 			}
 		}

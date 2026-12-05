@@ -1,4 +1,4 @@
-// Tests of the native video settings (docs/native-video/README.md, C5 and C6):
+// Tests of the native video settings (docs/native-video/README.md, CON-405 and CON-406):
 // SettingsStore+Metal.swift. They use the scratch settings domain only.
 
 import Foundation
@@ -7,12 +7,16 @@ import CChiakiMetalRender
 
 enum MetalSettingsTests {
 	static let all: [TestCase] = [
-		TestCase("metal settings: defaults of every key (VD8)", defaults),
+		TestCase("metal settings: defaults of every key (DEC-408)", defaults),
 		TestCase("metal settings: metalRenderParams() defaults", renderParamsDefaults),
 		TestCase("metal settings: written values reach metalRenderParams()", renderParamsValues),
 		TestCase("metal settings: old pipeline key unused; unknown values", pipelineValues),
 		TestCase("metal settings: keys belong to the current profile", profileScope),
+		TestCase("metal settings: VideoToolbox super resolution upscaler round trip", superResolutionValue),
 	]
+	// Task TSK-501 does not own the test runner (Tests/Runner/main.swift): the super resolution
+	// renderer tests (Tests/Stream/SuperResolutionTests.swift) run with this area.
+	+ SuperResolutionTests.all
 
 	@MainActor
 	static func withScratchStore(_ body: (SettingsStore) throws -> Void) throws {
@@ -119,7 +123,7 @@ enum MetalSettingsTests {
 	@MainActor
 	static func pipelineValues() throws {
 		try withScratchStore { s in
-			// An old stored pipeline value stays in the domain (VD9) and changes nothing
+			// An old stored pipeline value stays in the domain (DEC-409) and changes nothing
 			s.setRawValue("old-value", "settings.video_pipeline")
 			try expectEqual(Session.videoPipelineLogLine, "Video pipeline: native")
 			try expectEqual(s.rawValue("settings.video_pipeline") as? String, "old-value")
@@ -137,6 +141,25 @@ enum MetalSettingsTests {
 			try expect(keys.contains("profile_data.Couch.metal_settings.upscaler"), "keys: \(keys.sorted())")
 			s.currentProfile = ""
 			try expectEqual(s.metalUpscaler, .metalfx)
+		}
+	}
+
+	/// The upscaler `vt_super_resolution` (docs/super-resolution/): stored as that string, read
+	/// back, and given to the renderer as CHIAKI_MTL_UPSCALER_VT_SUPER_RESOLUTION (3). An
+	/// unknown stored value still gives MetalFX.
+	@MainActor
+	static func superResolutionValue() throws {
+		try withScratchStore { s in
+			try expectEqual(CHIAKI_MTL_UPSCALER_VT_SUPER_RESOLUTION.rawValue, 3)
+			s.metalUpscaler = .vtSuperResolution
+			try expectEqual(s.rawValue("metal_settings.upscaler") as? String, "vt_super_resolution")
+			try expectEqual(s.metalUpscaler, .vtSuperResolution)
+			try expectEqual(s.metalRenderParams().upscaler, Int32(CHIAKI_MTL_UPSCALER_VT_SUPER_RESOLUTION.rawValue))
+			s.setRawValue("vt_super_resolution", "metal_settings.upscaler")
+			try expectEqual(s.metalUpscaler, .vtSuperResolution)
+			s.setRawValue("super_resolution", "metal_settings.upscaler")
+			try expectEqual(s.metalUpscaler, .metalfx)
+			try expectEqual(s.metalRenderParams().upscaler, Int32(CHIAKI_MTL_UPSCALER_METALFX.rawValue))
 		}
 	}
 }

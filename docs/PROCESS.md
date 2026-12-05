@@ -27,11 +27,34 @@ changes (plan, contract, handover, checklist results) on the integration branch.
 | Integration branch | `native-ui/integration` | Holds the plan and every merged task. Its PR goes to `apple-fork`. |
 | Integration worktree | `../chiaki-ng-native-int` | The coordinator merges and builds here. |
 | Task branch | `native-ui/<task-name>` | One task. Starts from the integration branch at that moment. |
-| Task worktree | `../chiaki-ng-ws<ID>` | One per task. The coordinator creates it before the agent starts. |
-| Build folder | `build-ws<ID>` in the worktree | One per task. Never shared. |
-| Test settings domain | `com.chiaki.ChiakiMac.test-<id>` | One per task. Never the owner's real domain. |
+| Task worktree | `../chiaki-ng-<ID>`, for example `../chiaki-ng-TSK-615` | One per task. The coordinator creates it before the agent starts. |
+| Build folder | `build-<ID>` in the worktree | One per task. Never shared. |
+| Test settings domain | `com.chiaki.ChiakiMac.test-<id>`, for example `test-tsk-615` | One per task. Never the owner's real domain. |
 
 `apple-fork` does not change until the owner merges the PR.
+
+## 2a. Item IDs
+
+Every item of a plan has an ID of the form `XXX-NNN`: three capital letters, a hyphen, three digits.
+Do not use one-letter or letter-and-digit IDs (`S`, `K`, `C5`, `D6`). The owner finds them hard to read.
+
+| Prefix | Item |
+|---|---|
+| `TSK` | Task. The task file is `TSK-NNN-<name>.md`; its report is `TSK-NNN-report.md`. |
+| `CON` | Interface contract item. |
+| `DEC` | Owner decision. |
+| `RSK` | Risk. |
+| `OPN` | Open point (handover). |
+
+- The first digit is the plan number. The last two digits count the items of that kind in the plan, from `01`.
+- Plan numbers: 1 `remove-remote-play`, 2 `native-macos-ui`, 3 `remove-qt`, 4 `native-video`,
+  5 `super-resolution`, 6 `ipados`. A new plan takes the next free number. Before plan 10, ask the owner.
+- An ID is unique in the repository. Never use an ID again, also after its item is done or dropped.
+- Number tasks in the order of their waves. A later task gets the next free number.
+- Steps in a task file are `Step 1`, `Step 2`. Outside the file, write `TSK-NNN step 2`.
+- Commit messages and worktree names use the ID (`TSK-615 step 2: …`).
+- The plan README has an ID table: ID, old ID (if any), one line of meaning. Commits up to
+  `1e58dbe4` use the old IDs; the table decodes them.
 
 ## 3. The cycle
 
@@ -44,7 +67,7 @@ changes (plan, contract, handover, checklist results) on the integration branch.
 
 1. Make a plan folder `docs/<feature>/`. Put these files in it:
    - `README.md`: the index. See §4 of this file for its sections.
-   - One task file per task: `<ID>-<name>.md`. See §5 for the template.
+   - One task file per task: `TSK-NNN-<name>.md` (§2a). See §5 for the template.
    - An acceptance checklist, such as `PARITY.md`. The owner works through it at the end.
 2. Split the work into waves:
    - **Wave 0** makes the skeleton: every shared file, the build files, the shared types,
@@ -67,8 +90,8 @@ For each task of the wave:
 
 1. Create the worktree and the branch from the integration branch:
    ```sh
-   git worktree add ../chiaki-ng-ws<ID> -b <feature>/<task> <feature>/integration
-   cd ../chiaki-ng-ws<ID> && git submodule update --init --recursive
+   git worktree add ../chiaki-ng-<ID> -b <feature>/<task> <feature>/integration
+   cd ../chiaki-ng-<ID> && git submodule update --init --recursive
    ```
 2. Start one background agent with the brief in §6.
 3. Start all tasks of the wave at the same time. Do not wait for one before the next.
@@ -108,12 +131,12 @@ its work is in its worktree.
 ### Phase 6. Open points and later waves
 
 1. Collect every open point from the agents' reports. Ask the owner to decide each one.
-2. Record the answers as numbered decisions (`D1`, `D2`, …) in the README. They are settled.
-3. Plan the next wave from them (`F1`, `F2`, …). Each task carries out one or more decisions.
-4. **Spike tasks** answer a cost question first (example: F3, the Xcode project). A spike
+2. Record the answers as decisions (`DEC-NNN`, §2a) in the README. They are settled.
+3. Plan the next wave from them (`TSK-NNN`). Each task carries out one or more decisions.
+4. **Spike tasks** answer a cost question first (example: TSK-209, the Xcode project). A spike
    writes a report and commits no change outside its file set. If the result is good and
-   the owner agrees, a follow-up task does the work with the right file set (example: F4).
-5. A **refactor** that moves shared code (example: F2) runs after the tasks whose files it
+   the owner agrees, a follow-up task does the work with the right file set (example: TSK-210).
+5. A **refactor** that moves shared code (example: TSK-208) runs after the tasks whose files it
    changes are merged.
 6. Tasks that share a file run in sequence. Tasks with disjoint files run in parallel.
 
@@ -124,8 +147,8 @@ its work is in its worktree.
 2. The owner works through the checklist and writes problems in a feedback file, with
    screenshots, in the plan folder. The feedback file is not committed.
 3. The coordinator reads the code for each problem and finds the likely cause.
-4. Plan one feedback task (example: F5) with the problems, the likely causes and the fixes.
-   New owner choices become new decisions (D16, D17).
+4. Plan one feedback task (example: TSK-211) with the problems, the likely causes and the fixes.
+   New owner choices become new decisions (DEC-216, DEC-217).
 5. The task agent must prove the cause, for example with a test that fails on the old code.
 6. Merge, build into the owner's build folder, and ask the owner to retest.
 7. When the owner confirms, mark the checklist lines and delete the feedback file and its
@@ -137,9 +160,9 @@ its work is in its worktree.
 2. The owner merges the PR into `apple-fork`.
 3. Remove the task worktrees. First check that each one is clean and its branch is merged:
    ```sh
-   git -C ../chiaki-ng-ws<ID> status --short --untracked-files=no
+   git -C ../chiaki-ng-<ID> status --short --untracked-files=no
    git merge-base --is-ancestor <feature>/<task> <feature>/integration && echo merged
-   git worktree remove --force ../chiaki-ng-ws<ID>
+   git worktree remove --force ../chiaki-ng-<ID>
    ```
    (`--force` is needed only for the untracked build folder.)
 4. Delete the merged task branches after the PR is merged.
@@ -154,24 +177,25 @@ The README of a plan folder has these sections:
 2. **What stays and what is new**: one row per part.
 3. **The tasks**: one row per task with wave, file, branch and the "Owns" set.
 4. **Layout**: the folder tree, with the owner of each folder.
-5. **Interface contract** (C1, C2, …): build, identity, settings, APIs, protocols,
+5. **Interface contract** (`CON-NNN`): build, identity, settings, APIs, protocols,
    threads, names. A task that needs a change stops and reports.
 6. **Merge order and integration checks.**
-7. **Owner decisions** (D1, D2, …), after each review.
+7. **Owner decisions** (`DEC-NNN`), after each review.
+10. **IDs**: the ID table of §2a.
 8. **Later waves**: one table per wave.
 9. **Checks that only the owner can do.**
 
 ## 5. The task file
 
 ```markdown
-# Task <ID>: <title>
+# TSK-NNN: <title>
 
 One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) first.
 
 | | |
 |---|---|
 | Branch | `<feature>/<name>`, from `<feature>/integration` |
-| Worktree | `../chiaki-ng-ws<ID>` |
+| Worktree | `../chiaki-ng-TSK-NNN` |
 | Owns (edit only these) | <paths> |
 | Must not edit | <paths> |
 | Runs in parallel with | <task IDs, or "Nothing"> |
@@ -213,16 +237,16 @@ Give each agent this, and nothing that the task file already says:
 - **Wave 0 is worth it.** Stubs in every later folder let all wave 1 tasks build alone.
 - **The contract drifts in the parallel wave.** The file-set check at merge does not catch
   it. In Step 4a, the factory signatures, extra settings and new shared names differed from
-  C1–C8, and wave 1 put shared helpers in one area. After each parallel wave, plan a task that
-  matches the contract to the code (D6, F1) and a refactor for duplicated helpers (D5, F2).
+  CON-201–CON-208, and wave 1 put shared helpers in one area. After each parallel wave, plan a task that
+  matches the contract to the code (DEC-206, TSK-207) and a refactor for duplicated helpers (DEC-205, TSK-208).
 - **Agents cannot see the screen.** Layout, cursor and input-method problems were found only
   by the owner. Plan an owner test before the PR is merged.
-- **A likely cause is not a cause.** F5's first guess (a timing race) was wrong. The agent's
+- **A likely cause is not a cause.** TSK-211's first guess (a timing race) was wrong. The agent's
   failing test found the real cause.
-- **A spike must not commit outside its file set.** F3 tested a root CMake change, reverted
-  it and wrote the diff in its report. F4 then did it with the right file set.
+- **A spike must not commit outside its file set.** TSK-209 tested a root CMake change, reverted
+  it and wrote the diff in its report. TSK-210 then did it with the right file set.
 - **Do not let the coordinator and a task edit the same file at the same time.** The
-  coordinator waited for F2 (which owned the README contract) before it updated C1.
+  coordinator waited for TSK-208 (which owned the README contract) before it updated CON-201.
 - **Watch the test count.** It goes up with each task (60, 62, 66, 70). A different count
   is a failure to investigate.
 - **Write a handover file before the session ends.** The next session starts from it.

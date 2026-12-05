@@ -1,4 +1,4 @@
-// Tests of the video path (docs/native-video/README.md, C2 and C3): the VideoToolbox decoder
+// Tests of the video path (docs/native-video/README.md, CON-402 and CON-403): the VideoToolbox decoder
 // of a run, the renderer slot and the wiring. No console, no stream.
 
 import CoreVideo
@@ -67,7 +67,7 @@ enum VideoPathTests {
 		TestEnvironment.clearScratchSuite()
 		defer { TestEnvironment.clearScratchSuite() }
 		let settings = SettingsStore(suiteName: TestEnvironment.scratchSuite)
-		// An old stored value of the removed switch changes nothing (VD9)
+		// An old stored value of the removed switch changes nothing (DEC-409)
 		settings.setRawValue("old-value", "settings.video_pipeline")
 		_ = makeConfig(settings)
 		try expectEqual(settings.rawValue("settings.video_pipeline") as? String, "old-value")

@@ -43,16 +43,22 @@ extension Hosts {
 			} message: { e in
 				Text(e.text)
 			}
+			#if os(macOS)
 			.sheet(isPresented: $showPSNLogin) {
 				PSNLoginView(settings: model.settings) { id in
 					accountId = id
 				}
 			}
+			#endif
 		}
 
 		private var canRegister: Bool {
 			let trimmedHost = host.trimmingCharacters(in: .whitespaces)
 			let id = (target.usesOnlineId ? onlineId : accountId).trimmingCharacters(in: .whitespaces)
+			#if os(iOS)
+			// CON-606: registration sends to the console's address; broadcast needs an entitlement
+			guard Hosts.isUnicastRegistHost(trimmedHost) else { return false }
+			#endif
 			return !trimmedHost.isEmpty && !id.isEmpty
 				&& Hosts.isValidRegistPin(pin.trimmingCharacters(in: .whitespaces))
 				&& Hosts.isValidOptionalConsolePin(consolePin.trimmingCharacters(in: .whitespaces))
@@ -63,7 +69,11 @@ extension Hosts {
 			Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
 				GridRow {
 					Text("Host:").gridColumnAlignment(.trailing)
+					#if os(macOS)
 					SecretField(text: $host, secret: streamerMode).frame(width: 400)
+					#else
+					SecretField(text: $host, secret: streamerMode, prompt: "console address, for example 192.168.1.20").frame(width: 400)
+					#endif
 				}
 				if target.usesOnlineId {
 					GridRow {
@@ -75,9 +85,11 @@ extension Hosts {
 						Text("PSN Account-ID:")
 						HStack {
 							SecretField(text: $accountId, secret: streamerMode, prompt: "base64")
+							#if os(macOS)
 							if model.settings.psnAccountId.isEmpty {
 								Button("PSN Login") { showPSNLogin = true }
 							}
+							#endif
 						}
 						.frame(width: 400)
 					}
@@ -97,7 +109,11 @@ extension Hosts {
 							Text(t.title).tag(t)
 						}
 					}
+					#if os(macOS)
 					.pickerStyle(.radioGroup)
+					#else
+					.pickerStyle(.inline)
+					#endif
 					.labelsHidden()
 				}
 			}

@@ -1,4 +1,4 @@
-// Tests of task U: the value rules of the settings screens.
+// Tests of task TSK-206: the value rules of the settings screens.
 
 import Foundation
 import SwiftUI
@@ -28,6 +28,7 @@ enum SettingsUITests {
 		TestCase("metal slider: deband grain as is", sliderDebandGrain),
 		TestCase("metal slider: deband iterations as is", sliderDebandIterations),
 		TestCase("metal slider: colour sliders snap to neutral", sliderSnap),
+		TestCase("metal screen: super resolution rule, places, note, hidden without support", superResolutionRules),
 		TestCase("metal screen: Reset to Neutral writes the neutral values", resetColorToNeutral),
 		TestCase("metal screen: deband and colour rows show by rule", metalVisibility),
 	]
@@ -55,7 +56,7 @@ enum SettingsUITests {
 		s.packetLossReportedMax = 0.12
 		s.disconnectAction = .alwaysSleep
 		s.hideCursor = false
-		s.setRawValue("videotoolbox", "settings.hw_decoder") // an old key (VD9) is copied as it is
+		s.setRawValue("videotoolbox", "settings.hw_decoder") // an old key (DEC-409) is copied as it is
 		s.streamMenuShortcut2 = 9
 		s.registeredHosts = [RegisteredHost(target: CHIAKI_TARGET_PS5_1, serverNickname: "PS5-Test",
 			serverMac: Data([1, 2, 3, 4, 5, 6]), rpRegistKey: Data(repeating: 0xab, count: 16),
@@ -208,6 +209,7 @@ enum SettingsUITests {
 
 	@MainActor
 	static func keyMap() throws {
+		#if os(macOS)
 		try withScratchStore { s in
 			let cross = SettingsUI.KeyMap.buttons[0]
 			let stickUp = SettingsUI.KeyMap.buttons.first { $0.name == "Left Stick Up" }!
@@ -222,6 +224,9 @@ enum SettingsUITests {
 			try expectEqual(KeyNames.name(forCharacter: "a"), "A")
 			try expectEqual(KeyNames.name(forCharacter: "\\"), "\\")
 		}
+		#else
+		throw TestSkipped(reason: "the Keys tab is macOS only")
+		#endif
 	}
 
 	@MainActor
@@ -239,7 +244,7 @@ enum SettingsUITests {
 		}
 	}
 
-	// MARK: Metal renderer screen (task U of docs/native-video)
+	// MARK: Metal renderer screen (task TSK-404 of docs/native-video)
 
 	@MainActor
 	static func metalControlKeys() throws {
@@ -273,7 +278,7 @@ enum SettingsUITests {
 			try expectEqual(s.rawValue("metal_settings.deband") as? Bool, false)
 			b.metalColorAdjustmentEnabled.wrappedValue = false
 			try expectEqual(s.rawValue("metal_settings.color_adjustment") as? Bool, false)
-			// The Metal controls write only their own keys (C6).
+			// The Metal controls write only their own keys (CON-406).
 			try expect(s.dictionaryRepresentation().keys.allSatisfy { $0.hasPrefix("metal_settings.") },
 				"a metal control wrote another key")
 		}
@@ -470,6 +475,47 @@ enum SettingsUITests {
 			try expect(!SettingsUI.MetalValues.debandDetails(s), "deband sliders shown while debanding is off")
 			s.metalColorAdjustmentEnabled = false
 			try expect(!SettingsUI.MetalValues.colorDetails(s), "colour sliders shown while adjustment is off")
+		}
+	}
+
+	/// The fool-proof rules of the super resolution choice (owner, 2026-12-05): it runs only for
+	/// 8-bit streams at 540p or 360p; with no such stream setting it is disabled with a note.
+	@MainActor
+	static func superResolutionRules() throws {
+		typealias V = SettingsUI.MetalValues
+		try expect(V.superResolutionRuns(codec: .h265, resolution: .p540))
+		try expect(V.superResolutionRuns(codec: .h264, resolution: .p360))
+		try expect(!V.superResolutionRuns(codec: .h265HDR, resolution: .p540), "HDR is 10-bit")
+		try expect(!V.superResolutionRuns(codec: .h265, resolution: .p720), "1.5x is not used")
+		try expect(!V.superResolutionRuns(codec: .h265, resolution: .p1080))
+
+		try withScratchStore { s in
+			for set in [{ s.codecLocalPS5 = .h265HDR }, { s.codecRemotePS5 = .h265HDR }, { s.codecPS4 = .h265HDR }] { set() }
+			s.resolutionLocalPS5 = .p540
+			s.resolutionRemotePS5 = .p540
+			s.resolutionLocalPS4 = .p540
+			s.resolutionRemotePS4 = .p540
+			try expectEqual(V.superResolutionPlaces(s), [])
+			s.metalUpscaler = .vtSuperResolution
+			let off = V.superResolutionNote(s, supported: true) ?? ""
+			try expect(off.contains("not H265 HDR") && off.contains("the choice is off")
+				&& off.contains("uses MetalFX"), off)
+
+			s.codecLocalPS5 = .h265
+			try expectEqual(V.superResolutionPlaces(s), ["PS5 home network"])
+			let on = V.superResolutionNote(s, supported: true) ?? ""
+			try expect(on.contains("It runs for: PS5 home network."), on)
+			s.resolutionLocalPS5 = .p720
+			try expectEqual(V.superResolutionPlaces(s), [])
+
+			// No support: hidden unless stored; the stored choice gets a note
+			s.metalUpscaler = .metalfx
+			try expect(!V.shownUpscalers(selected: .metalfx, supported: false).contains { $0.value == .vtSuperResolution })
+			try expect(V.shownUpscalers(selected: .vtSuperResolution, supported: false).contains { $0.value == .vtSuperResolution })
+			try expect(V.shownUpscalers(selected: .metalfx, supported: true).contains { $0.value == .vtSuperResolution })
+			try expectEqual(V.superResolutionNote(s, supported: false), nil)
+			s.metalUpscaler = .vtSuperResolution
+			try expect(V.superResolutionNote(s, supported: false)?.contains("no VideoToolbox Super Resolution") == true)
 		}
 	}
 }

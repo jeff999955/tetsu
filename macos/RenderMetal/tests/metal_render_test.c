@@ -1,13 +1,13 @@
 /*
- * chiaki-metal-render-test (task M). Usage: chiaki-metal-render-test <metal resources folder>
+ * chiaki-metal-render-test (task TSK-403). Usage: chiaki-metal-render-test <metal resources folder>
  *
  * Renders test frames offscreen with the real encode code (chiaki_mtl_renderer_render_offscreen,
  * src/metal_render_internal.h) and checks known pixel values. The test frames are 75 % colour
  * bars, made here with the forward YUV formulas (independent of the renderer's matrices):
  * - SDR: NV12, BT.709, limited range;
  * - HDR: P010, BT.2020, PQ, limited range. The renderer draws its PQ code values to an
- *   RGBA16Float target (no tone mapping, VD6), so the bars come back as they went in.
- * Task P adds the post-processing checks: a banded gradient has fewer steps with deband on,
+ *   RGBA16Float target (no tone mapping, DEC-406), so the bars come back as they went in.
+ * Task TSK-405 adds the post-processing checks: a banded gradient has fewer steps with deband on,
  * and each colour adjustment moves a known pixel in the right direction.
  * Exit code 0 means pass.
  */
@@ -489,8 +489,41 @@ static void test_scale_path_choice(void)
 	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 3840, 2160) == CHIAKI_MTL_SCALE_LANCZOS);
 	p.upscaler = CHIAKI_MTL_UPSCALER_BILINEAR;
 	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 3840, 2160) == CHIAKI_MTL_SCALE_DIRECT);
+	/* VideoToolbox super resolution: MetalFX does the rest of the upscale */
+	p.upscaler = CHIAKI_MTL_UPSCALER_VT_SUPER_RESOLUTION;
+	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 3840, 2160) == CHIAKI_MTL_SCALE_METALFX);
+	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 1280, 720) == CHIAKI_MTL_SCALE_LANCZOS);
 	p.downscaler = CHIAKI_MTL_DOWNSCALER_BILINEAR;
 	CHECK(chiaki_mtl_scale_path(&p, 1920, 1080, 1280, 720) == CHIAKI_MTL_SCALE_DIRECT);
+}
+
+/* The super resolution factor rule (docs/super-resolution/): the smallest supported
+ * whole-number factor that fills the view, else the largest; none if the view is not larger.
+ * 1.5x never counts (softer than MetalFX, owner test). */
+static void test_sr_pick_factor(void)
+{
+	const float f720[] = { 1.5f };
+	const float f540[] = { 2.0f, 1.5f };
+	const float f360[] = { 4.0f, 2.0f, 1.5f };
+	/* 720p: only 1.5x, so none (MetalFX) */
+	CHECK(chiaki_mtl_sr_pick_factor(f720, 1, 1280, 720, 1920, 1080) == 0.0f);
+	CHECK(chiaki_mtl_sr_pick_factor(f720, 1, 1280, 720, 3840, 2160) == 0.0f);
+	/* 540p: 2x even where 1.5x would fill the view */
+	CHECK(chiaki_mtl_sr_pick_factor(f540, 2, 960, 540, 1440, 810) == 2.0f);
+	CHECK(chiaki_mtl_sr_pick_factor(f540, 2, 960, 540, 1920, 1080) == 2.0f);
+	CHECK(chiaki_mtl_sr_pick_factor(f540, 2, 960, 540, 1600, 900) == 2.0f);
+	/* no factor is enough: the largest */
+	CHECK(chiaki_mtl_sr_pick_factor(f540, 2, 640, 360, 1920, 1080) == 2.0f);
+	/* the smallest that fills the view */
+	CHECK(chiaki_mtl_sr_pick_factor(f360, 3, 320, 180, 640, 360) == 2.0f);
+	CHECK(chiaki_mtl_sr_pick_factor(f360, 3, 320, 180, 1280, 720) == 4.0f);
+	/* one pixel short by rounding is enough */
+	CHECK(chiaki_mtl_sr_pick_factor(f540, 2, 960, 540, 1919, 1079) == 2.0f);
+	/* the view is not larger: none */
+	CHECK(chiaki_mtl_sr_pick_factor(f720, 1, 1280, 720, 1280, 720) == 0.0f);
+	CHECK(chiaki_mtl_sr_pick_factor(f720, 1, 1280, 720, 960, 540) == 0.0f);
+	/* no factor: none */
+	CHECK(chiaki_mtl_sr_pick_factor(NULL, 0, 1920, 1080, 3840, 2160) == 0.0f);
 }
 
 /* Renders the bars of kind k with one scaler setting to w x h in mode and checks the bars
@@ -713,7 +746,7 @@ static void test_layer_path(ChiakiLog *log)
 }
 
 /* ------------------------------------------------------------------------------------------
- * Deband (task P)
+ * Deband (task TSK-405)
  * ------------------------------------------------------------------------------------------ */
 
 static void test_deband_values(void)
@@ -912,7 +945,7 @@ static void test_deband_edges(ChiakiLog *log)
 }
 
 /* ------------------------------------------------------------------------------------------
- * Colour adjustment (task P)
+ * Colour adjustment (task TSK-405)
  * ------------------------------------------------------------------------------------------ */
 
 static const float adjust_rgb[3] = { 0.5f, 0.4f, 0.3f };
@@ -1187,6 +1220,7 @@ int main(int argc, char *argv[])
 	test_geometry();
 	test_modes(&log);
 	test_scale_path_choice();
+	test_sr_pick_factor();
 	test_scalers(&log);
 	test_deband_values();
 	test_deband_gradient(&log);

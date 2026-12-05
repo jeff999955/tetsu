@@ -1,7 +1,9 @@
-// Tests of task S: the connect info, the audio ring buffer, the packet-loss average and the
+// Tests of task TSK-203: the connect info, the audio ring buffer, the packet-loss average and the
 // quick-retry decision. None of them opens a device or connects to a console.
 
+#if os(macOS)
 import AppKit
+#endif
 import Foundation
 import SwiftUI
 import CChiaki
@@ -20,9 +22,9 @@ enum SessionTests {
 		TestCase("packet loss: average and Qt window of 11 samples", packetLossAverage),
 		TestCase("quick retry: early error quit only, within 20 s", retryDecision),
 		TestCase("stream screen: host hiding and PIN check", screenHelpers),
-		TestCase("stream menu: fits 640, 900 and 1400 pt wide windows (F5.2)", streamMenuFits),
-		TestCase("stream view: the cursor shows while the menu is open (F5.3)", cursorWithMenu),
-		TestCase("stream menu: × closes the menu and does not disconnect (F5.4)", closeButtonClosesMenu),
+		TestCase("stream menu: fits 640, 900 and 1400 pt wide windows (TSK-211 step 2)", streamMenuFits),
+		TestCase("stream view: the cursor shows while the menu is open (TSK-211 step 3)", cursorWithMenu),
+		TestCase("stream menu: × closes the menu and does not disconnect (TSK-211 step 4)", closeButtonClosesMenu),
 	]
 
 	// MARK: Helpers
@@ -217,7 +219,7 @@ enum SessionTests {
 		try expect(!Session.showsNetworkWarning(packetLoss: 0.02, wifiDroppedNotif: 3))
 	}
 
-	// MARK: Stream menu (task F5)
+	// MARK: Stream menu (task TSK-211)
 
 	/// A controller source that does nothing: the stream menu tests start no stream.
 	@MainActor
@@ -230,15 +232,15 @@ enum SessionTests {
 		var onStateChanged: ((ChiakiControllerState) -> Void)?
 		let feedback: ControllerFeedbackSink = Feedback()
 		var streamMenuRequested: (() -> Void)?
-		func handle(_ event: NSEvent, in viewSize: CGSize) -> Bool { false }
 		func setStreaming(_ streaming: Bool, isPS5: Bool) {}
 	}
 
-	/// F5.2: the owner's 900 pt window cut the menu off, and the menu covered most of the
+	/// TSK-211 step 2: the owner's 900 pt window cut the menu off, and the menu covered most of the
 	/// window. In its widest state (zoom slider shown) the menu must fit
 	/// the window width and stay a bar at the bottom.
 	@MainActor
 	static func streamMenuFits() throws {
+		#if os(macOS)
 		try withScratchStore { settings in
 			let session = Session.StreamSession(settings: settings, input: IdleInput())
 			session.displayMode = .zoom
@@ -256,9 +258,12 @@ enum SessionTests {
 				try expect(barSize.height <= 220, "menu is \(barSize.height) pt high in a \(width) pt window")
 			}
 		}
+		#else
+		throw TestSkipped(reason: "NSHostingController (macOS only)")
+		#endif
 	}
 
-	/// F5.3 (D17): the cursor shows while the stream menu is open, also with `hideCursor` on.
+	/// TSK-211 step 3 (DEC-217): the cursor shows while the stream menu is open, also with `hideCursor` on.
 	@MainActor
 	static func cursorWithMenu() throws {
 		try expect(Session.hidesCursor(setting: true, menuOpen: false), "hidden in the stream")
@@ -267,7 +272,7 @@ enum SessionTests {
 		try expect(!Session.hidesCursor(setting: false, menuOpen: true), "setting off, menu open")
 	}
 
-	/// F5.4 (D16): × closes the menu. Only the "Disconnect" button disconnects.
+	/// TSK-211 step 4 (DEC-216): × closes the menu. Only the "Disconnect" button disconnects.
 	@MainActor
 	static func closeButtonClosesMenu() throws {
 		try withScratchStore { settings in

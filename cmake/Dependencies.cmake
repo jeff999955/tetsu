@@ -42,6 +42,43 @@ function(chiaki_setup_dependencies)
 		endif()
 		target_include_directories(opus SYSTEM INTERFACE "$<BUILD_INTERFACE:${bridge}>")
 	endif()
+
+	# speexdsp for iOS only (contract CON-602 of docs/ipados/README.md); the Mac keeps Homebrew's
+	# through pkg-config (root CMakeLists.txt). The release has no CMake build, so this
+	# file builds the library from its sources: the same files and defines as its
+	# configure with default options (floating point, smallft FFT, no SIMD).
+	# Target: SpeexDSP::SpeexDSP, a static library; include <speex/speex_echo.h> etc.
+	if(IOS AND CHIAKI_ENABLE_SPEEX)
+		CPMAddPackage(
+			NAME speexdsp
+			VERSION 1.2.1
+			URL https://downloads.xiph.org/releases/speex/speexdsp-1.2.1.tar.gz
+			URL_HASH SHA256=8c777343e4a6399569c72abc38a95b24db56882c83dbdb6c6424a5f4aeb54d3d
+			DOWNLOAD_ONLY YES
+		)
+		# configure makes speexdsp_config_types.h from its .in file
+		set(gen "${CMAKE_BINARY_DIR}/_deps/speexdsp-generated")
+		file(MAKE_DIRECTORY "${gen}/speex")
+		set(INCLUDE_STDINT "#include <stdint.h>")
+		set(SIZE16 int16_t)
+		set(USIZE16 uint16_t)
+		set(SIZE32 int32_t)
+		set(USIZE32 uint32_t)
+		configure_file("${speexdsp_SOURCE_DIR}/include/speex/speexdsp_config_types.h.in"
+			"${gen}/speex/speexdsp_config_types.h" @ONLY)
+
+		set(src "${speexdsp_SOURCE_DIR}/libspeexdsp")
+		add_library(speexdsp STATIC
+			"${src}/preprocess.c" "${src}/jitter.c" "${src}/mdf.c" "${src}/fftwrap.c"
+			"${src}/filterbank.c" "${src}/resample.c" "${src}/buffer.c" "${src}/scal.c"
+			"${src}/smallft.c")
+		target_compile_definitions(speexdsp PRIVATE FLOATING_POINT USE_SMALLFT EXPORT=)
+		target_include_directories(speexdsp SYSTEM PUBLIC
+			"$<BUILD_INTERFACE:${gen}>" "$<BUILD_INTERFACE:${speexdsp_SOURCE_DIR}/include>")
+		target_include_directories(speexdsp PRIVATE "${gen}/speex")
+		target_compile_options(speexdsp PRIVATE -w)
+		add_library(SpeexDSP::SpeexDSP ALIAS speexdsp)
+	endif()
 endfunction()
 
 chiaki_setup_dependencies()

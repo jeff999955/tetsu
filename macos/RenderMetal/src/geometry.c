@@ -119,6 +119,7 @@ ChiakiMtlScalePath chiaki_mtl_scale_path(const ChiakiMtlRenderParams *p, double 
 		switch(p->upscaler)
 		{
 			case CHIAKI_MTL_UPSCALER_METALFX:
+			case CHIAKI_MTL_UPSCALER_VT_SUPER_RESOLUTION: /* MetalFX after the super resolution */
 				return CHIAKI_MTL_SCALE_METALFX;
 			case CHIAKI_MTL_UPSCALER_LANCZOS:
 				return CHIAKI_MTL_SCALE_LANCZOS;
@@ -127,4 +128,30 @@ ChiakiMtlScalePath chiaki_mtl_scale_path(const ChiakiMtlRenderParams *p, double 
 		}
 	}
 	return p->downscaler == CHIAKI_MTL_DOWNSCALER_LANCZOS ? CHIAKI_MTL_SCALE_LANCZOS : CHIAKI_MTL_SCALE_DIRECT;
+}
+
+float chiaki_mtl_sr_pick_factor(const float *factors, size_t count, uint32_t src_w, uint32_t src_h,
+	double dest_w, double dest_h)
+{
+	if(!factors || !count || !src_w || !src_h)
+		return 0.0f;
+	const double need = fmax(dest_w / src_w, dest_h / src_h);
+	if(need <= 1.0 + 1e-3)
+		return 0.0f;
+	float smallest_enough = 0.0f, largest = 0.0f;
+	for(size_t i = 0; i < count; i++)
+	{
+		const float f = factors[i];
+		/* whole-number factors only: at 1.5x (720p to 1080p) the picture is softer than with
+		 * MetalFX Spatial; at 2x (540p) it is sharper (owner test, 2026-12-05) */
+		if(f <= 1.0f || f != floorf(f))
+			continue;
+		if(f > largest)
+			largest = f;
+		/* the output may be up to one pixel short of dest by rounding */
+		if(f * (double)src_w >= dest_w - 1.0 && f * (double)src_h >= dest_h - 1.0
+			&& (smallest_enough == 0.0f || f < smallest_enough))
+			smallest_enough = f;
+	}
+	return smallest_enough != 0.0f ? smallest_enough : largest;
 }

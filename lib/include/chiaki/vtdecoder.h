@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 /*
- * The VideoToolbox decoder of the native video path (contract C2 of
- * docs/native-video/README.md). Task D implements it in lib/src/vtdecoder.c and
+ * The VideoToolbox decoder of the native video path (contract CON-402 of
+ * docs/native-video/README.md). Task TSK-402 implements it in lib/src/vtdecoder.c and
  * lib/src/vt_*.c.
  *
  * - Input is Annex B (start codes), as lib/ delivers it. Codecs: H.264, H.265 and
  *   H.265 Main10 (HDR).
  * - The frame callback runs on a VideoToolbox thread and takes ownership of the frame.
- *   It never goes to the main actor (contract C6 of docs/native-macos-ui/README.md).
+ *   It never goes to the main actor (contract CON-206 of docs/native-macos-ui/README.md).
  * - pts and duration come from a synthetic clock: the sample arrival time and max_fps
  *   (clock_next in lib/src/vtdecoder.c).
  */
@@ -31,7 +31,7 @@ extern "C" {
 /* Takes ownership of frame: call chiaki_video_frame_release() on it once. */
 typedef void (*ChiakiVtFrameCallback)(ChiakiVideoFrame *frame, void *user);
 
-/* Private state of lib/src/vtdecoder.c (task D). */
+/* Private state of lib/src/vtdecoder.c (task TSK-402). */
 typedef struct chiaki_vt_decoder_impl_t ChiakiVtDecoderImpl;
 
 /* The caller allocates this struct. chiaki_vt_decoder_init() fills it. */

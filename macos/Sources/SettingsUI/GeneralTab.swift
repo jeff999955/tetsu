@@ -1,6 +1,8 @@
 // The "General" tab of SettingsDialog.qml.
 
+#if os(macOS)
 import AppKit
+#endif
 import SwiftUI
 
 extension SettingsUI {
@@ -60,7 +62,9 @@ extension SettingsUI {
 		static func open() {
 			let url = SettingsStore.logDirectory
 			try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+			#if os(macOS)
 			NSWorkspace.shared.open(url)
+			#endif
 		}
 	}
 }

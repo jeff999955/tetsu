@@ -1,7 +1,7 @@
-// The "Metal Renderer Settings" screen: the settings that VD8 keeps for the Metal path
-// (docs/native-video/README.md, C6 and VD8). The Video tab opens it.
+// The "Metal Renderer Settings" screen: the settings that DEC-408 keeps for the Metal path
+// (docs/native-video/README.md, CON-406 and DEC-408). The Video tab opens it.
 //
-// The sliders show perceptual units (task F): %, ×, degrees and K. The stored values stay the
+// The sliders show perceptual units (task TSK-406): %, ×, degrees and K. The stored values stay the
 // values of `ChiakiMtlRenderParams` that the renderer reads, so the keys need no migration.
 //
 // The other kept settings already have a control, so this screen does not repeat them:
@@ -9,6 +9,9 @@
 // (Audio/Wi-Fi tab).
 
 import SwiftUI
+#if !targetEnvironment(simulator)
+import VideoToolbox
+#endif
 
 extension SettingsUI {
 	struct MetalSettingsView: View {
@@ -16,11 +19,13 @@ extension SettingsUI {
 
 		var body: some View {
 			Form {
-				Section("Scaling") {
+				Section {
 					Row("Upscaler:", default: "(MetalFX)") {
 						Picker("", selection: $settings.metalUpscaler) {
-							ForEach(MetalValues.upscalers, id: \.value) { choice in
+							ForEach(MetalValues.shownUpscalers(selected: settings.metalUpscaler), id: \.value) { choice in
 								Text(choice.label).tag(choice.value)
+									.disabled(choice.value == .vtSuperResolution
+										&& MetalValues.superResolutionPlaces(settings).isEmpty)
 							}
 						}
 					}
@@ -30,6 +35,14 @@ extension SettingsUI {
 								Text(choice.label).tag(choice.value)
 							}
 						}
+					}
+				} header: {
+					Text("Scaling")
+				} footer: {
+					if let note = MetalValues.superResolutionNote(settings) {
+						Text(note)
+							.font(.caption)
+							.foregroundStyle(.secondary)
 					}
 				}
 				Section("Debanding") {
@@ -176,7 +189,7 @@ extension SettingsUI {
 			stored > 0 ? log2(stored) : -.infinity
 		}
 
-		/// Degrees in −180 … 180 of a stored hue in radians. The slider before task F stored
+		/// Degrees in −180 … 180 of a stored hue in radians. The slider before task TSK-406 stored
 		/// 0 … 2π, so 6.0 rad shows as −16°. `post.c` uses cos and sin, so the stored angle
 		/// may be negative.
 		static func hueDegrees(_ stored: Double) -> Double {
@@ -189,12 +202,64 @@ extension SettingsUI {
 		/// `temperature_matrix` in post.c moves the white point to 6500 + 3500 · t K.
 		static let kelvinPerStoredUnit = 3500.0
 
-		/// VD7: MetalFX spatial is the default, MPS Lanczos the second choice.
+		/// DEC-407: MetalFX spatial is the default, MPS Lanczos the second choice. VideoToolbox
+		/// Super Resolution (docs/super-resolution/) falls back to MetalFX when it cannot run.
 		static let upscalers: [Choice<SettingsStore.MetalUpscaler>] = [
 			Choice(value: .metalfx, label: "MetalFX Spatial"),
 			Choice(value: .lanczos, label: "Lanczos"),
 			Choice(value: .bilinear, label: "Bilinear"),
+			Choice(value: .vtSuperResolution, label: "VideoToolbox Super Resolution"),
 		]
+		/// True if this device runs VideoToolbox's low-latency super resolution at all.
+		static let superResolutionSupported: Bool = {
+			#if targetEnvironment(simulator)
+			return false
+			#else
+			return VTLowLatencySuperResolutionScalerConfiguration.isSupported
+			#endif
+		}()
+
+		/// The upscaler choices to show: without super resolution on a device that has none,
+		/// unless it is the stored choice (then the user sees it and the note says why).
+		static func shownUpscalers(selected: SettingsStore.MetalUpscaler,
+			supported: Bool = superResolutionSupported) -> [Choice<SettingsStore.MetalUpscaler>] {
+			upscalers.filter { $0.value != .vtSuperResolution || supported || selected == .vtSuperResolution }
+		}
+
+		/// The rule of the renderer (docs/super-resolution/): an 8-bit stream (not H265 HDR) at
+		/// 540p or 360p. 720p (factor 1.5 only, blurrier) and 1080p (too large) use MetalFX.
+		static func superResolutionRuns(codec: SettingsStore.Codec, resolution: SettingsStore.Resolution) -> Bool {
+			codec != .h265HDR && (resolution == .p540 || resolution == .p360)
+		}
+
+		/// The stream settings where super resolution runs, by name. Empty: it runs nowhere, so
+		/// the choice is disabled.
+		@MainActor static func superResolutionPlaces(_ s: SettingsStore) -> [String] {
+			let places: [(String, SettingsStore.Codec, SettingsStore.Resolution)] = [
+				("PS5 home network", s.codecLocalPS5, s.resolutionLocalPS5),
+				("PS5 remote", s.codecRemotePS5, s.resolutionRemotePS5),
+				("PS4 home network", s.codecPS4, s.resolutionLocalPS4),
+				("PS4 remote", s.codecPS4, s.resolutionRemotePS4),
+			]
+			return places.filter { superResolutionRuns(codec: $0.1, resolution: $0.2) }.map(\.0)
+		}
+
+		/// The note under the scaling section: when super resolution runs, or why it cannot.
+		@MainActor static func superResolutionNote(_ s: SettingsStore, supported: Bool = superResolutionSupported) -> String? {
+			let rule = "VideoToolbox Super Resolution needs the stream at 540p or 360p and the codec H264 or H265 (not H265 HDR)."
+			if !supported {
+				return s.metalUpscaler == .vtSuperResolution
+					? "This device has no VideoToolbox Super Resolution. The stream uses MetalFX." : nil
+			}
+			let places = superResolutionPlaces(s)
+			if places.isEmpty {
+				return rule + " No stream setting fits now, so the choice is off. Change the Stream tab first."
+					+ (s.metalUpscaler == .vtSuperResolution ? " Until then the stream uses MetalFX." : "")
+			}
+			guard s.metalUpscaler == .vtSuperResolution else { return rule }
+			return rule + " It runs for: " + places.joined(separator: ", ") + ". Other streams use MetalFX."
+		}
+
 		static let downscalers: [Choice<SettingsStore.MetalDownscaler>] = [
 			Choice(value: .lanczos, label: "Lanczos"),
 			Choice(value: .bilinear, label: "Bilinear"),
@@ -221,7 +286,7 @@ extension SettingsUI {
 				toStored: { $0 }, fromStored: { $0 }) { Bindable($0).metalDebandGrain },
 		]
 
-		/// Perceptual ranges (task F). The stored values stay the `ChiakiMtlRenderParams` values.
+		/// Perceptual ranges (task TSK-406). The stored values stay the `ChiakiMtlRenderParams` values.
 		static let colorSliders: [Slider] = [
 			Slider(title: "Brightness:", key: "metal_settings.color_adjustment_brightness", range: -25...25, step: 1,
 				neutral: 0, snaps: true, defaultText: "(0 %)", text: { signed($0, " %") },

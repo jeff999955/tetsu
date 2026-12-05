@@ -1,10 +1,10 @@
 /*
- * Metal renderer of the native macOS app (contract C3 of docs/native-video/README.md).
+ * Metal renderer of the native macOS app (contract CON-403 of docs/native-video/README.md).
  *
- * Task M implements it in src/ (C plus one Objective-C file, VD10). Task P adds deband and
- * colour adjustment. HDR goes to macOS EDR (VD6): no tone mapping in the renderer.
+ * Task TSK-403 implements it in src/ (C plus one Objective-C file, DEC-410). Task TSK-405 adds deband and
+ * colour adjustment. HDR goes to macOS EDR (DEC-406): no tone mapping in the renderer.
  *
- * Threads (as C4 of docs/native-macos-ui/README.md):
+ * Threads (as CON-204 of docs/native-macos-ui/README.md):
  * - chiaki_mtl_renderer_present_frame() takes ownership of the frame. Any thread may call it.
  * - chiaki_mtl_renderer_resize(), _set_params() and _set_mode() are called from the main
  *   thread.
@@ -29,9 +29,12 @@ typedef struct chiaki_mtl_renderer_t ChiakiMtlRenderer;
 
 typedef enum chiaki_mtl_upscaler_t
 {
-	CHIAKI_MTL_UPSCALER_METALFX = 0,  /* MetalFX spatial scaler (default, VD7) */
+	CHIAKI_MTL_UPSCALER_METALFX = 0,  /* MetalFX spatial scaler (default, DEC-407) */
 	CHIAKI_MTL_UPSCALER_LANCZOS = 1,  /* MPSImageLanczosScale */
-	CHIAKI_MTL_UPSCALER_BILINEAR = 2
+	CHIAKI_MTL_UPSCALER_BILINEAR = 2,
+	/* VideoToolbox ML super resolution on the decoded frame (VTLowLatencySuperResolutionScaler,
+	 * docs/super-resolution/), then MetalFX for the rest. MetalFX when it cannot run. */
+	CHIAKI_MTL_UPSCALER_VT_SUPER_RESOLUTION = 3
 } ChiakiMtlUpscaler;
 
 typedef enum chiaki_mtl_downscaler_t
@@ -47,7 +50,7 @@ typedef enum chiaki_mtl_deband_preset_t
 } ChiakiMtlDebandPreset;
 
 /*
- * The settings that the Metal path keeps (VD8). SettingsStore.metalRenderParams()
+ * The settings that the Metal path keeps (DEC-408). SettingsStore.metalRenderParams()
  * (macos/Sources/Core/SettingsStore+Metal.swift) fills this struct. The defaults are in
  * the comments.
  */
@@ -56,7 +59,7 @@ typedef struct chiaki_mtl_render_params_t
 	int32_t upscaler;               /* ChiakiMtlUpscaler, 0 = metalfx */
 	int32_t downscaler;             /* ChiakiMtlDownscaler, 0 = lanczos */
 
-	/* Deband (task P) */
+	/* Deband (task TSK-405) */
 	bool deband_enabled;            /* true */
 	int32_t deband_preset;          /* ChiakiMtlDebandPreset, 0 = none */
 	int32_t deband_iterations;      /* 1 */
@@ -64,7 +67,7 @@ typedef struct chiaki_mtl_render_params_t
 	float deband_radius;            /* 16.0 */
 	float deband_grain;             /* 4.0 */
 
-	/* Colour adjustment (task P). The defaults change nothing. */
+	/* Colour adjustment (task TSK-405). The defaults change nothing. */
 	bool color_adjustment_enabled;  /* true */
 	float brightness;               /* 0.0 */
 	float contrast;                 /* 1.0 */

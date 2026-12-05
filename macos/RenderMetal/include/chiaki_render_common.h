@@ -1,5 +1,5 @@
 /*
- * Types that both renderers of the macOS app share (contract C3 of
+ * Types that both renderers of the macOS app share (contract CON-403 of
  * docs/native-video/README.md): the placebo renderer (macos/Render/include/chiaki_render.h)
  * and the Metal renderer (chiaki_metal_render.h).
  */

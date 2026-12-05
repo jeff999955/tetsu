@@ -1,7 +1,7 @@
 // The "Consoles" tab of SettingsDialog.qml: registered consoles (auto-connect, delete) and
 // hidden consoles (unhide).
 //
-// The Qt "Register New" button is not ported: pairing starts from the host list (task H).
+// The Qt "Register New" button is not ported: pairing starts from the host list (task TSK-205).
 
 import SwiftUI
 

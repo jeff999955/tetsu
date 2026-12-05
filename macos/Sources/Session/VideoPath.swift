@@ -1,10 +1,10 @@
-// The video path (contract C4 of docs/native-macos-ui/README.md; C2 and C3 of
+// The video path (contract CON-204 of docs/native-macos-ui/README.md; CON-402 and CON-403 of
 // docs/native-video/README.md).
 //
 // One pipeline: the VideoToolbox decoder (lib/src/vtdecoder.c) hands each frame to the Metal
-// renderer (macos/RenderMetal/). Task X removed the switch (C5) and the old path.
+// renderer (macos/RenderMetal/). Task TSK-408 removed the switch (CON-405) and the old path.
 //
-// Frames never go through the main actor (contract C6). The frame callback presents on the
+// Frames never go through the main actor (contract CON-206). The frame callback presents on the
 // decoder's thread.
 
 import Foundation
@@ -14,7 +14,7 @@ import CChiakiMetalRender
 // MARK: - Pipeline name
 
 extension Session {
-	/// The log line of each stream (task F): the pipeline that runs. Only one is left.
+	/// The log line of each stream (task TSK-406): the pipeline that runs. Only one is left.
 	static let videoPipelineLogLine = "Video pipeline: native"
 }
 
@@ -22,7 +22,7 @@ extension Session {
 
 extension Session {
 	/// The Metal renderer of the stream view, shared by the view (main actor) and the frame
-	/// callback (VideoToolbox threads). Contract C6: final, `@unchecked Sendable`, the pointer
+	/// callback (VideoToolbox threads). Contract CON-206: final, `@unchecked Sendable`, the pointer
 	/// behind a lock.
 	final class RendererSlot: @unchecked Sendable {
 		private let lock = NSLock()
