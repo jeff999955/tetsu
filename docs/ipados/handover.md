@@ -39,7 +39,7 @@ Counts at `7e07a874` (all four merged). Coordinator builds: `build-ipad-mac`, `b
 ## 1a. Open points from wave 2
 
 Decided 2026-12-05 (README §7a): O1 → D2, O2 → D3, O4 → D4. O3 (HDR) passed the owner's
-check 2.2. Still open: O5 (contract record), O6 (Mac takion flakiness), O7, O9 (Mac Command+O after a window switch).
+check 2.2. Still open: O5 (contract record), O6 (Mac takion flakiness), O7, O9 (Mac Command+O after a window switch), O10 (Mac key map lost after a restart).
 
 - O1. CHECKLIST 3.6 expects a controller combination for the stream menu. The Mac app has none
   (native-macos-ui D4). The iPad opens the menu with a two-finger tap. Drop 3.6, or add one?
@@ -71,6 +71,11 @@ check 2.2. Still open: O5 (contract record), O6 (Mac takion flakiness), O7, O9 (
   `AppLog`, which writes only to the system log) in the key monitor of `MetalStreamView`, in
   `Input.Manager.requestStreamMenu` and on the window key and app active notifications. Ask
   how the owner switches (Command+Tab, click, Dock).
+- O10. Mac, after WZ (owner, 2026-12-05, CHECKLIST 5.5): a key changed in Settings > Keys
+  is lost after the app restarts. Not investigated ("note it and solve it later"). Not known
+  if WZ caused it. Start at `SettingsStore.keyMapping` (`Core/SettingsStore.swift`): it reads
+  `defaults.persistentDomain(forName: suiteName)` but writes with `defaults.set`, and
+  `KeysTab.KeyNames.set`. Test with a test settings domain, never the owner's.
 - Owner risks to watch: no GameController keys (`GCSupportedGameControllers`) in `Info.plist` (check 3.1);
   no audio prebuffer (crackle on Wi-Fi jitter); sound and mic are two engines in one session;
   motion axes copied from SDL's GameController driver, not checked on hardware; trigger effects

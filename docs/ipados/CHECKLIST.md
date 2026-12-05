@@ -43,9 +43,9 @@ Start the merged Mac build, then check:
 
 - [x] 5.1 Command+O during a stream opens the stream menu. Command+O again closes it. (2026-12-05; again after WZ, 2026-12-05) Fails after a switch to another window and back: handover O9.
 - [x] 5.2 Settings > Keys: turn on "Keyboard as controller". A mapped key moves the game. (after WZ, 2026-12-05)
-- [ ] 5.3 Settings > Keys: turn on "Enable Mouse Touchpad". A drag moves on the touchpad.
-- [ ] 5.4 DualSense: buttons, rumble and adaptive triggers in a game. (buttons pass after WZ, 2026-12-05; rumble and triggers open)
-- [ ] 5.5 Settings > Keys: change one key; the change stays after the app restarts.
-- [ ] 5.6 Settings > Controllers lists the DualSense (no mapping screen).
-- [ ] 5.7 Sound plays on the chosen output device; the microphone works.
-- [ ] 5.8 DualSense on USB: haptics felt; on Bluetooth: rumble felt.
+- [ ] 5.3 Settings > Keys: turn on "Enable Mouse Touchpad". A drag moves on the touchpad. (skipped by the owner, 2026-12-05)
+- [x] 5.4 DualSense: buttons, rumble and adaptive triggers in a game. (after WZ, 2026-12-05)
+- [ ] 5.5 Settings > Keys: change one key; the change stays after the app restarts. FAILS after WZ (2026-12-05): the changed key is lost after a restart. Handover O10.
+- [x] 5.6 Settings > Controllers lists the DualSense (no mapping screen). (after WZ, 2026-12-05)
+- [ ] 5.7 Sound plays on the chosen output device; the microphone works. (skipped by the owner, 2026-12-05)
+- [x] 5.8 DualSense on USB: haptics felt; on Bluetooth: rumble felt. (USB haptics: pass after WZ, 2026-12-05)
