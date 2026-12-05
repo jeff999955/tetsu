@@ -9,8 +9,10 @@ Upstream pin: `streetpea/chiaki-ng` at commit `43728af`, 2026-11-03, version 1.1
 ## 1. The owner's intention
 
 The owner plays on a PS5. The owner uses a MacBook, an iPhone and an iPad. The owner wants
-one Remote Play client that works on these three devices. The owner does not publish the
-fork and does not distribute binaries. The fork is private and personal.
+one Remote Play client that works on these three devices.
+
+Changed 2026-12-05 (DEC-701): the owner wants to give the app to other people through
+TestFlight and the App Store, and maybe sell it. Step 7 holds the open points.
 
 ## 2. What the fork holds
 
@@ -31,12 +33,10 @@ chiaki-ng is AGPL-3.0-only with an OpenSSL exception. The SPDX tag
 this licence. The owner cannot change it, because the copyright belongs to the upstream
 authors.
 
-The licence puts no duty on the owner here, because the owner does not distribute the fork.
-One fact remains: if the owner ever gives a binary to another person, the owner must offer
-the source with it.
-
-Do not plan around app store rules or distribution channels. They are not in scope, and
-they change with time and with region.
+Since DEC-701 the owner distributes binaries. Then the licence applies in full:
+every person who gets the app must also get the complete source, under the AGPL.
+AGPL allows a price. It does not allow extra restrictions on the users (AGPL §10).
+OPN-701 and OPN-702 record the conflicts with the App Store.
 
 ## 4. Settled decisions
 
@@ -45,7 +45,7 @@ The agent must not reopen these.
 | Topic | Decision |
 |---|---|
 | Targets | macOS, iOS and iPadOS. No tvOS. No visionOS. |
-| Distribution | None. Personal builds on the owner's own devices only. No App Store. |
+| Distribution | **TestFlight and the App Store**, iPad and Mac. A paid app is possible. (DEC-701, 2026-12-05; replaces "None. Personal builds only. No App Store.") Open: OPN-701, OPN-702, OPN-703. |
 | Order | macOS ships first. The handheld work starts after that. **iPadOS is the second target.** (2026-12-04) No iPhone app: the owner does not want one (2026-12-05). |
 | iPadOS frontend | **SwiftUI, shared with the macOS app.** Reuse the existing views. Do not spend time on new UI design. (2026-12-04; replaces "iOS frontend: deferred".) |
 | iPad hardware | M-series iPads only (iPad Pro and iPad Air with M1 or later). Minimum iPadOS 27.0. (2026-12-04) |
@@ -53,7 +53,7 @@ The agent must not reopen these.
 | Input and audio framework | GameController for controllers, AVAudioEngine for sound and microphone, on iPadOS first. The macOS app moves to them later, and SDL2 then leaves the build. (2026-12-04) |
 | macOS frontend | **Rewrite in SwiftUI**, macOS only for now, with full parity to the Qt app. The Qt app stays and builds until the owner accepts the parity check; then `gui/` and Qt are deleted. (2026-12-04; replaces "Keep the Qt 6 QML app. Do not rewrite it.") Plan: `docs/native-macos-ui/`. 2026-12-04: PARITY.md passes; delete `gui/` and Qt now (Step 4b, plan `docs/remove-qt/`). |
 | Video | Replace FFmpeg, libplacebo, Vulkan and MoltenVK with a direct VideoToolbox decoder and a Metal renderer, now, on macOS (Step 4c, plan `docs/native-video/`). (2026-12-04, later the same day; replaces "keep FFmpeg and libplacebo; VideoToolbox + Metal waits for the iOS work".) |
-| Repository | Private fork. It already exists. |
+| Repository | Private fork. It already exists. Public source for each release: open (OPN-703). |
 | Upstream | **Hard fork.** The fork branches away from `streetpea/chiaki-ng` and does not rebase onto it. The owner accepts every future PS5 firmware change as his own work. |
 | Architecture | Apple Silicon. The owner has no Intel Mac. |
 | Network scope | Home network only. Remote play over the internet (PSN hole punching, RUDP, PSN auto-registration) is dropped. Anyone playing from outside reaches the PS5 over their own VPN (for example Tailscale) with a manual host address. (2026-12-03) |
@@ -87,11 +87,23 @@ plan's checklist.
 
 Dropped (owner, 2026-12-05): no iPhone app.
 
+### Step 7. Distribution
+
+Owner decision DEC-701, 2026-12-05: distribute through TestFlight and the App Store. Plan
+number 7. No plan folder yet. Resolve these open points before any work:
+
+| ID | Open point |
+|---|---|
+| OPN-701 | **Licence and App Store.** Apple's terms add use restrictions; AGPL §10 forbids them. Any chiaki-ng copyright holder can ask Apple to remove the app (VLC 2011). The owner cannot relicense. Ways out: written permission from all upstream copyright holders, or a direct notarized Mac download instead. TestFlight has the same terms. |
+| OPN-702 | **Trademarks.** The name, icon and store text must not use "PlayStation", "PS5", "DualSense" or "Remote Play" as a brand. Apple review and Sony can reject or remove the app. |
+| OPN-703 | **Source for users.** Each release needs public source of that exact build: a public repo or a public mirror with release tags. Check the git history for secrets and personal data first. |
+| OPN-704 | **Paid Apple Developer account** ($99 a year). It replaces the free Apple ID of §6. |
+
 ## 6. Notes to verify
 
 | Item | Why it matters |
 |---|---|
-| Code signing for the owner's own iPhone and iPad. | Decided 2026-12-04: free Apple ID for now (7-day installs). Revisit if weekly reinstalls get tiresome. |
+| Code signing for the owner's own iPhone and iPad. | Decided 2026-12-04: free Apple ID for now (7-day installs). Superseded by DEC-701: distribution needs a paid account (OPN-704). |
 
 ## 7. Consequences of the hard fork
 
