@@ -35,10 +35,18 @@ extension Session {
 			/// Counts the backlog drops of the render thread; `push` logs them.
 			let trimEvents = Atomic<Int>(0)
 			/// Render thread only (set before the engine starts): the haptic audio probe tone,
-			/// once per stream (`CHIAKI_HAPTIC_AUDIO_PROBE=1`, iOS).
+			/// every 10 s (`CHIAKI_HAPTIC_AUDIO_PROBE=1`, iOS).
 			var probeTone: HapticProbeTone?
 			/// Set before the engine starts (iOS): the haptic frames for channels 3 and 4.
 			var hapticBus: Input.HapticAudioBus?
+			/// The evidence of the haptic sound (task HP step 5). The render thread adds;
+			/// the monitor takes and resets. Peaks are `Float` bit patterns.
+			let hapticPeak3 = Atomic<UInt32>(0)
+			let hapticPeak4 = Atomic<UInt32>(0)
+			let hapticBusReads = Atomic<Int>(0)
+			let hapticBusFrames = Atomic<Int>(0)
+			/// Monitor lines logged in this stream.
+			let hapticMonitorLines = Atomic<Int>(0)
 
 			// Producer (opus thread) only
 			var pushBuffer: UnsafeMutablePointer<Int16>
@@ -122,22 +130,43 @@ extension Session {
 				return got
 			}
 
+			/// The monitor (not the render thread): one evidence line for the time since the
+			/// last call, then the counters restart.
+			func takeHapticEvidence(busWritten: Int) -> String {
+				let p3 = Float(bitPattern: hapticPeak3.exchange(0, ordering: .relaxed))
+				let p4 = Float(bitPattern: hapticPeak4.exchange(0, ordering: .relaxed))
+				let reads = hapticBusReads.exchange(0, ordering: .relaxed)
+				let frames = hapticBusFrames.exchange(0, ordering: .relaxed)
+				return String(format: "Haptic sound: ch3/ch4 peak %.3f/%.3f, bus reads %d, bus frames %d, bus frames written %d",
+					p3, p4, reads, frames, busWritten)
+			}
+
 			/// Render thread, iOS haptic sound only (task HP). Fills `frames` frames of output
 			/// channels 3 and 4: the haptic bus (or silence), plus the probe tone. The volume
 			/// does not scale them. Returns true if they are not silent.
 			func renderHaptics(frames: Int, ch3: UnsafeMutablePointer<Float>, ch4: UnsafeMutablePointer<Float>) -> Bool {
 				var sound = false
 				if let hapticBus {
-					sound = hapticBus.read(ch3: ch3, ch4: ch4, frames: frames)
+					let (busSound, busFrames) = hapticBus.readCounted(ch3: ch3, ch4: ch4, frames: frames)
+					sound = busSound
+					hapticBusReads.add(1, ordering: .relaxed)
+					hapticBusFrames.add(busFrames, ordering: .relaxed)
 				} else {
 					ch3.update(repeating: 0, count: frames)
 					ch4.update(repeating: 0, count: frames)
 				}
-				if var tone = probeTone, !tone.isDone {
-					tone.add(to: ch3, ch4, frames: frames)
+				if var tone = probeTone {
+					if tone.add(to: ch3, ch4, frames: frames) > 0 { sound = true }
 					probeTone = tone
-					sound = true
 				}
+				// Peaks of what goes to channels 3 and 4 (no lock, no allocation)
+				var p3: Float = 0, p4: Float = 0
+				for i in 0..<frames {
+					p3 = max(p3, abs(ch3[i]))
+					p4 = max(p4, abs(ch4[i]))
+				}
+				if p3 > Float(bitPattern: hapticPeak3.load(ordering: .relaxed)) { hapticPeak3.store(p3.bitPattern, ordering: .relaxed) }
+				if p4 > Float(bitPattern: hapticPeak4.load(ordering: .relaxed)) { hapticPeak4.store(p4.bitPattern, ordering: .relaxed) }
 				return sound
 			}
 		}
@@ -160,6 +189,8 @@ extension Session {
 		private var hapticSound = false
 		/// The output port names when the running engine was made.
 		private var enginePorts: [String] = []
+		/// Logs the haptic sound evidence every 2 s, at most 10 lines per stream.
+		private var hapticMonitor: (any DispatchSourceTimer)?
 		#endif
 
 		// Guarded by `lock`: only the references. Never held during an engine call.
@@ -292,10 +323,12 @@ extension Session {
 			do {
 				#if os(iOS)
 				if quad {
-					// A discrete layout on both links: the mixer must not up-mix the stereo
-					// sound into channels 3 and 4, nor the haptics into 1 and 2
-					try engine.connectNode(source, to: engine.mainMixerNode, format: sourceFormat)
-					engine.connect(engine.mainMixerNode, to: engine.outputNode, format: Self.quadFormat(rate: hardware.sampleRate))
+					// No mixer: the source goes straight to the output unit, so channels 3
+					// and 4 stay channels 3 and 4 (the owner felt nothing through the mixer,
+					// task HP step 5). The mixer applied no volume: `push` scales the sound.
+					// Do not touch `mainMixerNode` here: that connects it to the output.
+					try engine.connectNode(source, to: engine.outputNode, format: sourceFormat)
+					Self.setIdentityChannelMap(engine.outputNode)
 				} else {
 					try engine.connectNode(source, to: engine.mainMixerNode, format: format)
 				}
@@ -330,6 +363,9 @@ extension Session {
 			enginePorts = ports
 			if quad {
 				Input.HapticAudioBus.shared.setActive(true)
+				let node = engine.outputNode
+				AppLog.app.info("Haptic sound: output node input \(Self.describe(node.inputFormat(forBus: 0)), privacy: .public), output \(Self.describe(node.outputFormat(forBus: 0)), privacy: .public)")
+				hapticMonitor = Self.startHapticMonitor(stream: stream)
 			}
 			#endif
 			#if os(macOS)
@@ -367,6 +403,8 @@ extension Session {
 			if hapticSound {
 				Input.HapticAudioBus.shared.setActive(false)
 			}
+			hapticMonitor?.cancel()
+			hapticMonitor = nil
 			hapticSound = false
 			#endif
 			let (engine, observer): (AVAudioEngine?, (any NSObjectProtocol)?) = lock.withLock {
@@ -466,6 +504,44 @@ extension Session {
 			return true
 		}
 
+		/// Every 2 s, one evidence line, at most 10 per stream (task HP step 5). On a global
+		/// queue, never on the render thread.
+		static func startHapticMonitor(stream: Stream) -> any DispatchSourceTimer {
+			let bus = Input.HapticAudioBus.shared
+			let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+			let start = bus.writtenFrames
+			nonisolated(unsafe) var lastWritten = start
+			timer.schedule(deadline: .now() + 2, repeating: 2)
+			timer.setEventHandler { [weak timer] in
+				guard stream.hapticMonitorLines.add(1, ordering: .relaxed).newValue <= 10 else {
+					timer?.cancel()
+					return
+				}
+				let written = bus.writtenFrames
+				AppLog.app.info("\(stream.takeHapticEvidence(busWritten: written - lastWritten), privacy: .public)")
+				lastWritten = written
+			}
+			timer.resume()
+			return timer
+		}
+
+		/// "4 ch, 48000 Hz, layout tag 0x…" for the log.
+		static func describe(_ format: AVAudioFormat) -> String {
+			let tag = format.channelLayout.map { String(format: "0x%08x", $0.layoutTag) } ?? "none"
+			return "\(format.channelCount) ch, \(format.sampleRate) Hz, interleaved \(format.isInterleaved), layout tag \(tag)"
+		}
+
+		/// Sets the output unit's channel map to 0, 1, 2, 3 (client channel n to device channel
+		/// n) and logs what the unit keeps (task HP step 5).
+		static func setIdentityChannelMap(_ node: AVAudioOutputNode) {
+			let (before, after) = node.withAUAudioUnit { unit -> (String, String) in
+				let before = unit.channelMap?.map(\.intValue).description ?? "nil"
+				unit.channelMap = (0..<HapticSoundRoute.channels).map { NSNumber(value: $0) }
+				return (before, unit.channelMap?.map(\.intValue).description ?? "nil")
+			}
+			AppLog.app.info("Haptic sound: output channel map \(before, privacy: .public) -> \(after, privacy: .public)")
+		}
+
 		/// 4 non-interleaved float channels with a discrete layout (no up-mix).
 		static func quadFormat(rate: Double) -> AVAudioFormat {
 			let layout = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | UInt32(HapticSoundRoute.channels))!
@@ -475,9 +551,14 @@ extension Session {
 		/// One line per engine start: what the route gives (task HP, the owner's probe).
 		static func logRoute(_ session: AVAudioSession, hardware: AVAudioFormat, quad: Bool) {
 			let outputs = session.currentRoute.outputs.map { "\($0.portType.rawValue) '\($0.portName)'" }.joined(separator: ", ")
-			AppLog.app.info("Audio route: out [\(outputs, privacy: .public)], outputNumberOfChannels \(session.outputNumberOfChannels), maximumOutputNumberOfChannels \(session.maximumOutputNumberOfChannels), ioBufferDuration \(Int((session.ioBufferDuration * 1000).rounded())) ms, hardware \(hardware.channelCount) channels @ \(hardware.sampleRate) Hz, haptic sound \(quad ? "on (channels 3 and 4)" : "off", privacy: .public)")
+			AppLog.app.info("Audio route: out [\(outputs, privacy: .public)], outputNumberOfChannels \(session.outputNumberOfChannels), maximumOutputNumberOfChannels \(session.maximumOutputNumberOfChannels), ioBufferDuration \(Int((session.ioBufferDuration * 1000).rounded())) ms, hardware \(hardware.channelCount) channels @ \(hardware.sampleRate) Hz, outputVolume \(session.outputVolume), haptic sound \(quad ? "on (channels 3 and 4)" : "off", privacy: .public)")
+			// The channels of each output port: number, name, label (task HP step 5)
+			for port in session.currentRoute.outputs {
+				let channels = (port.channels ?? []).map { "\($0.channelNumber) '\($0.channelName)' label \($0.channelLabel)" }
+				AppLog.app.info("Audio route channels: '\(port.portName, privacy: .public)': \(channels.isEmpty ? "none listed" : channels.joined(separator: ", "), privacy: .public)")
+			}
 			if hapticProbe {
-				AppLog.app.info("Haptic audio probe: \(quad ? "0.5 s tone, 150 Hz, amplitude 0.1, on channels 3 and 4" : "no tone: the route has no DualSense with 4 channels at 48 kHz", privacy: .public)")
+				AppLog.app.info("Haptic audio probe: \(quad ? "1.5 s tone every 10 s, 150 Hz, amplitude 0.5, on channels 3 and 4" : "no tone: the route has no DualSense with 4 channels at 48 kHz", privacy: .public)")
 			}
 		}
 		#endif

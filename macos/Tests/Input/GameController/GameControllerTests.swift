@@ -516,5 +516,11 @@ enum GameControllerTests {
 		try expect(on)
 		try expect(close(ch3[15], 0.5) && close(ch4[15], 0.25), "\(ch3[15]) \(ch4[15])")
 		try expectEqual(Array(ch3[16...]), [Float](repeating: 0, count: 16))
+		// The evidence line (task HP step 5): peaks, bus reads and frames, then reset
+		try expectEqual(bus.writtenFrames, 16)
+		try expectEqual(stream.takeHapticEvidence(busWritten: 16),
+			"Haptic sound: ch3/ch4 peak 0.500/0.250, bus reads 1, bus frames 16, bus frames written 16")
+		try expectEqual(stream.takeHapticEvidence(busWritten: 0),
+			"Haptic sound: ch3/ch4 peak 0.000/0.000, bus reads 0, bus frames 0, bus frames written 0")
 	}
 }
