@@ -244,3 +244,45 @@ DEC-407: MetalFX and MPS both count as "Metal"; the owner confirmed the recommen
 - Compare the latency and the stats overlay.
 - Provoke packet loss (Wi-Fi far from the router) and check the recovery.
 - Work through [CHECKLIST.md](CHECKLIST.md).
+
+## IDs
+
+The items of this plan have `XXX-NNN` IDs (`docs/PROCESS.md` §2a). Commits before 2026-12-05
+use the old IDs.
+
+| ID | Old ID | Meaning |
+|---|---|---|
+| TSK-401 | V0 | skeleton and contract |
+| TSK-402 | D | VideoToolbox decoder |
+| TSK-403 | M | Metal renderer core |
+| TSK-404 | U | video settings screen |
+| TSK-405 | P | post-processing |
+| TSK-406 | F | follow-ups from the owner's test |
+| TSK-407 | T | Takion receive path |
+| TSK-408 | X | remove the old path |
+| TSK-409 | Y | clean up after task TSK-408 |
+| CON-401 | C1 | Frame (`lib/include/chiaki/videoframe.h`, written by TSK-401) |
+| CON-402 | C2 | VideoToolbox decoder (`lib/include/chiaki/vtdecoder.h`, written by TSK-401) |
+| CON-403 | C3 | Metal renderer (`macos/RenderMetal/include/chiaki_metal_render.h`, written by TSK-401) |
+| CON-404 | C4 | Adapter (in `VideoPath.swift`, written by TSK-401) |
+| CON-405 | C5 | Path switch |
+| CON-406 | C6 | Settings |
+| DEC-401 | VD1 | One plan for decode + render (this file), or two plans? |
+| DEC-402 | VD2 | Where does the VT decoder live? |
+| DEC-403 | VD3 | Keep a software decoder fallback after wave 3? |
+| DEC-404 | VD4 | Grow the new path beside the old one, with a switch (CON-405)? |
+| DEC-405 | VD5 | Does TSK-402 start with a spike (a short report on cost, before … |
+| DEC-406 | VD6 | HDR: macOS EDR (`CAMetalLayer` with a PQ colour space and HDR10 metadata; … |
+| DEC-407 | VD7 | Upscaler |
+| DEC-408 | VD8 | Which placebo settings does the Metal path keep? |
+| DEC-409 | VD9 | What happens to the stored placebo keys in wave 3? |
+| DEC-410 | VD10 | Renderer language |
+| DEC-411 | VD11 | Alternative to TSK-403: `AVSampleBufferDisplayLayer` (VideoToolbox decodes and shows, no renderer code) |
+| DEC-412 | D-1 | Continue TSK-402 after the spike, or keep FFmpeg? |
+| DEC-413 | D-2 | Packet loss |
+| DEC-414 | D-3 | Threads |
+| DEC-415 | D-4 | munit fork |
+| DEC-416 | T-1 | Result |
+| DEC-417 | T-2 | Broken pixels after packet loss |
+| DEC-418 | T-3 | Follow-ups |
+| DEC-419 | T-4 | Packet loss inside chiaki |

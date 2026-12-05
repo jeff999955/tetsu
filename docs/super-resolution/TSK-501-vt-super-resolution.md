@@ -16,7 +16,7 @@ first.
 
 The owner (MSc in computer vision) wants real super resolution on the Mac. The PS5 sends at
 most 1920x1080 (often less). The Mac screen is larger. Today the renderer upscales with
-MetalFX Spatial (default), MPS Lanczos or bilinear (`metal_settings.upscaler`, VD7). These
+MetalFX Spatial (default), MPS Lanczos or bilinear (`metal_settings.upscaler`, DEC-407). These
 are spatial filters. macOS 26+ has an ML video super-resolution scaler for live video in
 VideoToolbox: `VTLowLatencySuperResolutionScalerConfiguration` and `VTFrameProcessor`
 (`VTFrameProcessor_LowLatencySuperResolutionScaler.h` in the macOS 27 SDK). It works on

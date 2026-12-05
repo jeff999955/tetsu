@@ -109,3 +109,13 @@ again on each run.
 3. Read the log for the `super resolution` line and the `stats sr` lines.
 4. Stream at 1080p and with HDR. Make sure that the log shows the reason and that MetalFX
    works.
+
+## IDs
+
+The items of this plan have `XXX-NNN` IDs (`docs/PROCESS.md` §2a). Commits before 2026-12-05
+use the old IDs.
+
+| ID | Old ID | Meaning |
+|---|---|---|
+| TSK-501 | SR | ML super resolution on macOS (VideoToolbox) |
+| TSK-502 | SR2 | super resolution for 1080p streams (full VideoToolbox scaler) |

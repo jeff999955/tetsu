@@ -107,3 +107,15 @@ git submodule update --init --recursive   # each worktree needs its own submodul
 - Commits: `git -c commit.gpgsign=false commit`, one commit per step, on the task's branch
   only. No pushing.
 - After merging: `git worktree remove ../chiaki-ng-wsN` and delete the merged branch.
+
+## IDs
+
+The items of this plan have `XXX-NNN` IDs (`docs/PROCESS.md` §2a). Commits before 2026-12-05
+use the old IDs.
+
+| ID | Old ID | Meaning |
+|---|---|---|
+| TSK-101 | A | remove remote play from the GUI |
+| TSK-102 | B | remove remote play from `lib/` |
+| TSK-103 | C | remove remote-play build configuration |
+| TSK-104 | D | update the docs for the removal of remote play |

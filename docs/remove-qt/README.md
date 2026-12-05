@@ -69,7 +69,7 @@ lib/  cli/  test/  macos/  cmake/  scripts/  third-party/ (nanopb, jerasure, gf-
   owner's current settings.
 - Root `CMakeLists.txt` keeps `CHIAKI_ENABLE_MACOS_APP`, `CHIAKI_ENABLE_CLI`,
   `CHIAKI_ENABLE_TESTS` and `CHIAKI_ENABLE_FFMPEG_DECODER` with their current defaults.
-  Plan `docs/native-video/` removes the FFmpeg and libplacebo parts later (its task X).
+  Plan `docs/native-video/` removes the FFmpeg and libplacebo parts later (its task TSK-408).
 - The libplacebo and SDL2 checks change from `CHIAKI_ENABLE_GUI OR CHIAKI_ENABLE_MACOS_APP`
   to `CHIAKI_ENABLE_MACOS_APP`. Nothing else changes in them.
 
@@ -100,3 +100,18 @@ stream, video, sound and controller work. Unit tests 113 of 113, macOS tests 70 
 
 - Stream once with `ChiakiMac.app` from the new build.
 - Remove Qt from the Mac (`brew uninstall qt@6`) if the owner wants. The build no longer needs it.
+
+## IDs
+
+The items of this plan have `XXX-NNN` IDs (`docs/PROCESS.md` §2a). Commits before 2026-12-05
+use the old IDs.
+
+| ID | Old ID | Meaning |
+|---|---|---|
+| TSK-301 | Q1 | delete the Qt app and its build |
+| TSK-302 | Q2 | documents |
+| TSK-303 | Q3 | rename the settings import |
+| DEC-301 | QD1 | Delete `gui/` although PARITY 4.3 (mic) was never tested? |
+| DEC-302 | QD2 | Keep `importFromQt()`? |
+| DEC-303 | QD3 | The two upstream workflows |
+| DEC-304 | QD4 | The `cpp-steam-tools` submodule |

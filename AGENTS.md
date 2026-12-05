@@ -14,7 +14,7 @@ for macOS, iOS and iPadOS. Read these first:
 ## 1. How work is split
 
 1. **One task = one agent = one task file.** A plan folder holds a `README.md` index and one
-   file per task (`A-….md`, `B-….md`, …). An agent receives exactly one task file and does
+   file per task (`TSK-601-….md`, `TSK-602-….md`, …). An agent receives exactly one task file and does
    the whole task.
 2. **A task is the largest unit that can run in parallel with the others.** Steps that must
    happen in sequence on the same files belong to one task. Separate tasks never share a
@@ -23,6 +23,10 @@ for macOS, iOS and iPadOS. Read these first:
    expected result is a list of checks the agent runs itself before reporting.
 4. **A task file is self-contained.** If something is missing from it, report the gap; do
    not guess from other tasks' files.
+5. **Every item has an `XXX-NNN` ID**: three capital letters, a hyphen, three digits.
+   `TSK` task, `CON` contract item, `DEC` owner decision, `RSK` risk, `OPN` open point.
+   The first digit is the plan number. Never write one-letter IDs (`S`, `C5`, `D6`).
+   The full rule is `docs/PROCESS.md` §2a.
 
 ## 2. Boundaries
 
@@ -38,8 +42,8 @@ for macOS, iOS and iPadOS. Read these first:
 
 - Work in your own worktree on your task's branch, created from `apple-fork`:
   ```sh
-  git worktree add ../chiaki-ng-wsN -b <branch> apple-fork
-  cd ../chiaki-ng-wsN
+  git worktree add ../chiaki-ng-TSK-NNN -b <branch> apple-fork
+  cd ../chiaki-ng-TSK-NNN
   git submodule update --init --recursive
   ```
   An agent started with `isolation: "worktree"` already has its own worktree; it still
@@ -63,7 +67,7 @@ for macOS, iOS and iPadOS. Read these first:
 | `-x` | Make an Xcode project of `lib/` and `macos/`. No build and no tests. |
 | `scripts/build-macos.sh -h` | All options and the Homebrew prerequisites. |
 
-- Use a **fresh, task-specific build folder** (for example `build-wsA`). Never share a build
+- Use a **fresh, task-specific build folder** (for example `build-TSK-614`). Never share a build
   folder between worktrees, and never build inside the source tree.
 - The script creates `.venv` with `python3 -m venv` and installs the Python `protobuf` that
   matches `protoc`. Do not use `uv`.
@@ -112,7 +116,7 @@ Use these rules for reports, documents, plans and pages that the owner reads.
 
 **Paths and commands.**
 - Give every path as an absolute real path (for example
-  `/Users/nl/Documents/chiaki-ng-wsFI/build-wsFI/macos/ChiakiMac.app`). The owner does not
+  `/Users/nl/Documents/chiaki-ng-TSK-614/build-TSK-614/macos/ChiakiMac.app`). The owner does not
   know your working directory.
 - Write commands so the owner can paste them from any folder: absolute paths, or a
   `cd /absolute/path &&` prefix.

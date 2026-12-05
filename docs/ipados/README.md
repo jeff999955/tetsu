@@ -294,3 +294,58 @@ Wave 3 and the feedback tasks. Written after the owner's iPad test.
 - Export the Mac's profile (Settings > Config > Export) and copy it to the iPad with Finder.
 - Stream: picture, HDR, sound, microphone, DualSense buttons, touchpad, motion, haptics,
   adaptive triggers, light bar, reconnect after the app returns from the background.
+
+## IDs
+
+The items of this plan have `XXX-NNN` IDs (`docs/PROCESS.md` §2a). Commits before 2026-12-05
+use the old IDs.
+
+| ID | Old ID | Meaning |
+|---|---|---|
+| TSK-601 | S | spike, video frames on the iPad |
+| TSK-602 | K | skeleton and contract |
+| TSK-603 | V | Metal stream view on UIKit |
+| TSK-604 | G | GameController input and feedback |
+| TSK-605 | A | AVAudioEngine sound and microphone |
+| TSK-606 | H | iPad app flows |
+| TSK-607 | F1 | Game Mode and controller keys in the iPad plist |
+| TSK-608 | F2 | DualSense rumble and haptics do not work on the iPad |
+| TSK-609 | F3 | hide the settings that do nothing on the iPad |
+| TSK-610 | WI | Mac controllers on GameController, DualSense output over raw HID |
+| TSK-611 | WA | Mac sound and microphone on AVAudioEngine, with device choice |
+| TSK-612 | WZ | the Mac switches to GameController and AVAudioEngine; SDL2 leaves |
+| TSK-613 | HP | haptics fixes (stop the iPad error flood; iPad haptics as sound on USB) |
+| TSK-614 | FI | Mac frame interpolation |
+| CON-601 | C1 | Build. |
+| CON-602 | C2 | Libraries for iOS. |
+| CON-603 | C3 | Identity. |
+| CON-604 | C4 | Platform split. |
+| CON-605 | C5 | Protocols |
+| CON-606 | C6 | Discovery and registration on iPadOS. |
+| CON-607 | C7 | Settings. |
+| CON-608 | C8 | Threads. |
+| CON-609 | C9 | Tests. |
+| DEC-601 | D1 | Signing: free Apple ID for now (2026-12-04). The app runs 7 days … |
+| DEC-602 | D2 | The controller has no interaction with the stream menu (2026-12-05). No button |
+| DEC-603 | D3 | Light bar (`CHIAKI_EVENT_LED_COLOR` dropped by `StreamSession`): low priority |
+| DEC-604 | D4 | Settings with no effect on iPadOS (Toggle Fullscreen on Double-click, Hide Cursor … |
+| DEC-605 | D5 | Haptics (CHECKLIST 3.4): blocked by iPadOS 27. Task TSK-608 stays archived on … |
+| DEC-606 | D6 | Wave 3: the Mac controller mapping screen goes (2026-12-05). GameController has no |
+| DEC-607 | D7 | Wave 3: if GameController's rumble, triggers or haptics are worse than today's … |
+| DEC-608 | D8 | No iOS Simulator tests (2026-12-05). After each merge: the Mac build and … |
+| RSK-601 | R1 | gf-complete on iOS. |
+| RSK-602 | R2 | Haptics. |
+| RSK-603 | R3 | Adaptive triggers. |
+| RSK-604 | R4 | Background. |
+| RSK-605 | R5 | Signing. |
+| OPN-601 | O1 | CHECKLIST 3.6 expects a controller combination for the stream menu. The Mac … |
+| OPN-602 | O2 | Light bar: the PS5 sends `CHIAKI_EVENT_LED_COLOR`; `StreamSession` drops it, because |
+| OPN-603 | O3 | HDR on iOS (TSK-603): the output kind stays frame-only, as on the … |
+| OPN-604 | O4 | No effect on iOS: vsync, hide cursor, double-click full screen, start full … |
+| OPN-605 | O5 | Done (2026-12-05, README §5 CON-605 updated). Was: contract drift to record in … |
+| OPN-606 | O6 | The two Mac takion tests are flaky on this Mac now. The … |
+| OPN-607 | O7 | iPadOS logs a UIKit fault at start: "`UIRequiresFullScreen` will soon be ignored. … |
+| OPN-608 | O8 | Done (2026-12-05): the ChiakiSpike target and `ipados/spike/` are removed; only the |
+| OPN-609 | O9 | Mac, after TSK-612 (owner, 2026-12-05): Command+O does not open the stream menu … |
+| OPN-610 | O10 | Mac, after TSK-612 (owner, 2026-12-05, CHECKLIST 5.5): a key changed in Settings … |
+| OPN-611 | O11 | iPad, sound (owner log, 2026-12-05, DualSense on USB, route out = DualSense): … |

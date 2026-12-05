@@ -361,3 +361,47 @@ These are settled. Do not reopen them. Wave 2 carries them out.
 - Pair a PS5 with the PIN and the PSN login.
 - Stream: video quality against the Qt app, controller, audio, DualSense rumble and triggers.
 - Work through PARITY.md.
+
+## IDs
+
+The items of this plan have `XXX-NNN` IDs (`docs/PROCESS.md` §2a). Commits before 2026-12-05
+use the old IDs.
+
+| ID | Old ID | Meaning |
+|---|---|---|
+| TSK-201 | W0 | the app skeleton |
+| TSK-202 | R | the libplacebo renderer as a Qt-free C module |
+| TSK-203 | S | session, stream view and audio |
+| TSK-204 | I | controllers, keyboard and mouse |
+| TSK-205 | H | hosts, discovery and pairing |
+| TSK-206 | U | the settings screens |
+| TSK-207 | F1 | carry out the owner's decisions |
+| TSK-208 | F2 | move the shared helpers into Core (refactor PR) |
+| TSK-209 | F3 | Xcode project spike |
+| TSK-210 | F4 | make an Xcode project with `-x` |
+| TSK-211 | F5 | fix the owner's first test findings |
+| CON-201 | C1 | Build |
+| CON-202 | C2 | App identity and permissions |
+| CON-203 | C3 | Settings |
+| CON-204 | C4 | Renderer API (`macos/Render/include/chiaki_render.h`) |
+| CON-205 | C5 | Swift protocols (`Sources/Core/Contracts.swift`, written by TSK-201) |
+| CON-206 | C6 | Threads and C callbacks |
+| CON-207 | C7 | SDL |
+| CON-208 | C8 | Names in the shared Swift module |
+| DEC-201 | D1 | Controller feedback (LED, player index, motion reset, mic LED, intensity) |
+| DEC-202 | D2 | Mic button on the controller |
+| DEC-203 | D3 | Controller output when the app quits |
+| DEC-204 | D4 | Controller and the app UI |
+| DEC-205 | D5 | Key-name table, log folder, decoder list |
+| DEC-206 | D6 | This README's contract |
+| DEC-207 | D7 | Profile export format |
+| DEC-208 | D8 | Renderer stats "queue depth" and "pending frame age" |
+| DEC-209 | D9 | VideoToolbox frame copy |
+| DEC-210 | D10 | Build system |
+| DEC-211 | D11 | Controllers and audio |
+| DEC-212 | D12 | PSN login |
+| DEC-213 | D13 | Settings domain |
+| DEC-214 | D14 | Steam shortcut, OpenGL fallback, `windowType`, command-line options |
+| DEC-215 | D15 | iOS frontend |
+| DEC-216 | D16 | Stream menu × button |
+| DEC-217 | D17 | Cursor in a stream |
