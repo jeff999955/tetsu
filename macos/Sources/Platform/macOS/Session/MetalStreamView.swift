@@ -220,7 +220,10 @@ extension Session {
 		}
 
 		private func send(_ event: NSEvent) -> Bool {
-			(input as? KeyboardMouseEventHandling)?.handle(event, in: bounds.size) ?? false
+			// A cast to the concrete macOS class: in the app, the run-time cast
+			// `input as? KeyboardMouseEventHandling` failed (owner log, 2026-12-05), so no key or
+			// mouse event reached Input since task K. Input.Manager is in this module.
+			(input as? Input.Manager)?.handle(event, in: bounds.size) ?? false
 		}
 
 		override func keyDown(with event: NSEvent) {
@@ -239,7 +242,7 @@ extension Session {
 					return event
 				}
 				let used = self.send(event)
-				Input.log.info("Stream menu key: sent to Input, used \(used), input \(String(describing: type(of: self.input))), keyboard handler \(self.input is KeyboardMouseEventHandling)")
+				Input.log.info("Stream menu key: sent to Input, used \(used)")
 				return used ? nil : event
 			}
 		}
