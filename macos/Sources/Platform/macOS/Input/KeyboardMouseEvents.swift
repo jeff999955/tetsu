@@ -12,7 +12,12 @@ import CChiaki
 extension Input.Manager: KeyboardMouseEventHandling {
 	/// `KeyboardMouseEventHandling.handle`: keys, mouse and touches of the stream view.
 	func handle(_ event: NSEvent, in viewSize: CGSize) -> Bool {
-		guard isStreaming else { return false }
+		guard isStreaming else {
+			if event.type == .keyDown, event.charactersIgnoringModifiers?.lowercased() == "o" {
+				Input.log.info("Stream menu key: Input is not streaming")
+			}
+			return false
+		}
 		switch event.type {
 		case .keyDown, .keyUp:
 			return handleKey(event)
@@ -61,6 +66,9 @@ extension Input.Manager: KeyboardMouseEventHandling {
 	private func handleKey(_ event: NSEvent) -> Bool {
 		let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
 		let pressed = event.type == .keyDown
+		if pressed, event.charactersIgnoringModifiers?.lowercased() == "o" {
+			Input.log.info("Stream menu key: flags \(flags.rawValue), command \(flags.contains(.command)), control \(flags.contains(.control))")
+		}
 		if pressed && (flags.contains(.command) || flags.contains(.control)) {
 			// Ctrl+O in Qt (Command+O on macOS) opens the stream menu
 			if event.charactersIgnoringModifiers?.lowercased() == "o" {
