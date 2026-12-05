@@ -62,6 +62,8 @@ check 2.2. Still open: O5 (contract record), O6 (Mac takion flakiness), O7.
   speed.
 - O7. iPadOS logs a UIKit fault at start: "`UIRequiresFullScreen` will soon be ignored. Support
   for all orientations will soon be required". H needs that key for landscape only.
+- O8. Remove the ChiakiSpike target (task S, `ipados/spike/`) from the build: the owner finds
+  two schemes confusing (2026-12-05). Do it after the iPad super resolution test.
 - Owner risks to watch: no GameController keys (`GCSupportedGameControllers`) in `Info.plist` (check 3.1);
   no audio prebuffer (crackle on Wi-Fi jitter); sound and mic are two engines in one session;
   motion axes copied from SDL's GameController driver, not checked on hardware; trigger effects
