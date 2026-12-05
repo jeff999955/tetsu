@@ -1,6 +1,6 @@
-# F3 report: Xcode project spike
+# TSK-209 report: Xcode project spike
 
-Task: [TSK-209-xcode-spike.md](TSK-209-xcode-spike.md). Decision: D10. Branch: `native-ui/xcode-spike`.
+Task: [TSK-209-xcode-spike.md](TSK-209-xcode-spike.md). Decision: DEC-210. Branch: `native-ui/xcode-spike`.
 Tools: CMake 4.4.4, Xcode 27.2 (27B48), Swift 6.4.2.
 
 ## 1. Result in short
@@ -68,7 +68,7 @@ App log of the 12 s run (no warnings, no errors):
 |---|---|---|---|
 | Setup work | 3 files, about 30 lines (§5). | Install XcodeGen or Tuist (Homebrew or Mise: needs the owner's approval). Write `project.yml` or `Project.swift`. Add a CMake prebuild for `chiaki-lib`, `CChiakiRender` and the pinned libraries. Copy into Xcode settings: the `config.h` include order, the `Bridge/` module map path, the Swift flags, the Homebrew library paths. | Same CMake prebuild as B. Make the project in Xcode by hand. Copy the same settings by hand. |
 | Merge-conflict risk | None. The project is made in the build folder and is not committed. | Low. The spec file globs folders, so a new `.swift` file does not change it. Settings changes can conflict. | High. `project.pbxproj` lists every file. Each new `.swift` file changes it. Parallel tasks conflict on it. |
-| Effect on the agent workflow | None. Ninja stays the default. Agents keep `scripts/build-macos.sh`. | Agents need the tool installed, or the owner runs it. Two build descriptions (CMake and the spec) can drift apart. | Breaks contract C1 ("adding a file never edits this file"). Agents must edit `project.pbxproj`, which is hard to edit without Xcode. Two build descriptions drift apart. |
+| Effect on the agent workflow | None. Ninja stays the default. Agents keep `scripts/build-macos.sh`. | Agents need the tool installed, or the owner runs it. Two build descriptions (CMake and the spec) can drift apart. | Breaks contract CON-201 ("adding a file never edits this file"). Agents must edit `project.pbxproj`, which is hard to edit without Xcode. Two build descriptions drift apart. |
 | Fit with the libraries | CMake already finds or builds all of them. | Needs a prebuild step and fixed paths to its output. | Same as B. |
 
 ### Limits of way A
@@ -90,7 +90,7 @@ App log of the 12 s run (no warnings, no errors):
 
 ## 5. The changes for a follow-up task
 
-### 5.1 Root `CMakeLists.txt` (not owned by F3)
+### 5.1 Root `CMakeLists.txt` (not owned by TSK-209)
 
 ```diff
  if(CHIAKI_ENABLE_MACOS_APP)
@@ -141,7 +141,7 @@ About 15 lines. Ninja stays the default.
 ## 6. Recommendation
 
 The cost is low: about 30 lines in three files, no new tools, no committed project file.
-One file is outside F3, so a small follow-up task must own the root `CMakeLists.txt`,
+One file is outside TSK-209, so a small follow-up task must own the root `CMakeLists.txt`,
 `macos/CMakeLists.txt` and `scripts/build-macos.sh`.
 
 Recommendation: do it now, with the CMake Xcode generator (way A), in a small follow-up task that also owns the root `CMakeLists.txt`.

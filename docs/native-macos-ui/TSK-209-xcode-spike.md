@@ -1,7 +1,7 @@
-# Task F3: Xcode project spike
+# Task TSK-209: Xcode project spike
 
 One agent does this whole task. Read `AGENTS.md` (repo root) and [README.md](README.md)
-first, in particular decision D10.
+first, in particular decision DEC-210.
 
 | | |
 |---|---|
@@ -9,7 +9,7 @@ first, in particular decision D10.
 | Worktree | `../chiaki-ng-wsF3` |
 | Owns (edit only these) | `scripts/build-macos.sh`, `macos/CMakeLists.txt`, `macos/Render/CMakeLists.txt`, new files under `macos/Xcode/`, and a new `docs/native-macos-ui/TSK-209-REPORT.md` |
 | Must not edit | `lib/`, `gui/`, `test/`, root `CMakeLists.txt` (except to report), any `.swift` or `.c` file, `PLAN.md` |
-| Runs in parallel with | F1 and F2 |
+| Runs in parallel with | TSK-207 and TSK-208 |
 
 ## 1. Why: the problem
 

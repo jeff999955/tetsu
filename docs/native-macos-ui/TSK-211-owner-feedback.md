@@ -1,7 +1,7 @@
-# Task F5: fix the owner's first test findings
+# Task TSK-211: fix the owner's first test findings
 
 One agent does this whole task. Read `AGENTS.md` (repo root) and [README.md](README.md)
-first, in particular decisions D4, D16 and D17.
+first, in particular decisions DEC-204, DEC-216 and DEC-217.
 
 | | |
 |---|---|
@@ -38,13 +38,13 @@ The owner tested ChiakiMac with the PS5 and found four problems.
    not know that the menu is open.
 4. `Session/StreamOverlays.swift`: the × button calls `disconnect`. The Qt app does the
    same (`StreamView.qml` closeButton calls `Chiaki.window.close()`). The owner decided to
-   change it (D16).
+   change it (DEC-216).
 
 ## 3. What to do
 
 One commit per step. Build with `scripts/build-macos.sh -m -n -b build-wsF5`.
 
-**F5.1. Keep the whole manual host address.**
+**Step 1. Keep the whole manual host address.**
 1. Reproduce the cause first, if you can. Write down what you found.
 2. In the "Add" action, read the current `@State` text, not a value from the last `body` run.
 3. Make sure that Return also commits text that an input method has not committed yet.
@@ -52,18 +52,18 @@ One commit per step. Build with `scripts/build-macos.sh -m -n -b build-wsF5`.
 4. Add a test in `macos/Tests/Hosts/`: the added manual host keeps the full address,
    for example `192.168.50.63`.
 
-**F5.2. Make the stream menu fit the window (down to 640 pt wide).**
+**Step 2. Make the stream menu fit the window (down to 640 pt wide).**
 1. No control may be cut off or leave the window. Use `ViewThatFits`, two rows, or menu-style
    pickers when the window is narrow.
 2. The menu covers only its own bar at the bottom. It does not grey out the video above it.
 3. Keep every control of the menu.
 
-**F5.3. Show the cursor while the stream menu is open (D17).**
+**Step 3. Show the cursor while the stream menu is open (DEC-217).**
 1. While `session.menuOpen` is true, show the normal cursor, also if `hideCursor` is on.
 2. When the menu closes, hide the cursor again if `hideCursor` is on.
 3. Mouse clicks on the menu work the same as before.
 
-**F5.4. The × button closes the menu (D16).**
+**Step 4. The × button closes the menu (DEC-216).**
 1. × sets `session.menuOpen = false`. Its help text is "Close Menu".
 2. Add a "Disconnect" button to the menu, next to "Sleep". It calls `requestDisconnect`, so
    the stop dialog works as before.
@@ -76,7 +76,7 @@ One commit per step. Build with `scripts/build-macos.sh -m -n -b build-wsF5`.
 2. `git diff --name-only native-ui/integration...HEAD` lists only files in the "Owns" row.
 3. The app starts with `CHIAKI_MAC_SETTINGS_SUITE=com.chiaki.ChiakiMac.test-f5`, and its log
    has no errors. Delete the test domain after the run.
-4. State the cause you found for F5.1, and how you checked it.
+4. State the cause you found for TSK-211 step 1, and how you checked it.
 
 Not your check: the stream menu, the cursor and the × button in a real stream, and typing an
 address with an input method. The owner checks them.
