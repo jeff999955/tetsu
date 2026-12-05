@@ -339,6 +339,17 @@ enum MacControllerTests {
 		print("PROBE begin")
 		let controller = probeGameController()
 		probeHID(gameControllerHasIt: controller != nil)
+		if let controller, controller.extendedGamepad is GCDualSenseGamepad {
+			// The sink's own open (DualSenseHID.swift): match, shared open, firmware. No report.
+			switch Input.DualSenseHIDDevice.open(for: controller) {
+			case .success(let device):
+				out(String(format: "Sink HID open: ok, %@, product 0x%04x, firmware 0x%04x",
+					device.isBluetooth ? "Bluetooth" : "USB", device.candidate.productID, device.firmware))
+				device.close()
+			case .failure(let failure):
+				out("Sink HID open: \(failure)")
+			}
+		}
 		probeCoreAudio()
 		print("PROBE end")
 		#else
