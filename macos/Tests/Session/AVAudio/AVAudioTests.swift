@@ -17,7 +17,7 @@ enum AVAudioTests {
 		TestCase("AVAudio mic: 44.1 kHz stereo to 48 kHz mono blocks", micResample),
 		TestCase("AVAudio out: open and close do not crash", outputOpenClose),
 		TestCase("AVAudio mic: open and close do not crash", micOpenClose),
-	]
+	] + macDeviceTests
 
 	// MARK: Helpers
 
