@@ -232,9 +232,13 @@ extension Input {
 
 		init() {
 			#if os(iOS)
+			// No observer queue: a post with a queue waits for the block, and the output posts
+			// under its engine lock. So the block only hands the work to the main queue.
 			busObserver = NotificationCenter.default.addObserver(forName: HapticAudioBus.activeChanged,
-				object: hapticBus, queue: .main) { [weak self] _ in
-				MainActor.assumeIsolated { self?.hapticSoundChanged() }
+				object: hapticBus, queue: nil) { [weak self] _ in
+				DispatchQueue.main.async { [weak self] in
+					MainActor.assumeIsolated { self?.hapticSoundChanged() }
+				}
 			}
 			#endif
 		}
