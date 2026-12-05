@@ -67,7 +67,7 @@ for macOS, iOS and iPadOS. Read these first:
 | `-x` | Make an Xcode project of `lib/` and `macos/`. No build and no tests. |
 | `scripts/build-macos.sh -h` | All options and the Homebrew prerequisites. |
 
-- Use a **fresh, task-specific build folder** (for example `build-TSK-614`). Never share a build
+- Use a **fresh, task-specific build folder** (for example `build-TSK-615`). Never share a build
   folder between worktrees, and never build inside the source tree.
 - The script creates `.venv` with `python3 -m venv` and installs the Python `protobuf` that
   matches `protoc`. Do not use `uv`.
@@ -116,7 +116,7 @@ Use these rules for reports, documents, plans and pages that the owner reads.
 
 **Paths and commands.**
 - Give every path as an absolute real path (for example
-  `/Users/nl/Documents/chiaki-ng-TSK-614/build-TSK-614/macos/ChiakiMac.app`). The owner does not
+  `/Users/nl/Documents/chiaki-ng-TSK-615/build-TSK-615/macos/ChiakiMac.app`). The owner does not
   know your working directory.
 - Write commands so the owner can paste them from any folder: absolute paths, or a
   `cd /absolute/path &&` prefix.

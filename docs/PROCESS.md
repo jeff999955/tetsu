@@ -27,9 +27,9 @@ changes (plan, contract, handover, checklist results) on the integration branch.
 | Integration branch | `native-ui/integration` | Holds the plan and every merged task. Its PR goes to `apple-fork`. |
 | Integration worktree | `../chiaki-ng-native-int` | The coordinator merges and builds here. |
 | Task branch | `native-ui/<task-name>` | One task. Starts from the integration branch at that moment. |
-| Task worktree | `../chiaki-ng-<ID>`, for example `../chiaki-ng-TSK-614` | One per task. The coordinator creates it before the agent starts. |
+| Task worktree | `../chiaki-ng-<ID>`, for example `../chiaki-ng-TSK-615` | One per task. The coordinator creates it before the agent starts. |
 | Build folder | `build-<ID>` in the worktree | One per task. Never shared. |
-| Test settings domain | `com.chiaki.ChiakiMac.test-<id>`, for example `test-tsk-614` | One per task. Never the owner's real domain. |
+| Test settings domain | `com.chiaki.ChiakiMac.test-<id>`, for example `test-tsk-615` | One per task. Never the owner's real domain. |
 
 `apple-fork` does not change until the owner merges the PR.
 
@@ -52,9 +52,9 @@ Do not use one-letter or letter-and-digit IDs (`S`, `K`, `C5`, `D6`). The owner 
 - An ID is unique in the repository. Never use an ID again, also after its item is done or dropped.
 - Number tasks in the order of their waves. A later task gets the next free number.
 - Steps in a task file are `Step 1`, `Step 2`. Outside the file, write `TSK-NNN step 2`.
-- Commit messages, branch names and worktree names use the ID (`TSK-614 step 2: …`).
-- The plan README has an ID table: ID, old ID (if any), one line of meaning. Commits before
-  2026-12-05 use the old IDs; the table decodes them.
+- Commit messages and worktree names use the ID (`TSK-615 step 2: …`).
+- The plan README has an ID table: ID, old ID (if any), one line of meaning. Commits up to
+  `1e58dbe4` use the old IDs; the table decodes them.
 
 ## 3. The cycle
 

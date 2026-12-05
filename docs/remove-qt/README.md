@@ -103,7 +103,7 @@ stream, video, sound and controller work. Unit tests 113 of 113, macOS tests 70 
 
 ## IDs
 
-The items of this plan have `XXX-NNN` IDs (`docs/PROCESS.md` §2a). Commits before 2026-12-05
+The items of this plan have `XXX-NNN` IDs (`docs/PROCESS.md` §2a). Commits up to `1e58dbe4`
 use the old IDs.
 
 | ID | Old ID | Meaning |

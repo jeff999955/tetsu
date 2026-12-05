@@ -13,8 +13,8 @@ reuses the SwiftUI app in `macos/`. New UI design is out of scope.
 - Plan branch: `plan/ipados`, from `apple-fork`. It is also the base branch of every task.
 - Each task makes its own worktree and branch from it:
   ```sh
-  git worktree add ../chiaki-ng-ws<ID> -b ipados/<task> plan/ipados
-  cd ../chiaki-ng-ws<ID> && git submodule update --init --recursive
+  git worktree add ../chiaki-ng-<ID> -b ipados/<task> plan/ipados
+  cd ../chiaki-ng-<ID> && git submodule update --init --recursive
   ```
 - The coordinator merges each task into `plan/ipados`. One PR goes to `apple-fork` at the end.
 
@@ -297,7 +297,7 @@ Wave 3 and the feedback tasks. Written after the owner's iPad test.
 
 ## IDs
 
-The items of this plan have `XXX-NNN` IDs (`docs/PROCESS.md` §2a). Commits before 2026-12-05
+The items of this plan have `XXX-NNN` IDs (`docs/PROCESS.md` §2a). Commits up to `1e58dbe4`
 use the old IDs.
 
 | ID | Old ID | Meaning |
@@ -316,6 +316,7 @@ use the old IDs.
 | TSK-612 | WZ | the Mac switches to GameController and AVAudioEngine; SDL2 leaves |
 | TSK-613 | HP | haptics fixes (stop the iPad error flood; iPad haptics as sound on USB) |
 | TSK-614 | FI | Mac frame interpolation |
+| — | W | wave 3, split into TSK-610, TSK-611 and TSK-612 |
 | CON-601 | C1 | Build. |
 | CON-602 | C2 | Libraries for iOS. |
 | CON-603 | C3 | Identity. |

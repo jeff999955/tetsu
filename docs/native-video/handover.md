@@ -74,7 +74,7 @@ Metal renderer settings apply live.
 
 ## 5. Leftovers
 
-- Worktrees: `../chiaki-ng-ws{D,F,M,P,TSK-301,TSK-302,TSK-303,U,TSK-401,V0t}`. Remove them after the PR.
+- Worktrees: `../chiaki-ng-ws{D,F,M,P,Q1,Q2,Q3,U,V0,V0t}`. Remove them after the PR.
 - Build folders: `build-plan*`, and `build-wsF-clean` in `../chiaki-ng-wsF`.
 - Test settings files: `~/Library/Preferences/com.chiaki.ChiakiMac.test-*.plist` and
   `com.chiaki.ChiakiMac.unit-tests.*.plist`. The coordinator may not delete them; the owner can.

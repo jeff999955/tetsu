@@ -364,7 +364,7 @@ These are settled. Do not reopen them. Wave 2 carries them out.
 
 ## IDs
 
-The items of this plan have `XXX-NNN` IDs (`docs/PROCESS.md` §2a). Commits before 2026-12-05
+The items of this plan have `XXX-NNN` IDs (`docs/PROCESS.md` §2a). Commits up to `1e58dbe4`
 use the old IDs.
 
 | ID | Old ID | Meaning |
