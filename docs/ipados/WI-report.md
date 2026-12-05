@@ -70,8 +70,23 @@ pair or reconnect a controller. The controller is already paired with this Mac. 
 
 The rumble-0 report changes nothing that you can feel.
 
+## 2. Decision (step 2)
+
+The owner decided on 2026-12-05: no Bluetooth probe run. The coordinator gave the rules.
+
+| Controller | Output | Why |
+|---|---|---|
+| DualSense, USB and Bluetooth | Rumble and triggers: IOKit HID output reports (D7). USB: report 0x02, 48 bytes. Bluetooth: report 0x31, 78 bytes, sequence, tag 0x10, CRC32 (SDL framing). | USB measured: open and `SetReport` give `kIOReturnSuccess`. Bluetooth is not measured. |
+| DualSense, HID fails | GameController: Core Haptics rumble, `GCDualSenseAdaptiveTrigger` for triggers. Log once with the IOReturn code. | Guard for the unmeasured Bluetooth path. Lost: raw trigger effects that have no GameController mode (risk R3). |
+| DualSense haptics, USB | The PS5 haptic sound to the Core Audio device "DualSense Wireless Controller", channels 3 and 4, 48 kHz. | Measured: 4 channels, 48 kHz. |
+| DualSense haptics, Bluetooth | Haptics to rumble (`Input.hapticRumbleStrength`), as today. | Bluetooth has no audio device. |
+| Other controllers | GameController rumble through Core Haptics. If the engine fails, log once and go on. | Measured: Core Haptics engines start on macOS 27. |
+
+Rumble firmware rule: the firmware comes from HID feature report 0x20 (USB: 0x0630).
+Haptic audio queue: at most 60 ms, as today with SDL (coordinator decision; the task file
+says 10 ms).
+
 ## 2. Status
 
-Steps 2 to 5 are not started. Step 2 decides with the USB and the Bluetooth results
-(task file §2). Test count without the probe: `108 of 108 macOS tests passed`,
+Step 2 is done. Test count without the probe: `108 of 108 macOS tests passed`,
 `9 tests skipped on macOS` (8 plus the probe).
