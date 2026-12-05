@@ -52,7 +52,11 @@ Replace the values in `<angle brackets>`. Do not commit them.
    ```
 8. Check that Gatekeeper accepts the DMG. Expect `accepted` and `source=Notarized Developer ID`:
    ```sh
-   spctl -a -vv -t install <dmg>
+   spctl -a -vv -t open --context context:primary-signature <dmg>
+   ```
+   Then check the stapled ticket. Expect `The validate action worked!`:
+   ```sh
+   xcrun stapler validate <dmg>
    ```
 9. Check the app inside the DMG the same way:
    ```sh
