@@ -34,3 +34,16 @@ Owner result (2026-12-05, iPad Pro 11-inch M4, iPadOS 27.2): all lines pass exce
 ## 4. Life cycle
 - [x] 4.1 Home gesture during a stream: the stream stops cleanly. Back in the app: reconnect works.
 - [x] 4.2 Three streams in one app run: no crash; memory is freed.
+
+## 5. Mac regression (after each wave or merge into `plan/ipados`)
+
+The Mac-only code (`macos/Sources/Platform/macOS/`) has no iPad test. A bug there broke
+Command+O and all keyboard and mouse input from task K to 287b5347 (handover O5).
+Start the merged Mac build, then check:
+
+- [x] 5.1 Command+O during a stream opens the stream menu. Command+O again closes it. (2026-12-05)
+- [ ] 5.2 Settings > Keys: turn on "Keyboard as controller". A mapped key moves the game.
+- [ ] 5.3 Settings > Keys: turn on "Enable Mouse Touchpad". A drag moves on the touchpad.
+- [ ] 5.4 DualSense: buttons, rumble and adaptive triggers in a game.
+- [ ] 5.5 Settings > Keys: change one key; the change stays after the app restarts.
+- [ ] 5.6 Settings > Controllers: the DualSense shows in the list.
