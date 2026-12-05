@@ -77,7 +77,7 @@ if(CHIAKI_USE_SYSTEM_JERASURE)
 endif()
 
 if(CHIAKI_ENABLE_MACOS_APP)
-	# speexdsp below and SDL2 in macos/ come from pkg-config
+	# speexdsp below comes from pkg-config
 	find_package(PkgConfig REQUIRED)
 endif()
 
@@ -148,10 +148,6 @@ add_subdirectory(lib)
 
 if(CHIAKI_ENABLE_CLI)
 	add_subdirectory(cli)
-endif()
-
-if(CHIAKI_ENABLE_MACOS_APP)
-	find_package(SDL2 MODULE REQUIRED)
 endif()
 
 if(CHIAKI_ENABLE_TESTS)
