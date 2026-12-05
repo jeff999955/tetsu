@@ -20,11 +20,16 @@ final class AppModel: AppNavigating {
 
 		let settings = SettingsStore.fromEnvironment(environment)
 		if let suite = SettingsStore.suiteOverride(environment) {
-			// A test domain: never copy the owner's real settings of the old app (pairing keys, PSN
+			// A test domain: never copy the owner's real settings of the old apps (pairing keys, PSN
 			// account ID) into it.
-			AppLog.app.notice("Settings domain \(suite, privacy: .public) from \(SettingsStore.suiteEnvironmentVariable, privacy: .public); the legacy settings import is skipped")
-		} else if !settings.importedLegacySettings {
-			settings.importLegacySettings()
+			AppLog.app.notice("Settings domain \(suite, privacy: .public) from \(SettingsStore.suiteEnvironmentVariable, privacy: .public); the settings copy and the legacy settings import are skipped")
+		} else {
+			// First ChiakiMac's domain (DEC-706), then the Qt app's domains. The copy brings
+			// imported_from_qt along, so the Qt import runs only if there was no ChiakiMac domain.
+			settings.copyPreviousDomain()
+			if !settings.importedLegacySettings {
+				settings.importLegacySettings()
+			}
 		}
 		self.settings = settings
 

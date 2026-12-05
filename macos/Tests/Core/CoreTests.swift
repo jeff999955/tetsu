@@ -277,7 +277,8 @@ enum CoreTests {
 		try expectEqual(SettingsStore.suiteOverride(["CHIAKI_MAC_SETTINGS_SUITE": TestEnvironment.scratchSuite]), TestEnvironment.scratchSuite)
 		let store = SettingsStore.fromEnvironment(["CHIAKI_MAC_SETTINGS_SUITE": TestEnvironment.scratchSuite])
 		try expectEqual(store.suiteName, TestEnvironment.scratchSuite)
-		try expectEqual(SettingsStore.defaultSuiteName, "com.chiaki.ChiakiMac")
+		try expectEqual(SettingsStore.defaultSuiteName, "com.yangchetseng.tetsu")
+		try expectEqual(SettingsStore.previousSuiteName, "com.chiaki.ChiakiMac")
 	}
 
 	@MainActor

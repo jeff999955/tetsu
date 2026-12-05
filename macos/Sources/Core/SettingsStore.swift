@@ -4,8 +4,9 @@ import CChiaki
 
 /// The settings of the app (contract CON-203). The only code that reads or writes `UserDefaults`.
 ///
-/// - The domain is `com.chiaki.ChiakiMac`. `SettingsStore(suiteName:)` takes another one, and
-///   `fromEnvironment()` reads `CHIAKI_MAC_SETTINGS_SUITE`.
+/// - The domain is `com.yangchetseng.tetsu`, the bundle ID of Tetsu (CON-705, DEC-706).
+///   `SettingsStore(suiteName:)` takes another one, and `fromEnvironment()` reads
+///   `CHIAKI_MAC_SETTINGS_SUITE`. `copyPreviousDomain()` copies the domain of ChiakiMac once.
 /// - Keys keep the Qt names in the dot form that QSettings writes on macOS
 ///   (`settings.bitrate_local_ps5`, `registered_hosts.1.rp_key`).
 /// - Values keep the QSettings encoding, so `importLegacySettings()` is a plain copy.
@@ -15,8 +16,9 @@ import CChiaki
 @Observable
 @MainActor
 public final class SettingsStore {
-	/// The app's own settings domain (open decision 4).
-	public nonisolated static let defaultSuiteName = "com.chiaki.ChiakiMac"
+	/// The app's own settings domain: Tetsu's bundle ID (DEC-706). `init` uses
+	/// `UserDefaults.standard` for it in the app.
+	public nonisolated static let defaultSuiteName = "com.yangchetseng.tetsu"
 	/// If set, the app uses this domain instead of `defaultSuiteName`.
 	public nonisolated static let suiteEnvironmentVariable = "CHIAKI_MAC_SETTINGS_SUITE"
 
