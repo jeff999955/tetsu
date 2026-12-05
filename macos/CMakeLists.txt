@@ -89,6 +89,13 @@ file(CONFIGURE OUTPUT "${CHIAKI_MAC_GENERATED_INCLUDE}/chiaki_mac_version.h" CON
 #endif
 ")
 
+# The app icon (DEC-708). The one source file of both icons; draw-icon.swift next to it drew it.
+set(TETSU_ICON_PNG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/AppIcon/AppIcon-1024.png")
+if(NOT EXISTS "${TETSU_ICON_PNG}")
+	message(FATAL_ERROR "The app icon ${TETSU_ICON_PNG} is missing")
+endif()
+find_program(TETSU_SIPS sips REQUIRED)
+
 # ---------------------------------------------------------------------------------------
 # Common Swift settings
 # ---------------------------------------------------------------------------------------
@@ -166,7 +173,50 @@ if(NOT IOS)
 	chiaki_mac_swift_target(ChiakiMac)
 	target_compile_options(ChiakiMac PRIVATE "$<$<COMPILE_LANGUAGE:Swift>:-parse-as-library>")
 	target_link_libraries(ChiakiMac PRIVATE ChiakiMacCore)
+	# AppIcon.icns, made at build time from TETSU_ICON_PNG: sips scales it to the ten sizes of
+	# an .iconset, iconutil packs them. It goes to Contents/Resources (CFBundleIconFile).
+	find_program(TETSU_ICONUTIL iconutil REQUIRED)
+	set(TETSU_ICONSET "${CMAKE_CURRENT_BINARY_DIR}/AppIcon.iconset")
+	set(TETSU_ICNS "${CMAKE_CURRENT_BINARY_DIR}/AppIcon.icns")
+	set(_tetsu_icon_commands "")
+	foreach(_icon "16x16:16" "16x16@2x:32" "32x32:32" "32x32@2x:64" "128x128:128" "128x128@2x:256"
+			"256x256:256" "256x256@2x:512" "512x512:512" "512x512@2x:1024")
+		string(REPLACE ":" ";" _icon "${_icon}")
+		list(GET _icon 0 _icon_name)
+		list(GET _icon 1 _icon_px)
+		list(APPEND _tetsu_icon_commands COMMAND "${TETSU_SIPS}" -s format png -z ${_icon_px} ${_icon_px}
+			"${TETSU_ICON_PNG}" --out "${TETSU_ICONSET}/icon_${_icon_name}.png")
+	endforeach()
+	add_custom_command(
+		OUTPUT "${TETSU_ICNS}"
+		COMMAND "${CMAKE_COMMAND}" -E rm -rf "${TETSU_ICONSET}"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${TETSU_ICONSET}"
+		${_tetsu_icon_commands}
+		COMMAND "${TETSU_ICONUTIL}" -c icns "${TETSU_ICONSET}" -o "${TETSU_ICNS}"
+		DEPENDS "${TETSU_ICON_PNG}"
+		COMMENT "Making AppIcon.icns from AppIcon-1024.png"
+		VERBATIM)
+	if(CMAKE_GENERATOR STREQUAL "Xcode")
+		target_sources(ChiakiMac PRIVATE "${TETSU_ICNS}")
+		set_source_files_properties("${TETSU_ICNS}" PROPERTIES
+			GENERATED TRUE
+			MACOSX_PACKAGE_LOCATION Resources)
+	else()
+		# Ninja does not copy MACOSX_PACKAGE_LOCATION files of a Swift target: copy it like
+		# the Metal shaders below.
+		set(_tetsu_bundle_icns "${CMAKE_CURRENT_BINARY_DIR}/Tetsu.app/Contents/Resources/AppIcon.icns")
+		add_custom_command(
+			OUTPUT "${_tetsu_bundle_icns}"
+			COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${TETSU_ICNS}" "${_tetsu_bundle_icns}"
+			DEPENDS "${TETSU_ICNS}"
+			COMMENT "Copying AppIcon.icns into Tetsu.app"
+			VERBATIM)
+		add_custom_target(tetsu-mac-icon ALL DEPENDS "${_tetsu_bundle_icns}")
+		add_dependencies(ChiakiMac tetsu-mac-icon)
+	endif()
+
 	set_target_properties(ChiakiMac PROPERTIES
+		MACOSX_BUNDLE_ICON_FILE AppIcon.icns
 		OUTPUT_NAME Tetsu
 		Swift_MODULE_NAME ChiakiMac
 		MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in"
@@ -254,7 +304,40 @@ if(IOS)
 		GENERATED TRUE
 		MACOSX_PACKAGE_LOCATION "metal")
 
-	add_executable(ChiakiPad MACOSX_BUNDLE ${CHIAKI_PAD_APP_SOURCES} "${CHIAKI_PAD_METALLIB}")
+	# The iOS app icon: an asset catalog with one 1024 x 1024 image, made at configure time from
+	# TETSU_ICON_PNG. The middle 700 x 700 of the PNG is inside its rounded ground, so the image
+	# has no transparent pixels; iPadOS rounds the corners itself. The JPEG step drops the
+	# alpha channel, which an iOS app icon must not have. Xcode compiles the catalog into
+	# Assets.car and adds CFBundleIcons to the Info.plist.
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TETSU_ICON_PNG}")
+	set(TETSU_PAD_ASSETS "${CMAKE_CURRENT_BINARY_DIR}/pad-assets/Assets.xcassets")
+	set(_tetsu_pad_iconset "${TETSU_PAD_ASSETS}/AppIcon.appiconset")
+	set(_tetsu_pad_icon_tmp "${CMAKE_CURRENT_BINARY_DIR}/pad-assets/tmp")
+	file(REMOVE_RECURSE "${_tetsu_pad_iconset}" "${_tetsu_pad_icon_tmp}")
+	file(MAKE_DIRECTORY "${_tetsu_pad_iconset}" "${_tetsu_pad_icon_tmp}")
+	execute_process(
+		COMMAND "${TETSU_SIPS}" -c 700 700 "${TETSU_ICON_PNG}" --out "${_tetsu_pad_icon_tmp}/crop.png"
+		COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
+	execute_process(
+		COMMAND "${TETSU_SIPS}" -z 1024 1024 -s format jpeg -s formatOptions 100
+			"${_tetsu_pad_icon_tmp}/crop.png" --out "${_tetsu_pad_icon_tmp}/flat.jpg"
+		COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
+	execute_process(
+		COMMAND "${TETSU_SIPS}" -s format png "${_tetsu_pad_icon_tmp}/flat.jpg"
+			--out "${_tetsu_pad_iconset}/AppIcon-1024.png"
+		COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
+	file(WRITE "${TETSU_PAD_ASSETS}/Contents.json"
+		"{ \"info\" : { \"author\" : \"xcode\", \"version\" : 1 } }\n")
+	file(WRITE "${_tetsu_pad_iconset}/Contents.json" "{
+  \"images\" : [
+    { \"filename\" : \"AppIcon-1024.png\", \"idiom\" : \"universal\", \"platform\" : \"ios\", \"size\" : \"1024x1024\" }
+  ],
+  \"info\" : { \"author\" : \"xcode\", \"version\" : 1 }
+}
+")
+
+	add_executable(ChiakiPad MACOSX_BUNDLE ${CHIAKI_PAD_APP_SOURCES} "${CHIAKI_PAD_METALLIB}" "${TETSU_PAD_ASSETS}")
+	set_source_files_properties("${TETSU_PAD_ASSETS}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 	add_dependencies(ChiakiPad chiaki-pad-metal-resources)
 	chiaki_mac_swift_target(ChiakiPad)
 	target_compile_options(ChiakiPad PRIVATE "$<$<COMPILE_LANGUAGE:Swift>:-parse-as-library>")
@@ -268,6 +351,7 @@ if(IOS)
 		MACOSX_BUNDLE_BUNDLE_VERSION ${TETSU_VERSION}
 		MACOSX_BUNDLE_SHORT_VERSION_STRING ${TETSU_VERSION}
 		XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "${CHIAKI_PAD_BUNDLE_ID}"
+		XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon
 		# iPad only (S-report §5.7: the device family is a build setting, not a plist key)
 		XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "2"
 		XCODE_GENERATE_SCHEME ON)
