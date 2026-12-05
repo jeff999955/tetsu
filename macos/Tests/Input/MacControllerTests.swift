@@ -351,6 +351,13 @@ enum MacControllerTests {
 			}
 		}
 		probeCoreAudio()
+		// The sink's haptic audio output (HapticAudio.swift). Nothing is pushed: it plays silence.
+		let audio = Input.HapticAudioOutput()
+		let opened = audio.open(needle: Input.Feedback.dualSenseAudioNeedle)
+		out("Sink haptic audio open: \(opened ? "ok" : "failed"), device \"\(audio.deviceName ?? "-")\", isOpen=\(audio.isOpen)")
+		spin(seconds: 0.3)
+		audio.close()
+		out("Sink haptic audio closed: isOpen=\(audio.isOpen)")
 		print("PROBE end")
 		#else
 		throw TestSkipped(reason: "the probe is for macOS")

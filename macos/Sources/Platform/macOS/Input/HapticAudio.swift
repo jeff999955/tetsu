@@ -242,11 +242,8 @@ extension Input {
 				mChannelsPerFrame: UInt32(HapticAudioConverter.outputChannels), mBitsPerChannel: 16, mReserved: 0)
 			check(AudioUnitSetProperty(au, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0,
 				&format, UInt32(MemoryLayout<AudioStreamBasicDescription>.size)), "set format")
-			var callback = AURenderCallbackStruct(inputProc: { refCon, _, _, _, frames, buffers in
-				let output = Unmanaged<HapticAudioOutput>.fromOpaque(refCon).takeUnretainedValue()
-				output.render(frames: Int(frames), buffers: buffers)
-				return noErr
-			}, inputProcRefCon: Unmanaged.passUnretained(self).toOpaque())
+			var callback = AURenderCallbackStruct(inputProc: hapticAudioRender,
+				inputProcRefCon: Unmanaged.passUnretained(self).toOpaque())
 			check(AudioUnitSetProperty(au, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0,
 				&callback, UInt32(MemoryLayout<AURenderCallbackStruct>.size)), "set callback")
 			check(AudioUnitInitialize(au), "initialize")
@@ -292,7 +289,7 @@ extension Input {
 			}
 		}
 
-		private func render(frames: Int, buffers: UnsafeMutablePointer<AudioBufferList>?) {
+		fileprivate func render(frames: Int, buffers: UnsafeMutablePointer<AudioBufferList>?) {
 			guard let buffers else { return }
 			let list = UnsafeMutableAudioBufferListPointer(buffers)
 			guard let buffer = list.first, let data = buffer.mData else { return }
@@ -301,4 +298,15 @@ extension Input {
 			state.withLockUnchecked { _ = $0.queue.pop(into: out) }
 		}
 	}
+}
+
+/// The render callback of `HapticAudioOutput`, on the audio thread. A file-level function:
+/// a closure written inside the main-actor `open` would be main-actor isolated, and Swift
+/// traps when the audio thread calls it.
+private func hapticAudioRender(_ refCon: UnsafeMutableRawPointer, _ flags: UnsafeMutablePointer<AudioUnitRenderActionFlags>,
+	_ time: UnsafePointer<AudioTimeStamp>, _ bus: UInt32, _ frames: UInt32,
+	_ buffers: UnsafeMutablePointer<AudioBufferList>?) -> OSStatus {
+	let output = Unmanaged<Input.HapticAudioOutput>.fromOpaque(refCon).takeUnretainedValue()
+	output.render(frames: Int(frames), buffers: buffers)
+	return noErr
 }

@@ -97,8 +97,17 @@ says 10 ms).
 | Protocol `Input.GameControllerFeedbackDriver` (internal) | `macos/Sources/Input/GameController/GameControllerFeedback.swift` |
 | D-pad touch mode `Input.DpadTouchFilter` (used on the Mac only) | `macos/Sources/Input/GameController/DpadTouchFilter.swift` |
 
-The probe also opens the DualSense through the sink's own code (no report):
-`PROBE Sink HID open: ok, USB, product 0x0ce6, firmware 0x0630`.
+The probe also runs the sink's own code on the DualSense (no report, only silence):
+
+```text
+PROBE Sink HID open: ok, USB, product 0x0ce6, firmware 0x0630
+PROBE Sink haptic audio open: ok, device "DualSense Wireless Controller", isOpen=true
+PROBE Sink haptic audio closed: isOpen=false
+```
+
+The first haptic audio run crashed (SIGTRAP): the render callback was a closure inside the
+main-actor `open`, so Swift checked main-actor isolation on the audio thread. The callback is
+now a file-level function. The probe found this; a unit test without the device cannot.
 
 ### Symbols used from the SDL files (WZ must keep them)
 
@@ -106,7 +115,8 @@ From `macos/Sources/Platform/macOS/Input/ControllerFeedback.swift`:
 `Input.DualSenseEffect` (`.rumble`, `.triggers`), `Input.hapticRumbleStrength`
 (it calls `Input.scaleHapticRumble` and `Input.hapticRumbleMinStrength`),
 `Input.Feedback.dualSenseAudioNeedle`, `Input.Feedback.retryDelaysMs`,
-`Input.Feedback.rumblePacketsPerRumble`. No other SDL file is used.
+`Input.Feedback.rumblePacketsPerRumble`. No other SDL file is used. The tests also use
+`Input.DualSenseEffect` and `Input.Feedback.dualSenseAudioNeedle` and `.retryDelaysMs`.
 
 ### Differences from the SDL path
 
@@ -114,14 +124,24 @@ From `macos/Sources/Platform/macOS/Input/ControllerFeedback.swift`:
   The SDL source merges all controllers. The handheld rule has one controller to keep.
 - The haptic audio queue keeps at most 60 ms, as SDL (coordinator decision). The task
   file says 10 ms.
-- Bluetooth HID output is not measured. A failed open or report goes to GameController.
+- Bluetooth HID output is not measured. It sends sequence 0 always, as SDL. A failed open
+  or report goes to GameController.
+- `makeMacControllerSource` gives a controller-only source. It does not conform to
+  `KeyboardMouseEventHandling` and does not merge the keyboard or the touch screen. WZ
+  adds that.
+- The D-pad touch mode runs on the controller state only. `Input.Manager` ran it after the
+  merge with the keyboard and the touch screen. If WZ wraps this source in a merger that
+  also runs the D-pad touch mode, the mode runs two times. Keyboard D-pad keys do not
+  move the touch in this source.
+- HID reports are synchronous `IOHIDDeviceSetReport` calls on the main actor. SDL sent them
+  on its rumble thread and merged pending reports.
 
 ## 4. Checks
 
 | Check | Result |
 |---|---|
 | `scripts/build-macos.sh -b build-wsWI` | `121 of 121 (100%) tests successful, 0 (0%) test skipped.` `118 of 118 macOS tests passed`, `9 tests skipped on macOS` |
-| App tests after the probe change | `119 of 119` with `CHIAKI_CONTROLLER_PROBE=1` (8 skipped) |
+| App tests with `CHIAKI_CONTROLLER_PROBE=1` | `119 of 119 macOS tests passed`, `8 tests skipped on macOS` |
 | `scripts/build-ipados.sh -b build-wsWI-ios` | `Built (unsigned): /Users/nl/Documents/chiaki-ng-wsWI/build-wsWI-ios/macos/Release-iphoneos/ChiakiPad.app` |
 | Simulator | Not run: owner decision D8 (no iOS Simulator tests). |
 | ChiakiMac.app, 5 s, `com.chiaki.ChiakiMac.test-WI` | SDL opens the DualSense, discovery finds the PS5, no error. The domain was not created. |

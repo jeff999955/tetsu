@@ -124,7 +124,6 @@ extension Input {
 
 		private let manager: IOHIDManager
 		private let device: IOHIDDevice
-		private var sequence: UInt8 = 0
 		private var isOpen = true
 
 		private init(manager: IOHIDManager, device: IOHIDDevice, candidate: DualSenseHIDCandidate, firmware: UInt16) {
@@ -199,8 +198,8 @@ extension Input {
 			guard isOpen else { return kIOReturnNotOpen }
 			let report: [UInt8]
 			if isBluetooth {
-				report = DualSenseHIDReport.bluetooth(effect, sequence: sequence)
-				sequence = (sequence + 1) & 0x0F
+				// Sequence 0 always, as SDL (the path that works on this Mac today)
+				report = DualSenseHIDReport.bluetooth(effect, sequence: 0)
 			} else {
 				report = DualSenseHIDReport.usb(effect)
 			}
