@@ -11,8 +11,10 @@
 // The test runner (Tests/Runner/main.swift) is not part of task SR: MetalSettingsTests.all
 // adds SuperResolutionTests.all.
 
+import CoreMedia
 import CoreVideo
 import Foundation
+import VideoToolbox
 import CChiaki
 import CChiakiMetalRender
 @testable import ChiakiMacCore
@@ -71,6 +73,8 @@ enum SuperResolutionTests {
 		TestCase("super resolution: 1280x720 (factor 1.5) and 640x352 (factor 2) in a 1080p view, size and median time",
 			upscale),
 		TestCase("super resolution: 1920x1080, 960x540 and 10-bit frames fall back to MetalFX, logged once", fallback),
+		TestCase("super resolution: measure the full VTSuperResolutionScaler at 1920x1080 and 1280x720 (task SR2)",
+			measureFullScaler),
 	]
 
 	/// The view of the tests: a 1080p window.
@@ -216,4 +220,160 @@ enum SuperResolutionTests {
 		try expect(log.count("cannot") == 0 && log.count("failed") == 0, "\(log.all)")
 		withExtendedLifetime(log) {}
 	}
+
+	// MARK: Full scaler measurement (task SR2)
+
+	/// Task SR2, step 1: the speed of the full scaler (VTSuperResolutionScalerConfiguration) for
+	/// live video. For 1920x1080 and 1280x720, every supported factor, input type video, every
+	/// quality prioritization, no precomputed flow: prints the supported pixel formats, the
+	/// model status, the session start time and the median, min and max time of 60 frames. It
+	/// downloads the model if the system needs it (the system does the download). The frames
+	/// feed the previous source and output frame, as in a stream.
+	@MainActor
+	static func measureFullScaler() throws {
+		#if targetEnvironment(simulator)
+		throw TestSkipped(reason: "the iOS Simulator SDK has no VideoToolbox super resolution")
+		#else
+		guard VTSuperResolutionScalerConfiguration.isSupported else {
+			throw TestSkipped(reason: "VTSuperResolutionScalerConfiguration is not supported here")
+		}
+		let factors = VTSuperResolutionScalerConfiguration.supportedScaleFactors
+		print("      full scaler: supported factors \(factors), revisions "
+			+ "\(Array(VTSuperResolutionScalerConfiguration.supportedRevisions)), default revision "
+			+ "\(VTSuperResolutionScalerConfiguration.defaultRevision.rawValue)")
+		try expect(!factors.isEmpty, "no supported scale factor")
+		let qualities: [VTSuperResolutionScalerConfiguration.QualityPrioritization] = [.normal]
+		var measured = 0
+		for (w, h) in [(1920, 1080), (1280, 720)] {
+			for factor in factors {
+				for quality in qualities {
+					if try measureFull(width: w, height: h, factor: factor, quality: quality) {
+						measured += 1
+					}
+				}
+			}
+		}
+		try expect(measured > 0, "no configuration could be measured")
+		#endif
+	}
+
+	#if !targetEnvironment(simulator)
+	/// The four-character code of a pixel format.
+	static func fourCC(_ v: OSType) -> String {
+		let bytes = [24, 16, 8, 0].map { UInt8((v >> $0) & 0xff) }
+		return String(decoding: bytes, as: UTF8.self)
+	}
+
+	/// Waits until the model of config is ready; downloads it if needed. Returns the text for
+	/// the table.
+	static func ensureModel(_ config: VTSuperResolutionScalerConfiguration) throws -> String {
+		let before = config.configurationModelStatus
+		if before == .ready {
+			return "ready"
+		}
+		let t0 = Date()
+		if before == .downloadRequired {
+			let done = DispatchSemaphore(value: 0)
+			nonisolated(unsafe) var failure: Error?
+			config.downloadConfigurationModel { error in
+				failure = error
+				done.signal()
+			}
+			_ = done.wait(timeout: .now() + 600)
+			if let failure, config.configurationModelStatus != .ready {
+				throw TestFailure(description: "model download failed: \(failure)")
+			}
+		}
+		// Downloading (here or by another process): wait for ready
+		let end = Date().addingTimeInterval(600)
+		while config.configurationModelStatus != .ready && Date() < end {
+			Thread.sleep(forTimeInterval: 0.2)
+		}
+		try expect(config.configurationModelStatus == .ready, "model status \(config.configurationModelStatus.rawValue)")
+		let status = before == .downloadRequired ? "download required" : "downloading"
+		return "\(status), ready after \(Int(Date().timeIntervalSince(t0) * 1000)) ms"
+	}
+
+	/// One measurement. Returns false (and prints why) if the configuration does not exist.
+	static func measureFull(width: Int, height: Int, factor: Int,
+		quality: VTSuperResolutionScalerConfiguration.QualityPrioritization) throws -> Bool {
+		let name = "\(width)x\(height) factor \(factor) quality \(quality.rawValue)"
+		guard let config = VTSuperResolutionScalerConfiguration(frameWidth: width, frameHeight: height,
+			scaleFactor: factor, inputType: .video, usePrecomputedFlow: false, qualityPrioritization: quality,
+			revision: VTSuperResolutionScalerConfiguration.defaultRevision) else {
+			print("      full scaler \(name): no configuration")
+			return false
+		}
+		let formats = config.__frameSupportedPixelFormats.map { $0.uint32Value }
+		let formatText = formats.map { fourCC($0) }.joined(separator: ", ")
+		let has420v = formats.contains(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
+		let has10Bit = formats.contains(kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)
+		let model = try ensureModel(config)
+		guard let format = formats.first else {
+			throw TestFailure(description: "\(name): no supported pixel format")
+		}
+		let dst = config.destinationPixelBufferAttributes
+		let outW = (dst[kCVPixelBufferWidthKey as String] as? Int) ?? width * factor
+		let outH = (dst[kCVPixelBufferHeightKey as String] as? Int) ?? height * factor
+		let outFormat = (dst[kCVPixelBufferPixelFormatTypeKey as String] as? OSType) ?? format
+
+		let processor = VTFrameProcessor()
+		var t0 = DispatchTime.now()
+		try processor.startSession(configuration: config)
+		defer { processor.endSession() }
+		let startMs = Double(DispatchTime.now().uptimeNanoseconds - t0.uptimeNanoseconds) / 1e6
+
+		func buffer(_ w: Int, _ h: Int, _ f: OSType) throws -> CVPixelBuffer {
+			let attributes: [CFString: Any] = [
+				kCVPixelBufferIOSurfacePropertiesKey: [CFString: Any]() as CFDictionary,
+				kCVPixelBufferMetalCompatibilityKey: true,
+			]
+			var pb: CVPixelBuffer?
+			let status = CVPixelBufferCreate(nil, w, h, f, attributes as CFDictionary, &pb)
+			guard status == kCVReturnSuccess, let pb else {
+				throw TestFailure(description: "CVPixelBufferCreate \(w)x\(h) \(fourCC(f)): \(status)")
+			}
+			return pb
+		}
+		let inputs = [try buffer(width, height, format), try buffer(width, height, format)]
+		let outputs = [try buffer(outW, outH, outFormat), try buffer(outW, outH, outFormat)]
+
+		var previousIn: VTFrameProcessorFrame?
+		var previousOut: VTFrameProcessorFrame?
+		var times: [Double] = []
+		// 2 warm-up frames, then 60 measured frames
+		for k in 0..<62 {
+			let pts = CMTime(value: CMTimeValue(k), timescale: 60)
+			guard let src = VTFrameProcessorFrame(buffer: inputs[k & 1], presentationTimeStamp: pts),
+				let out = VTFrameProcessorFrame(buffer: outputs[k & 1], presentationTimeStamp: pts),
+				let params = VTSuperResolutionScalerParameters(sourceFrame: src, previousFrame: previousIn,
+					previousOutputFrame: previousOut, opticalFlow: nil,
+					submissionMode: k == 0 ? .random : .sequential, destinationFrame: out) else {
+				throw TestFailure(description: "\(name): no frame or parameters")
+			}
+			let done = DispatchSemaphore(value: 0)
+			nonisolated(unsafe) var failure: Error?
+			t0 = DispatchTime.now()
+			processor.process(parameters: params) { _, error in
+				failure = error
+				done.signal()
+			}
+			done.wait()
+			let ms = Double(DispatchTime.now().uptimeNanoseconds - t0.uptimeNanoseconds) / 1e6
+			if let failure {
+				throw TestFailure(description: "\(name): frame \(k) failed: \(failure)")
+			}
+			if k >= 2 { times.append(ms) }
+			previousIn = src
+			previousOut = out
+		}
+		times.sort()
+		let median = (times[29] + times[30]) / 2
+		print(String(format: "      full scaler %@ to %dx%d: formats %@ (420v %@, 10 bit %@); model %@; "
+			+ "session start %.0f ms; 60 frames median %.1f ms, min %.1f, max %.1f",
+			name, outW, outH, formatText, has420v ? "yes" : "no", has10Bit ? "yes" : "no", model, startMs,
+			median, times.first!, times.last!))
+		return true
+	}
+	#endif
 }
