@@ -1,7 +1,19 @@
 # VideoToolbox super resolution: note for the owner
 
-Task SR adds ML super resolution on the Mac. This note tells you how to use it and what it
-can do. Measured on 2026-12-05: MacBook Pro, Apple M5 Max, macOS 27.2.1.
+Tasks SR and SR2 add ML super resolution on the Mac. This note tells you how to use it and
+what it can do. Measured on 2026-12-05: MacBook Pro, Apple M5 Max, macOS 27.2.1.
+
+## 0. The scaler for each stream size
+
+| PS5 stream | What runs | Output | Time per frame (median) |
+|---|---|---|---|
+| 1920x1080 | MetalFX only (no super resolution) | - | - |
+| 1280x720 | Low-latency scaler, factor 1.5 | 1920x1080 | 2.9 ms |
+| 960x540 | Low-latency scaler, padded to 960x544, factor 2 | 1920x1080 | 1.9 ms |
+| 640x360 | Low-latency scaler, padded to 640x368, factor 2 | 1280x720 | 0.5 ms |
+| HDR (10 bit), any size | MetalFX only | - | - |
+
+On a view that is larger than the output, MetalFX does the rest of the upscale.
 
 ## 1. Turn it on
 
@@ -27,6 +39,7 @@ the default.
 | Line | Meaning |
 |---|---|
 | `Metal renderer: super resolution 1280x720 to 1920x1080 factor 1.5, 420v (8 bit 4:2:0 video range) (session start 32 ms)` | Super resolution is on. |
+| `Metal renderer: super resolution 960x540 to 1920x1080 factor 2, 420v (8 bit 4:2:0 video range), padded to 960x544 and cropped from 1920x1088 (session start …)` | Super resolution is on, with the padded copy. |
 | `Metal renderer: stats sr 1.9 ms (mean of 63 frames, max 4.8 ms)` | Time per frame. The line comes every 5 s. |
 | `Metal renderer: super resolution off: <reason>; using MetalFX` | Super resolution is off. The stream uses MetalFX. |
 
@@ -34,10 +47,30 @@ Each reason is in the log one time.
 
 ## 4. Measured time (this Mac)
 
+Low-latency scaler (`VTLowLatencySuperResolutionScaler`), in the renderer:
+
 | Source | Output | Median of 30 frames |
 |---|---|---|
 | 1280x720, 8 bit | 1920x1080 (factor 1.5) | 2.9 ms (2.3 ms to 4.1 ms) |
+| 960x540, 8 bit, padded | 1920x1080 (factor 2) | 1.9 ms (1.4 ms to 2.5 ms); the copy 0.03 ms |
+| 640x360, 8 bit, padded | 1280x720 (factor 2) | 0.5 ms (0.4 ms to 0.7 ms); the copy 0.01 ms |
 | 640x352, 8 bit | 1280x704 (factor 2) | 0.6 ms |
+
+Full scaler (`VTSuperResolutionScaler`), measured only (task SR2), 60 frames:
+
+| Source | Output | Session start | Median | Min | Max |
+|---|---|---|---|---|---|
+| 1920x1080 | 7680x4320 (factor 4) | 832 ms | 172.7 ms | 165.9 ms | 194.8 ms |
+| 1280x720 | 5120x2880 (factor 4) | 455 ms | 85.7 ms | 81.3 ms | 94.0 ms |
+
+The full scaler is not in the renderer. The SR2 limit is a median of 10 ms and a maximum of
+16 ms (one 60 fps frame) at 1080p. At 1080p the full scaler needs about 173 ms, 17 times the
+limit. Its other limits on this Mac:
+- It takes only the factor 4, only the quality level "normal" and only revision 1.
+- It takes only `RGhA` (64-bit RGBA half float) frames. A stream frame (`420v`) needs a
+  colour conversion first. It takes no 10 bit 4:2:0 frame either.
+- It needs a model download. At the first use the status was "download required". The
+  system downloaded the model in about 8 s. The test does this download again when needed.
 
 The time adds to the latency of each frame. `chiaki-macos-tests` prints these values
 again on each run.
@@ -48,12 +81,11 @@ again on each run.
   1.5, 921600 at 2, 230400 at 4). A 1920x1080 stream uses MetalFX.
   Log: `source 1920x1080 is outside the supported sizes`.
 - **Width and height must be multiples of 16.** Every frame of 960x540 and 640x360 fails
-  with error -19730, although the API lists factors for these sizes. The renderer checks
-  this before it starts the scaler. This rule is not in the API: I measured it with test
-  buffers (`CVPixelBufferCreate`), not with decoder buffers. Check it on a real 540p
-  stream. Log: `the scaler takes only widths and heights that are multiples of 16`.
-- **So, of the PS5 resolutions, only 720p (1280x720) gets super resolution.** It goes to
-  1920x1080 (factor 1.5). On a larger view, MetalFX does the rest.
+  with error -19730, although the API lists factors for these sizes. This rule is not in the
+  API: I measured it with test buffers (`CVPixelBufferCreate`), not with decoder buffers.
+  Since task SR2 the renderer copies such a frame into a padded buffer (the edge rows and
+  columns repeat), runs the scaler and does not draw the padding.
+- **So 720p, 540p and 360p get super resolution. 1080p does not.**
 - **No HDR.** The scaler takes only `420v` (8 bit 4:2:0 video range). 10 bit frames (HDR,
   P010) and full-range frames use MetalFX. Log: `pixel format x420 (10 bit 4:2:0 video
   range) is not supported`.
@@ -67,12 +99,8 @@ again on each run.
 ## 6. What to check
 
 1. Stream at 720p with the new upscaler. Look at the picture and the latency.
-2. Read the log for the `super resolution` line and the `stats sr` lines.
-3. Stream at 1080p and with HDR. Make sure that the log shows the reason and that MetalFX
+2. Stream at 540p and at 360p. Look at the bottom edge of the picture: it must show no
+   stripe and no repeated rows.
+3. Read the log for the `super resolution` line and the `stats sr` lines.
+4. Stream at 1080p and with HDR. Make sure that the log shows the reason and that MetalFX
    works.
-
-## 7. Possible next step
-
-The PS5 sends 540p and 360p with heights that are not multiples of 16. A copy into a
-960x544 (or 640x368) buffer, then a crop of the output, can enable these sizes. The renderer
-then needs a crop rectangle for the frame.
