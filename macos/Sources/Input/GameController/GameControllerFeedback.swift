@@ -193,12 +193,23 @@ extension Input {
 
 	// MARK: - Feedback sink
 
+	/// The feedback sink of `GameControllerSource`: `GameControllerFeedback` on the iPad,
+	/// `MacControllerFeedback` (IOKit HID and Core Audio for a DualSense) on the Mac.
+	protocol GameControllerFeedbackDriver: ControllerFeedbackSink {
+		/// The source picked a controller (or none).
+		@MainActor func attach(_ controller: GCController?)
+		/// The stream started: read the settings and start the outputs.
+		@MainActor func streamStarted(settings: SettingsStore)
+		/// The stream ended: stop the outputs, triggers off.
+		@MainActor func streamStopped()
+	}
+
 	/// Implements `ControllerFeedbackSink`.
 	///
 	/// All Core Haptics work runs on `queue`. `haptics(_:)` (lib/ thread) computes the
 	/// envelope and hands it to the queue; it never waits. `lock` guards `active` and `gain`.
 	/// The other members are used on the main actor only.
-	final class GameControllerFeedback: ControllerFeedbackSink, @unchecked Sendable {
+	final class GameControllerFeedback: GameControllerFeedbackDriver, @unchecked Sendable {
 		private let queue = DispatchQueue(label: "com.chiaki.gamecontroller.haptics", qos: .userInteractive)
 		private let lock = NSLock()
 		// Guarded by `lock`:
