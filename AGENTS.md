@@ -110,6 +110,13 @@ Use these rules for reports, documents, plans and pages that the owner reads.
 - Put one instruction in each sentence.
 - Use one word for one meaning. Keep the names of code items as they are.
 
+**Paths and commands.**
+- Give every path as an absolute real path (for example
+  `/Users/nl/Documents/chiaki-ng-wsFI/build-wsFI/macos/ChiakiMac.app`). The owner does not
+  know your working directory.
+- Write commands so the owner can paste them from any folder: absolute paths, or a
+  `cd /absolute/path &&` prefix.
+
 **Pages (HTML).**
 - Make one HTML5 page that is easy to read.
 - Use a dark theme.
