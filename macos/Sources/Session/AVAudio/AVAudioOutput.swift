@@ -361,12 +361,6 @@ extension Session {
 					&id, UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr
 			}
 		}
-
-		/// Sets the device of `node` to the Core Audio device named `name` (`AudioDevices`).
-		static func selectDevice(named name: String, input: Bool, on node: AVAudioIONode) -> Bool {
-			guard let device = AudioDevices.device(named: name, input: input) else { return false }
-			return setDevice(device, on: node)
-		}
 		#endif
 	}
 }
