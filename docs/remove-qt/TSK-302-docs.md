@@ -1,4 +1,4 @@
-# Task Q2: documents
+# Task TSK-302: documents
 
 One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) first.
 
@@ -8,11 +8,11 @@ One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) firs
 | Worktree | `../chiaki-ng-wsQ2` |
 | Owns (edit only these) | `README.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, `.github/copilot-instructions.md` |
 | Must not edit | everything else, also `PLAN.md` and the record folders under `docs/` |
-| Runs in parallel with | Q1 |
+| Runs in parallel with | TSK-301 |
 
 ## 1. Why: the problem
 
-The documents describe `gui/` as a live part. After Q1 they are wrong.
+The documents describe `gui/` as a live part. After TSK-301 they are wrong.
 
 ## 2. What to do
 

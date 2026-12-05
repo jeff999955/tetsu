@@ -22,8 +22,8 @@ Status: **done** on `plan/qt-and-native-video` (2026-12-04). The owner's decisio
 ## 1. Rules of this plan
 
 1. One task = one agent = one file. Read `AGENTS.md` and `docs/PROCESS.md` first.
-2. One wave. Q1, Q2 and Q3 run in parallel. They share no file.
-3. No task edits `lib/` or `test/`. Only Q3 edits `macos/`, and only the four files of its
+2. One wave. TSK-301, TSK-302 and TSK-303 run in parallel. They share no file.
+3. No task edits `lib/` or `test/`. Only TSK-303 edits `macos/`, and only the four files of its
    Owns row. Plan `docs/native-video/` works in `macos/` at the same time.
 4. The test counts do not change.
 
@@ -36,8 +36,8 @@ Status: **done** on `plan/qt-and-native-video` (2026-12-04). The owner's decisio
 | Submodule `third-party/cpp-steam-tools` | **Deleted.** Only the Qt app used it. |
 | `qt@6` in the Homebrew list and in `CMAKE_PREFIX_PATH` | **Deleted.** |
 | `scripts/build-macos.sh` | Builds `lib/`, `cli/`, `macos/` and the tests. `-m` goes (it is the default now). `-l` and `-x` stay. |
-| `.github/workflows/*` | Open decision QD3. |
-| `SettingsStore.importFromQt()` in `macos/` | Stays, **renamed** (QD2, task Q3): `importLegacySettings()`. It reads plist files and needs no Qt. |
+| `.github/workflows/*` | Open decision DEC-303. |
+| `SettingsStore.importFromQt()` in `macos/` | Stays, **renamed** (DEC-302, task TSK-303): `importLegacySettings()`. It reads plist files and needs no Qt. |
 | Qt key names in `UserDefaults` (`settings.bitrate_local_ps5`) | Stay. A rename gives no gain. |
 | Comments in `macos/` that name `gui/` files | Stay for now. They name the origin of the code. Plan `docs/native-video/` rewrites most of them. |
 | `docs/BASELINE.md`, `docs/remove-remote-play/`, `docs/native-macos-ui/` | Stay. They are records. |
@@ -46,9 +46,9 @@ Status: **done** on `plan/qt-and-native-video` (2026-12-04). The owner's decisio
 
 | Wave | Task | File | Branch | Owns |
 |---|---|---|---|---|
-| 1 | **Q1: delete the Qt app and its build** | [TSK-301-delete-gui.md](TSK-301-delete-gui.md) | `remove-qt/delete-gui` | `gui/**`, root `CMakeLists.txt`, `third-party/CMakeLists.txt`, `third-party/cpp-steam-tools`, `.gitmodules`, `scripts/build-macos.sh`, `.github/workflows/**` |
-| 1 | **Q2: documents** | [TSK-302-docs.md](TSK-302-docs.md) | `remove-qt/docs` | `README.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, `.github/copilot-instructions.md` |
-| 1 | **Q3: rename the settings import** | [TSK-303-rename-import.md](TSK-303-rename-import.md) | `remove-qt/rename-import` | `macos/Sources/Core/QtSettingsImport.swift` (renamed), `macos/Sources/Core/SettingsStore.swift`, `macos/Sources/App/AppModel.swift`, `macos/Tests/Core/CoreTests.swift` |
+| 1 | **TSK-301: delete the Qt app and its build** | [TSK-301-delete-gui.md](TSK-301-delete-gui.md) | `remove-qt/delete-gui` | `gui/**`, root `CMakeLists.txt`, `third-party/CMakeLists.txt`, `third-party/cpp-steam-tools`, `.gitmodules`, `scripts/build-macos.sh`, `.github/workflows/**` |
+| 1 | **TSK-302: documents** | [TSK-302-docs.md](TSK-302-docs.md) | `remove-qt/docs` | `README.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, `.github/copilot-instructions.md` |
+| 1 | **TSK-303: rename the settings import** | [TSK-303-rename-import.md](TSK-303-rename-import.md) | `remove-qt/rename-import` | `macos/Sources/Core/QtSettingsImport.swift` (renamed), `macos/Sources/Core/SettingsStore.swift`, `macos/Sources/App/AppModel.swift`, `macos/Tests/Core/CoreTests.swift` |
 
 ## 4. Layout after the plan
 
@@ -58,13 +58,13 @@ lib/  cli/  test/  macos/  cmake/  scripts/  third-party/ (nanopb, jerasure, gf-
 
 ## 5. Interface contract
 
-- Q1 and Q2 change no public symbol in `lib/` or `macos/`.
-- Q3 renames these symbols and nothing else:
+- TSK-301 and TSK-302 change no public symbol in `lib/` or `macos/`.
+- TSK-303 renames these symbols and nothing else:
   - `importFromQt(from:)` → `importLegacySettings(from:)`;
   - `importedFromQt` → `importedLegacySettings`;
   - `QtSettingsSource` → `LegacySettingsSource`, `QtValue` → `LegacyValue`;
   - file `QtSettingsImport.swift` → `LegacySettingsImport.swift`.
-- Q3 keeps the stored key `imported_from_qt` and the source domains `com.chiaki.Chiaki` and
+- TSK-303 keeps the stored key `imported_from_qt` and the source domains `com.chiaki.Chiaki` and
   `com.chiaki.pl_render_params`. A new key would run the import again and overwrite the
   owner's current settings.
 - Root `CMakeLists.txt` keeps `CHIAKI_ENABLE_MACOS_APP`, `CHIAKI_ENABLE_CLI`,
@@ -75,12 +75,12 @@ lib/  cli/  test/  macos/  cmake/  scripts/  third-party/ (nanopb, jerasure, gf-
 
 ## 6. Merge order and integration checks
 
-1. Merge Q1, Q2 and Q3 in any order into `plan/qt-and-native-video`.
+1. Merge TSK-301, TSK-302 and TSK-303 in any order into `plan/qt-and-native-video`.
 2. Fresh build on a Mac **without Qt in the prefix path**: `scripts/build-macos.sh -b build-noqt`.
 3. Expect `113 of 113 (100%) tests successful` and `70 of 70` macOS tests.
 4. `ctest` in the build folder: `chiaki-render-test` passes.
 5. `ChiakiMac.app` starts on a test settings domain and finds the PS5.
-6. Native-video task X starts only after Q1 is merged, because X edits the same root files.
+6. Native-video task TSK-408 starts only after TSK-301 is merged, because TSK-408 edits the same root files.
 
 ## 7. Owner decisions (2026-12-04)
 
@@ -88,14 +88,14 @@ These are settled. Do not reopen them.
 
 | # | Question | Owner's choice |
 |---|---|---|
-| QD1 | Delete `gui/` although PARITY 4.3 (mic) was never tested? | Yes. Git history keeps the Qt mic code. |
-| QD2 | Keep `importFromQt()`? | Keep it, but rename it (task Q3). |
-| QD3 | The two upstream workflows | Delete both. |
-| QD4 | The `cpp-steam-tools` submodule | Delete it. |
+| DEC-301 | Delete `gui/` although PARITY 4.3 (mic) was never tested? | Yes. Git history keeps the Qt mic code. |
+| DEC-302 | Keep `importFromQt()`? | Keep it, but rename it (task TSK-303). |
+| DEC-303 | The two upstream workflows | Delete both. |
+| DEC-304 | The `cpp-steam-tools` submodule | Delete it. |
 
 ## 8. Checks that only the owner can do
 
-Result 2026-12-04: the owner streamed with `build-plan-q` (Q1, Q2 and Q3 merged). Host list,
+Result 2026-12-04: the owner streamed with `build-plan-q` (TSK-301, TSK-302 and TSK-303 merged). Host list,
 stream, video, sound and controller work. Unit tests 113 of 113, macOS tests 70 of 70.
 
 - Stream once with `ChiakiMac.app` from the new build.

@@ -1,19 +1,19 @@
-# Task SR2: super resolution for 1080p streams (full VideoToolbox scaler)
+# Task TSK-502: super resolution for 1080p streams (full VideoToolbox scaler)
 
 One agent does this whole task. Read `AGENTS.md`, [TSK-501-vt-super-resolution.md](TSK-501-vt-super-resolution.md)
-and the SR branch's `docs/super-resolution/README.md` first.
+and the TSK-501 branch's `docs/super-resolution/README.md` first.
 
 | | |
 |---|---|
-| Branch | `macos/super-resolution` (continue it; task SR's 4 commits are on it) |
+| Branch | `macos/super-resolution` (continue it; task TSK-501's 4 commits are on it) |
 | Worktree | `../chiaki-ng-wsSR` |
-| Owns (edit only these) | Same as task SR |
-| Must not edit | Same as task SR |
+| Owns (edit only these) | Same as task TSK-501 |
+| Must not edit | Same as task TSK-501 |
 | Runs in parallel with | Nothing |
 
 ## 1. Why: the problem
 
-Task SR added `VTLowLatencySuperResolutionScaler`. On this Mac (M5 Max, macOS 27.2.1) it takes
+Task TSK-501 added `VTLowLatencySuperResolutionScaler`. On this Mac (M5 Max, macOS 27.2.1) it takes
 at most 1280 pixels per side, widths and heights in multiples of 16, and only `420v` (8-bit).
 So only a 720p stream gets super resolution. Most PS5 streams are 1080p.
 
@@ -36,7 +36,7 @@ live video is not known.
    - If the median time at 1080p is **10 ms or less** and the maximum is **16 ms or less**
      (one 60 fps frame) for some quality level: add the full scaler to the renderer as a
      second stage engine. Rule: the low-latency scaler where it supports the source; the full
-     scaler for larger sources (1080p). Same rules as SR: at most one frame in flight, the
+     scaler for larger sources (1080p). Same rules as TSK-501: at most one frame in flight, the
      newest wins, MetalFX fallback with one log line, never drop a frame, timing in the stats
      line, the start line names which scaler runs.
    - If it is slower: do not add it to the renderer. Keep the measurement test. Write the
@@ -44,7 +44,7 @@ live video is not known.
    - The full scaler uses the previous frames (temporal). Reset it at a size change, at a
      stream start, and after a failed frame. Check in the header how it wants the previous
      frame (`previousFrame`, `previousOutputFrame` or similar), and feed it.
-3. **540p and other sizes** (only if step 2 added nothing, or after it): task SR found that
+3. **540p and other sizes** (only if step 2 added nothing, or after it): task TSK-501 found that
    sizes that are not multiples of 16 fail. Copy such a frame into a buffer padded to a
    multiple of 16 (replicate the edge), run the scaler, and crop the output to the scaled
    size. Measure the extra time. Add it only if the total stays within the limits above.
@@ -54,7 +54,7 @@ live video is not known.
 ## 3. Expected result
 
 - Mac: `scripts/build-macos.sh -b build-wsSR`: `121 of 121` (two takion tests flaky under
-  load, handover O6: report the line as it is); app tests `N of N macOS tests passed`, N =
+  load, handover OPN-606: report the line as it is); app tests `N of N macOS tests passed`, N =
   106 plus your new tests, `7 tests skipped on macOS`; `ctest -R render` passes.
 - The measurement test prints the table of step 1.
 - Mac app with `CHIAKI_MAC_SETTINGS_SUITE=com.chiaki.ChiakiMac.test-SR` for 5 s: no new error.
@@ -67,7 +67,7 @@ live video is not known.
 ## 4. Rules
 
 - **No GUI automation.** Do not send keystrokes or clicks with System Events, AppleScript or
-  any other tool. Task SR sent a keystroke to the owner's terminal by mistake.
+  any other tool. Task TSK-501 sent a keystroke to the owner's terminal by mistake.
 - The owner is asleep. Choose the closest safe option when a rule here does not fit the real
   API, and state it in the report.
 

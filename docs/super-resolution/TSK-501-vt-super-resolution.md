@@ -1,7 +1,7 @@
-# Task SR: ML super resolution on macOS (VideoToolbox)
+# Task TSK-501: ML super resolution on macOS (VideoToolbox)
 
-One agent does this whole task. Read `AGENTS.md`, `docs/ipados/README.md` §5 (contract C1, C5,
-C8: the renderer and its threads) and the head comment of `macos/RenderMetal/src/metal_render.m`
+One agent does this whole task. Read `AGENTS.md`, `docs/ipados/README.md` §5 (contract CON-601, CON-605,
+CON-608: the renderer and its threads) and the head comment of `macos/RenderMetal/src/metal_render.m`
 first.
 
 | | |
@@ -38,7 +38,7 @@ VideoToolbox: `VTLowLatencySuperResolutionScalerConfiguration` and `VTFrameProce
 - **Fallback:** if the API is not supported, the source size is over the maximum, the pixel
   format is not supported (check 10-bit HDR formats), or a frame fails: use MetalFX for that
   stream, and log the reason once. Never drop a frame because of super resolution.
-- **Latency:** frames never wait on the main thread (C8). Do not let the processor queue grow:
+- **Latency:** frames never wait on the main thread (CON-608). Do not let the processor queue grow:
   at most one frame in flight; if a new frame comes while one is in process, the newest wins
   (same rule as the renderer's mailbox). Measure the time per frame and add it to the
   renderer's stats log (the line that already reports timing), for example `sr 3.1 ms`.
@@ -65,7 +65,7 @@ VideoToolbox: `VTLowLatencySuperResolutionScalerConfiguration` and `VTFrameProce
 ## 4. Expected result
 
 - Mac: `scripts/build-macos.sh -b build-wsSR`. `chiaki-unit`: `121 of 121` (two takion
-  tests are flaky when the Mac is busy, handover O6; report the line as it is). App tests
+  tests are flaky when the Mac is busy, handover OPN-606; report the line as it is). App tests
   (`build-wsSR/macos/chiaki-macos-tests macos/Tests/Fixtures`): `N of N macOS tests passed`,
   N = 103 plus your new tests, `7 tests skipped on macOS`. `ctest -R render` passes.
 - The synthetic test prints the output size and the median time per frame on this Mac.

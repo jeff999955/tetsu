@@ -1,4 +1,4 @@
-# Task Q3: rename the settings import
+# Task TSK-303: rename the settings import
 
 One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) first.
 
@@ -8,12 +8,12 @@ One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) firs
 | Worktree | `../chiaki-ng-wsQ3` |
 | Owns (edit only these) | `macos/Sources/Core/QtSettingsImport.swift` (renamed to `LegacySettingsImport.swift`), `macos/Sources/Core/SettingsStore.swift`, `macos/Sources/App/AppModel.swift`, `macos/Tests/Core/CoreTests.swift` |
 | Must not edit | every other file, also the fixtures and `macos/Sources/Core/SettingsStore+*.swift` |
-| Runs in parallel with | Q1, Q2, and the tasks of `docs/native-video/` |
+| Runs in parallel with | TSK-301, TSK-302, and the tasks of `docs/native-video/` |
 
 ## 1. Why: the problem
 
-After Q1 there is no Qt app. The names `importFromQt` and `QtValue` describe an app that is
-gone. The owner keeps the import (QD2) but wants it renamed.
+After TSK-301 there is no Qt app. The names `importFromQt` and `QtValue` describe an app that is
+gone. The owner keeps the import (DEC-302) but wants it renamed.
 
 ## 2. What to do
 

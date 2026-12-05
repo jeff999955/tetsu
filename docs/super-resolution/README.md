@@ -1,6 +1,6 @@
 # VideoToolbox super resolution: note for the owner
 
-Tasks SR and SR2 add ML super resolution on the Mac. This note tells you how to use it and
+Tasks TSK-501 and TSK-502 add ML super resolution on the Mac. This note tells you how to use it and
 what it can do. Measured on 2026-12-05: MacBook Pro, Apple M5 Max, macOS 27.2.1.
 
 ## 0. The scaler for each stream size
@@ -60,7 +60,7 @@ Low-latency scaler (`VTLowLatencySuperResolutionScaler`), in the renderer:
 | 640x360, 8 bit, padded | 1280x720 (factor 2) | 0.5 ms (0.4 ms to 0.7 ms); the copy 0.01 ms |
 | 640x352, 8 bit | 1280x704 (factor 2) | 0.6 ms |
 
-Full scaler (`VTSuperResolutionScaler`), measured only (task SR2), 60 frames. The test runs
+Full scaler (`VTSuperResolutionScaler`), measured only (task TSK-502), 60 frames. The test runs
 only with `CHIAKI_SR_MEASURE_FULL_SCALER=1` (about 20 s):
 
 | Source | Output | Session start | Median | Min | Max |
@@ -68,7 +68,7 @@ only with `CHIAKI_SR_MEASURE_FULL_SCALER=1` (about 20 s):
 | 1920x1080 | 7680x4320 (factor 4) | 832 ms | 172.7 ms | 165.9 ms | 194.8 ms |
 | 1280x720 | 5120x2880 (factor 4) | 455 ms | 85.7 ms | 81.3 ms | 94.0 ms |
 
-The full scaler is not in the renderer. The SR2 limit is a median of 10 ms and a maximum of
+The full scaler is not in the renderer. The TSK-502 limit is a median of 10 ms and a maximum of
 16 ms (one 60 fps frame) at 1080p. At 1080p the full scaler needs about 173 ms, 17 times the
 limit. Its other limits on this Mac:
 - It takes only the factor 4, only the quality level "normal" and only revision 1.
@@ -88,7 +88,7 @@ again on each run.
 - **Width and height must be multiples of 16.** Every frame of 960x540 and 640x360 fails
   with error -19730, although the API lists factors for these sizes. This rule is not in the
   API: I measured it with test buffers (`CVPixelBufferCreate`), not with decoder buffers.
-  Since task SR2 the renderer copies such a frame into a padded buffer (the edge rows and
+  Since task TSK-502 the renderer copies such a frame into a padded buffer (the edge rows and
   columns repeat), runs the scaler and does not draw the padding.
 - **So 720p, 540p and 360p get super resolution. 1080p does not.**
 - **No HDR.** The scaler takes only `420v` (8 bit 4:2:0 video range). 10 bit frames (HDR,
