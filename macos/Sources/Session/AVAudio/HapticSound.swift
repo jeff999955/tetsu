@@ -33,40 +33,49 @@ extension Session {
 		}
 	}
 
-	/// The probe tone of `CHIAKI_HAPTIC_AUDIO_PROBE=1` (pure, tested): 0.5 s of a quiet
-	/// 150 Hz sine (amplitude 0.1) on channels 3 and 4 only. Render thread only.
+	/// The probe tone of `CHIAKI_HAPTIC_AUDIO_PROBE=1` (pure, tested): 1.5 s of a 150 Hz sine
+	/// (amplitude 0.5) on channels 3 and 4 only, again every 10 s, so the owner can feel it
+	/// at any time. Render thread only.
 	struct HapticProbeTone {
 		static let frequency: Double = 150
-		static let amplitude: Float = 0.1
-		static let seconds: Double = 0.5
+		static let amplitude: Float = 0.5
+		static let seconds: Double = 1.5
+		static let period: Double = 10
 
-		/// Frames still to play.
-		private(set) var remaining: Int
+		/// Frames of one tone and of one period.
+		let toneFrames: Int
+		let periodFrames: Int
+		/// The frame in the current period.
+		private(set) var position = 0
 		private let step: Double
 		private var phase: Double = 0
 
 		init(rate: Double) {
-			remaining = Int(rate * Self.seconds)
+			toneFrames = Int(rate * Self.seconds)
+			periodFrames = Int(rate * Self.period)
 			step = 2 * Double.pi * Self.frequency / rate
 		}
 
-		/// True when the tone is over.
-		var isDone: Bool { remaining == 0 }
-
-		/// Adds the next frames of the tone to `ch3` and `ch4` (clamped to -1...1). Returns
-		/// the frames written.
+		/// Adds the next `frames` frames to `ch3` and `ch4` (clamped to -1...1): the tone in
+		/// the first 1.5 s of each period, nothing in the rest. Returns the tone frames.
 		@discardableResult
 		mutating func add(to ch3: UnsafeMutablePointer<Float>, _ ch4: UnsafeMutablePointer<Float>, frames: Int) -> Int {
-			let n = min(frames, remaining)
-			for i in 0..<n {
-				let v = Self.amplitude * Float(sin(phase))
-				ch3[i] = max(-1, min(1, ch3[i] + v))
-				ch4[i] = max(-1, min(1, ch4[i] + v))
-				phase += step
-				if phase > 2 * Double.pi { phase -= 2 * Double.pi }
+			var written = 0
+			for i in 0..<frames {
+				if position < toneFrames {
+					let v = Self.amplitude * Float(sin(phase))
+					ch3[i] = max(-1, min(1, ch3[i] + v))
+					ch4[i] = max(-1, min(1, ch4[i] + v))
+					phase += step
+					if phase > 2 * Double.pi { phase -= 2 * Double.pi }
+					written += 1
+				} else {
+					phase = 0
+				}
+				position += 1
+				if position == periodFrames { position = 0 }
 			}
-			remaining -= n
-			return n
+			return written
 		}
 	}
 }

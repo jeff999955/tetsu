@@ -35,7 +35,7 @@ extension Session {
 			/// Counts the backlog drops of the render thread; `push` logs them.
 			let trimEvents = Atomic<Int>(0)
 			/// Render thread only (set before the engine starts): the haptic audio probe tone,
-			/// once per stream (`CHIAKI_HAPTIC_AUDIO_PROBE=1`, iOS).
+			/// every 10 s (`CHIAKI_HAPTIC_AUDIO_PROBE=1`, iOS).
 			var probeTone: HapticProbeTone?
 			/// Set before the engine starts (iOS): the haptic frames for channels 3 and 4.
 			var hapticBus: Input.HapticAudioBus?
@@ -155,10 +155,9 @@ extension Session {
 					ch3.update(repeating: 0, count: frames)
 					ch4.update(repeating: 0, count: frames)
 				}
-				if var tone = probeTone, !tone.isDone {
-					tone.add(to: ch3, ch4, frames: frames)
+				if var tone = probeTone {
+					if tone.add(to: ch3, ch4, frames: frames) > 0 { sound = true }
 					probeTone = tone
-					sound = true
 				}
 				// Peaks of what goes to channels 3 and 4 (no lock, no allocation)
 				var p3: Float = 0, p4: Float = 0
@@ -559,7 +558,7 @@ extension Session {
 				AppLog.app.info("Audio route channels: '\(port.portName, privacy: .public)': \(channels.isEmpty ? "none listed" : channels.joined(separator: ", "), privacy: .public)")
 			}
 			if hapticProbe {
-				AppLog.app.info("Haptic audio probe: \(quad ? "0.5 s tone, 150 Hz, amplitude 0.1, on channels 3 and 4" : "no tone: the route has no DualSense with 4 channels at 48 kHz", privacy: .public)")
+				AppLog.app.info("Haptic audio probe: \(quad ? "1.5 s tone every 10 s, 150 Hz, amplitude 0.5, on channels 3 and 4" : "no tone: the route has no DualSense with 4 channels at 48 kHz", privacy: .public)")
 			}
 		}
 		#endif

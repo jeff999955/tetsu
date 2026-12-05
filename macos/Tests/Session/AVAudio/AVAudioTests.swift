@@ -18,7 +18,7 @@ enum AVAudioTests {
 		TestCase("AVAudio out: open and close do not crash", outputOpenClose),
 		TestCase("AVAudio mic: open and close do not crash", micOpenClose),
 		TestCase("AVAudio haptic sound: route rule (DualSense, 4 channels, 48 kHz)", hapticSoundRoute),
-		TestCase("AVAudio haptic sound: probe tone, quiet, 0.5 s, channels 3 and 4", hapticProbeTone),
+		TestCase("AVAudio haptic sound: probe tone, 1.5 s every 10 s, channels 3 and 4", hapticProbeTone),
 	] + macDeviceTests
 
 	// MARK: Helpers
@@ -267,9 +267,8 @@ enum AVAudioTests {
 	}
 
 	static func hapticProbeTone() throws {
-		// Silence in, the tone out; channels 1 and 2 stay as the ring gives them
 		let stream = Session.AVAudioOutput.Stream(channels: 2, bufferSize: 64)
-		let frames = 1024
+		let frames = 1000
 		let ch3 = UnsafeMutablePointer<Float>.allocate(capacity: frames)
 		let ch4 = UnsafeMutablePointer<Float>.allocate(capacity: frames)
 		defer { ch3.deallocate(); ch4.deallocate() }
@@ -278,32 +277,33 @@ enum AVAudioTests {
 		// Without a tone: channels 3 and 4 are cleared and silent
 		try expect(!stream.renderHaptics(frames: frames, ch3: ch3, ch4: ch4))
 		try expect((0..<frames).allSatisfy { ch3[$0] == 0 && ch4[$0] == 0 }, "cleared")
+		// 1.5 s on, 8.5 s off, again: render 20 s in blocks of 1000 frames (no sound played)
 		stream.probeTone = Session.HapticProbeTone(rate: 48000)
-		var total = 0
+		var onFrames: [Int] = []
 		var peak: Float = 0
-		var calls = 0
-		while stream.renderHaptics(frames: frames, ch3: ch3, ch4: ch4) {
-			calls += 1
+		for block in 0..<(20 * 48) {
+			let sound = stream.renderHaptics(frames: frames, ch3: ch3, ch4: ch4)
+			var any = false
 			for i in 0..<frames {
-				peak = max(peak, abs(ch3[i]))
 				try expectEqual(ch3[i], ch4[i])
-				if ch3[i] != 0 { total = calls * frames - frames + i + 1 }
+				peak = max(peak, abs(ch3[i]))
+				if ch3[i] != 0 { any = true }
 			}
-			try expect(calls < 100, "the tone ends")
+			try expect(sound || !any, "block \(block)")
+			if sound { onFrames.append(block) }
 		}
-		try expectEqual(calls, (24000 + frames - 1) / frames, "0.5 s at 48 kHz")
-		try expect(total > 23900 && total <= 24000, "last tone frame \(total)")
-		try expect(peak <= 0.1 && peak > 0.099, "peak \(peak)")
-		try expect(stream.probeTone?.isDone == true)
-		// Over: silence, and it does not play again in this stream
-		try expect(!stream.renderHaptics(frames: frames, ch3: ch3, ch4: ch4))
-		try expect((0..<frames).allSatisfy { ch3[$0] == 0 }, "silent after the tone")
+		// Blocks 0...71 (72 000 frames = 1.5 s) and 480...551 (10 s later)
+		try expectEqual(onFrames, Array(0..<72) + Array(480..<552))
+		try expect(peak <= 0.5 && peak > 0.499, "peak \(peak)")
 		// 150 Hz: 320 frames per period at 48 kHz, so 3 rising zero crossings in 1024 frames
 		var tone = Session.HapticProbeTone(rate: 48000)
-		ch3.update(repeating: 0, count: frames)
-		ch4.update(repeating: 0, count: frames)
-		try expectEqual(tone.add(to: ch3, ch4, frames: frames), frames)
-		let rising = (1..<frames).filter { ch3[$0 - 1] < 0 && ch3[$0] >= 0 }.count
+		let n = 1024
+		let a = UnsafeMutablePointer<Float>.allocate(capacity: n), b = UnsafeMutablePointer<Float>.allocate(capacity: n)
+		defer { a.deallocate(); b.deallocate() }
+		a.initialize(repeating: 0, count: n)
+		b.initialize(repeating: 0, count: n)
+		try expectEqual(tone.add(to: a, b, frames: n), n)
+		let rising = (1..<n).filter { a[$0 - 1] < 0 && a[$0] >= 0 }.count
 		try expectEqual(rising, 3)
 	}
 }
