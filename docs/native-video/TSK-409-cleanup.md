@@ -1,4 +1,4 @@
-# Task Y: clean up after task X
+# Task TSK-409: clean up after task TSK-408
 
 One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) first.
 
@@ -12,7 +12,7 @@ One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) firs
 
 ## 1. Why: the problem
 
-Task X removed FFmpeg, libplacebo, Vulkan and MoltenVK. It could not edit some files, so
+Task TSK-408 removed FFmpeg, libplacebo, Vulkan and MoltenVK. It could not edit some files, so
 these leftovers stay:
 
 1. `ConnectConfig.swift` still fills `Config.hardwareDecoder` and `Config.videoPipeline`.
@@ -37,7 +37,7 @@ Make one commit per step.
    - Keep the log line "Video pipeline: native" (`videoPipelineLogLine`) as a plain string.
    - Remove the `hw_decoder` line from `exportProfile` (`ConfigTab.swift`) and its comment.
    - Keep the key `"settings.hw_decoder"` in the key list of `SettingsStore+Properties.swift`,
-     so the import still copies old values (VD9: keys stay in `UserDefaults`).
+     so the import still copies old values (DEC-409: keys stay in `UserDefaults`).
    - Update or delete the tests that use these names. List each changed or deleted test.
 2. **Fix the comments.** Each comment in §1 item 2 describes the code as it is now. Do not
    change code in `lib/` in this step. Keep `CHIAKI_VIDEO_BUFFER_PADDING_SIZE` and its value;

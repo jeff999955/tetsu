@@ -1,14 +1,14 @@
-# Task P: post-processing
+# Task TSK-405: post-processing
 
 One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) first.
 
 | | |
 |---|---|
-| Branch | `native-video/post-processing`, from `plan/qt-and-native-video` after M |
+| Branch | `native-video/post-processing`, from `plan/qt-and-native-video` after TSK-403 |
 | Worktree | `../chiaki-ng-wsP` |
 | Owns (edit only these) | `macos/RenderMetal/src/**`, `macos/RenderMetal/shaders/**`, `macos/RenderMetal/tests/**` |
 | Must not edit | `macos/RenderMetal/include/**` |
-| Runs in parallel with | F (if F owns other files) |
+| Runs in parallel with | TSK-406 (if TSK-406 owns other files) |
 
 ## 1. Why: the problem
 

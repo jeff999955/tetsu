@@ -1,14 +1,14 @@
-# Task T: Takion receive path
+# Task TSK-407: Takion receive path
 
 One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) first.
 
 | | |
 |---|---|
-| Branch | `native-video/takion-receive`, from `plan/qt-and-native-video` (after F) |
+| Branch | `native-video/takion-receive`, from `plan/qt-and-native-video` (after TSK-406) |
 | Worktree | `../chiaki-ng-wsT` |
 | Owns (edit only these) | `lib/src/takion.c`, `lib/include/chiaki/takion.h`, `lib/src/reorderqueue.c`, `lib/include/chiaki/reorderqueue.h`, `test/takion.c`, `test/reorderqueue.c` |
 | Must not edit | `macos/**`, the Takion wire format, the `a_rwnd` value sent to the PS5 |
-| Runs in parallel with | nothing (run it before X) |
+| Runs in parallel with | nothing (run it before TSK-408) |
 
 ## 1. Why: the problem
 

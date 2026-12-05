@@ -1,10 +1,10 @@
-# Task F: follow-ups from the owner's test
+# Task TSK-406: follow-ups from the owner's test
 
 One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) first.
 
 | | |
 |---|---|
-| Branch | `native-video/followups`, from `plan/qt-and-native-video` (after P) |
+| Branch | `native-video/followups`, from `plan/qt-and-native-video` (after TSK-405) |
 | Worktree | `../chiaki-ng-wsF` |
 | Owns (edit only these) | `macos/Sources/SettingsUI/MetalSettingsView.swift`, `macos/Sources/SettingsUI/VideoTab.swift`, `macos/Sources/Core/SettingsStore+Properties.swift`, `macos/Sources/Session/StreamSession.swift`, `macos/RenderMetal/CMakeLists.txt`, `macos/RenderMetal/src/metal_render.m`, `macos/Tests/SettingsUI/SettingsUITests.swift`, `macos/Tests/Session/SessionTests.swift`, `macos/Tests/Core/CoreTests.swift` |
 | Must not edit | `lib/**`, `macos/RenderMetal/include/**`, the stored key names, `docs/**` |
@@ -25,7 +25,7 @@ The owner tested the native pipeline (see `CHECKLIST.md`, notes at the end). The
 - The log does not say which pipeline a stream uses.
 - `metal_render.m` finds CoreGraphics functions with `dlsym`, because the link line lacks CoreGraphics.
 
-Error concealment (hole filling) is the owner's own work (README T-2). Do not add concealment,
+Error concealment (hole filling) is the owner's own work (README DEC-417). Do not add concealment,
 frame holding or inpainting.
 
 ## 2. What to do
@@ -59,7 +59,7 @@ Make one commit per step.
 3. **Retry delay**: `Session.RetryPolicy.retryDelay` becomes 1 s. `retrySeconds` stays 20.
    Fix the comment. Update the test.
 4. **Video tab**: hide the "Hardware Decoder" row when the pipeline is `native`. Remove the
-   "Zero-Copy" toggle from the UI. Keep the `useZeroCopy` property and its key (task X removes
+   "Zero-Copy" toggle from the UI. Keep the `useZeroCopy` property and its key (task TSK-408 removes
    them with FFmpeg).
 5. **Pipeline log line**: at stream start, log one line `Video pipeline: <raw value>` with
    `AppLog` in `StreamSession.swift`, at the place where the decoder of the pipeline is chosen.
