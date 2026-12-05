@@ -12,6 +12,7 @@ enum DomainCopyTests {
 		TestCase("domain copy: happens once", copiesOnce),
 		TestCase("domain copy: a domain with settings is not overwritten", keepsExistingSettings),
 		TestCase("domain copy: AppKit keys alone do not count as settings", ignoresAppKitKeys),
+		TestCase("domain copy: unknown framework keys do not count as settings", ignoresUnknownKeys),
 		TestCase("domain copy: no previous domain, nothing copied", noPreviousDomain),
 		TestCase("domain copy: then the Qt import does nothing", qtImportSkipsAfterCopy),
 	]
@@ -113,6 +114,19 @@ enum DomainCopyTests {
 		try expect(!SettingsStore.isSettingsKey("NSWindow Frame Main"))
 		try expect(!SettingsStore.isSettingsKey("AppleLanguages"))
 		try expect(!SettingsStore.isSettingsKey("com.apple.SwiftUI.Settings.selectedTabIndex"))
+	}
+
+	@MainActor
+	static func ignoresUnknownKeys() throws {
+		try withScratchDomains(previous: previous) { store in
+			store.setRawValue("x", "KB_SomeKey")
+			store.setRawValue(1, "GCFoo")
+			try expect(!store.hasSettings, "unknown keys are not settings")
+			try expect(copy(store), "a domain with unknown keys only gets the copy")
+			try expectEqual(store.bitrateLocalPS5, 30000)
+		}
+		try expect(!SettingsStore.isSettingsKey("KB_SomeKey"))
+		try expect(!SettingsStore.isSettingsKey("GCFoo"))
 	}
 
 	@MainActor

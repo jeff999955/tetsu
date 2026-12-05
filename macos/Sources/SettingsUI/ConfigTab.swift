@@ -256,7 +256,7 @@ extension SettingsUI {
 			}
 			.padding(24)
 			.frame(width: 480)
-			.frame(maxHeight: 560)
+			.frame(minHeight: 420, maxHeight: 560)
 		}
 	}
 

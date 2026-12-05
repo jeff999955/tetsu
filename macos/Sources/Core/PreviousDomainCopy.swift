@@ -11,14 +11,17 @@ extension SettingsStore {
 	/// The settings domain of the app before the rename to Tetsu. Read only.
 	public nonisolated static let previousSuiteName = "com.chiaki.ChiakiMac"
 
-	/// Key prefixes that AppKit and SwiftUI write into the app's own domain (window frames,
-	/// panel folders, split views). They are not settings: the app's keys all start with a
-	/// lowercase name (`settings.`, `registered_hosts.`, `metal_settings.`, `imported_from_qt`).
-	nonisolated static let systemKeyPrefixes = ["NS", "Apple", "com.apple.", "SwiftUI", "_"]
+	/// The key families of the app's settings (SettingsStore and its extensions). Other keys in
+	/// the domain, such as AppKit's window frames and panel folders, are not settings.
+	nonisolated static let settingsKeyPrefixes = [
+		"settings.", "metal_settings.", "keymap.", "registered_hosts.", "manual_hosts.", "hidden_hosts.",
+		"controller_mappings.", "profiles.", "profile_data.",
+	]
 
-	/// True for a key of the app's settings; false for a key that AppKit or SwiftUI wrote.
+	/// True for a key of the app's settings; false for a key that AppKit, SwiftUI or another
+	/// framework wrote.
 	public nonisolated static func isSettingsKey(_ key: String) -> Bool {
-		!systemKeyPrefixes.contains { key.hasPrefix($0) }
+		key == "imported_from_qt" || settingsKeyPrefixes.contains { key.hasPrefix($0) }
 	}
 
 	/// True if the domain holds at least one settings key. AppKit's keys do not count: the
