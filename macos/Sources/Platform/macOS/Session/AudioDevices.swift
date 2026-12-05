@@ -136,7 +136,7 @@ public final class AudioDevices {
 
 	// MARK: Core Audio
 
-	nonisolated private static func address(_ selector: AudioObjectPropertySelector,
+	nonisolated fileprivate static func address(_ selector: AudioObjectPropertySelector,
 		scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
 		AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
 	}
@@ -178,5 +178,45 @@ public final class AudioDevices {
 		var text = name.takeRetainedValue() as String
 		while text.hasSuffix(" ") { text.removeLast() }
 		return text.isEmpty ? nil : text
+	}
+}
+
+extension AudioDevices {
+	/// Watches one device of a running audio engine and calls `onLost` once, on a global
+	/// queue, when the device goes away (unplugged, turned off). The listener block itself
+	/// never blocks: `cancel` can run under the caller's lock without a deadlock.
+	final class AliveWatch: @unchecked Sendable {
+		let device: AudioDeviceID
+
+		private final class Once: Sendable {
+			let done = Atomic<Bool>(false)
+		}
+
+		private let queue = DispatchQueue(label: "com.chiaki.ChiakiMac.audio-device-watch")
+		// Written once in `init`, then only read: `@unchecked Sendable` is safe
+		private let block: AudioObjectPropertyListenerBlock
+		private let registered: Bool
+
+		init(device: AudioDeviceID, onLost: @escaping @Sendable () -> Void) {
+			self.device = device
+			let once = Once()
+			block = { _, _ in
+				guard !AudioDevices.isAlive(device), !once.done.exchange(true, ordering: .relaxed) else { return }
+				DispatchQueue.global(qos: .userInitiated).async { onLost() }
+			}
+			var address = AudioDevices.address(kAudioDevicePropertyDeviceIsAlive)
+			registered = AudioObjectAddPropertyListenerBlock(device, &address, queue, block) == noErr
+			if !registered {
+				AppLog.app.error("Audio devices: failed to watch device \(device)")
+			}
+		}
+
+		/// Removes the listener. Call it once, before the watch is dropped.
+		func cancel() {
+			guard registered else { return }
+			var address = AudioDevices.address(kAudioDevicePropertyDeviceIsAlive)
+			// Fails if the device is gone already: nothing to remove then
+			_ = AudioObjectRemovePropertyListenerBlock(device, &address, queue, block)
+		}
 	}
 }

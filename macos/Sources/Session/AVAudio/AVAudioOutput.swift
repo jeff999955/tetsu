@@ -124,6 +124,13 @@ extension Session {
 		// Guarded by `opLock`: every engine call (open, close, pause, start). `push` never
 		// takes it, so an engine start after a route change cannot stall the opus thread.
 		private let opLock = NSLock()
+		private var format: AVAudioFormat?
+		#if os(macOS)
+		/// The device that the running engine uses: "Auto" (the default device) or a name.
+		private var deviceName = "Auto"
+		/// Watches the named device: if it goes away, the output moves to the default device.
+		private var deviceWatch: AudioDevices.AliveWatch?
+		#endif
 
 		// Guarded by `lock`: only the references. Never held during an engine call.
 		private let lock = NSLock()
@@ -152,7 +159,8 @@ extension Session {
 
 		/// Opens the default output (or, on macOS, the device named `deviceName`) for
 		/// `channels` channels of S16 at `rate` Hz. Returns the name used ("Auto" for the
-		/// default device), or nil on failure. On iOS, `deviceName` is ignored ("Auto" only).
+		/// default device), or nil on failure. On macOS an empty, "Auto" or unknown name gives
+		/// the default device, as SDL did. On iOS, `deviceName` is ignored ("Auto" only).
 		@discardableResult
 		func open(channels: UInt32, rate: UInt32, deviceName: String) -> String? {
 			opLock.withLock {
@@ -173,15 +181,32 @@ extension Session {
 			guard link.acquire(self, pause: { [weak self] in self?.pauseEngine() },
 				resume: { [weak self] in self?.resumeEngine() }) else { return nil }
 
+			self.format = format
+			let stream = Stream(channels: Int(channels), bufferSize: bufferSize)
+			guard let name = startEngineLocked(format: format, stream: stream, deviceName: deviceName) else {
+				link.release(self)
+				return nil
+			}
+			return name
+		}
+
+		/// Under `opLock`. Makes and starts an engine that plays `stream` on the device named
+		/// `deviceName` (macOS) or on the default device. Returns the name used, or nil.
+		private func startEngineLocked(format: AVAudioFormat, stream: Stream, deviceName: String) -> String? {
 			let engine = AVAudioEngine()
 			var name = "Auto"
 			#if os(macOS)
-			if !deviceName.isEmpty, deviceName != "Auto" {
-				if Self.selectDevice(named: deviceName, input: false, on: engine.outputNode) {
-					name = deviceName
-				} else {
+			// Set the device before the first use of the output format or the mixer. Only a
+			// named device is set: an engine without a set device follows the system default.
+			var device: AudioDeviceID?
+			let selection = AudioDevices.resolve(deviceName, input: false)
+			if !selection.isDefault {
+				guard Self.setDevice(selection.id, on: engine.outputNode) else {
 					AppLog.app.error("Failed to open Audio Output Device '\(deviceName, privacy: .public)', using the default device")
+					return startEngineLocked(format: format, stream: stream, deviceName: "")
 				}
+				name = selection.name
+				device = selection.id
 			}
 			#endif
 
@@ -189,11 +214,9 @@ extension Session {
 			let hardware = engine.outputNode.outputFormat(forBus: 0)
 			guard hardware.sampleRate > 0, hardware.channelCount > 0 else {
 				AppLog.app.error("AVAudioOutput: no audio output device")
-				link.release(self)
 				return nil
 			}
 
-			let stream = Stream(channels: Int(channels), bufferSize: bufferSize)
 			let source = AVAudioSourceNode(format: format) { isSilence, _, frameCount, bufferList in
 				let buffers = UnsafeMutableAudioBufferListPointer(bufferList)
 				let got = stream.render(frames: Int(frameCount), into: buffers)
@@ -207,7 +230,12 @@ extension Session {
 				try engine.start()
 			} catch {
 				AppLog.app.error("AVAudioOutput: failed to start the engine: \(error.localizedDescription, privacy: .public)")
-				link.release(self)
+				#if os(macOS)
+				if device != nil {
+					AppLog.app.error("Failed to open Audio Output Device '\(deviceName, privacy: .public)', using the default device")
+					return startEngineLocked(format: format, stream: stream, deviceName: "")
+				}
+				#endif
 				return nil
 			}
 
@@ -221,7 +249,15 @@ extension Session {
 				self.stream = stream
 				configObserver = observer
 			}
-			AppLog.app.info("Audio Device '\(name, privacy: .public)' opened with \(channels) channels @ \(rate) Hz, buffer size \(self.bufferSize), hardware \(hardware.channelCount) channels @ \(hardware.sampleRate) Hz")
+			#if os(macOS)
+			self.deviceName = name
+			if let device {
+				deviceWatch = AudioDevices.AliveWatch(device: device) { [weak self] in
+					self?.deviceLost(device)
+				}
+			}
+			#endif
+			AppLog.app.info("Audio Device '\(name, privacy: .public)' opened with \(format.channelCount) channels @ \(format.sampleRate) Hz, buffer size \(self.bufferSize), hardware \(hardware.channelCount) channels @ \(hardware.sampleRate) Hz")
 			return name
 		}
 
@@ -232,6 +268,18 @@ extension Session {
 
 		/// Under `opLock`.
 		private func closeLocked() {
+			stopEngineLocked()
+			format = nil
+			AudioSessionLink.shared.release(self)
+		}
+
+		/// Under `opLock`. Stops and drops the engine and the stream; `push` stops writing.
+		private func stopEngineLocked() {
+			#if os(macOS)
+			deviceWatch?.cancel()
+			deviceWatch = nil
+			deviceName = "Auto"
+			#endif
 			let (engine, observer): (AVAudioEngine?, (any NSObjectProtocol)?) = lock.withLock {
 				let e = self.engine
 				let o = configObserver
@@ -244,7 +292,6 @@ extension Session {
 				NotificationCenter.default.removeObserver(observer)
 			}
 			engine?.stop()
-			AudioSessionLink.shared.release(self)
 		}
 
 		/// On the opus decoder's thread. Never blocks on the audio thread: the ring is
@@ -269,6 +316,13 @@ extension Session {
 		/// `AVAudioEngineConfigurationChange`, on any thread.
 		private func restartAfterConfigurationChange() {
 			opLock.withLock {
+				#if os(macOS)
+				// The named device went away: the engine cannot start on it again
+				if let watch = deviceWatch, !AudioDevices.isAlive(watch.device) {
+					fallBackLocked(lost: watch.device)
+					return
+				}
+				#endif
 				guard let engine = lock.withLock({ self.engine }), !engine.isRunning else { return }
 				do {
 					try engine.start()
@@ -280,11 +334,27 @@ extension Session {
 		}
 
 		#if os(macOS)
-		/// Sets the device of `node` (the engine's output or input node) to the Core Audio
-		/// device named `name`. Shared with `AVAudioMicrophoneCapture`.
-		static func selectDevice(named name: String, input: Bool, on node: AVAudioIONode) -> Bool {
-			guard let device = deviceID(named: name, input: input) else { return false }
-			return node.withAudioUnit { unit -> Bool in
+		/// The named device went away (`AudioDevices.AliveWatch`, on a global queue).
+		private func deviceLost(_ device: AudioDeviceID) {
+			opLock.withLock { fallBackLocked(lost: device) }
+		}
+
+		/// Under `opLock`. Moves the output from the lost `device` to the default device with
+		/// a new engine. The ring stays: `push` goes on without a gap in the session. Logs once:
+		/// after this the engine has no named device to lose.
+		private func fallBackLocked(lost device: AudioDeviceID) {
+			guard deviceWatch?.device == device, let format, let stream = lock.withLock({ self.stream }) else { return }
+			AppLog.app.error("Audio Output Device '\(self.deviceName, privacy: .public)' went away, using the default device")
+			stopEngineLocked()
+			if startEngineLocked(format: format, stream: stream, deviceName: "") == nil {
+				AppLog.app.error("AVAudioOutput: no default device after the device went away, the sound stays off")
+			}
+		}
+
+		/// Sets the Core Audio device of `node` (the engine's output or input node). Call it
+		/// before the first use of the node's format. Shared with `AVAudioMicrophoneCapture`.
+		static func setDevice(_ device: AudioDeviceID, on node: AVAudioIONode) -> Bool {
+			node.withAudioUnit { unit -> Bool in
 				guard let unit else { return false }
 				var id = device
 				return AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
@@ -292,40 +362,10 @@ extension Session {
 			}
 		}
 
-		/// The Core Audio output (or input) device with the name `name` (the name that SDL
-		/// lists).
-		static func deviceID(named name: String, input: Bool) -> AudioDeviceID? {
-			let system = AudioObjectID(kAudioObjectSystemObject)
-			var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
-				mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-			var size: UInt32 = 0
-			guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr, size > 0 else { return nil }
-			var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
-			guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &ids) == noErr else { return nil }
-			for id in ids where hasStreams(id, input: input) && deviceName(id) == name {
-				return id
-			}
-			return nil
-		}
-
-		private static func hasStreams(_ id: AudioDeviceID, input: Bool) -> Bool {
-			var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams,
-				mScope: input ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput,
-				mElement: kAudioObjectPropertyElementMain)
-			var size: UInt32 = 0
-			return AudioObjectGetPropertyDataSize(id, &address, 0, nil, &size) == noErr && size > 0
-		}
-
-		private static func deviceName(_ id: AudioDeviceID) -> String? {
-			var address = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyName,
-				mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-			var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-			var name: Unmanaged<CFString>?
-			let status = withUnsafeMutablePointer(to: &name) {
-				AudioObjectGetPropertyData(id, &address, 0, nil, &size, $0)
-			}
-			guard status == noErr, let name else { return nil }
-			return name.takeRetainedValue() as String
+		/// Sets the device of `node` to the Core Audio device named `name` (`AudioDevices`).
+		static func selectDevice(named name: String, input: Bool, on node: AVAudioIONode) -> Bool {
+			guard let device = AudioDevices.device(named: name, input: input) else { return false }
+			return setDevice(device, on: node)
 		}
 		#endif
 	}
