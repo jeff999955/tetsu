@@ -1,4 +1,4 @@
-# Task A: remove remote play from the GUI
+# Task TSK-101: remove remote play from the GUI
 
 One agent does this whole task. Read `AGENTS.md` (repo root) and
 [README.md](README.md) (the plan index and the interface contract) first.
@@ -9,7 +9,7 @@ One agent does this whole task. Read `AGENTS.md` (repo root) and
 | Worktree | `../chiaki-ng-wsA` |
 | Owns (edit only these) | `gui/**` |
 | Must not edit | `lib/`, `test/`, `cmake/`, any `CMakeLists.txt` outside `gui/`, `docs/`, `PLAN.md`, `scripts/` |
-| Runs in parallel with | B (lib), C (build), D (docs) |
+| Runs in parallel with | TSK-102 (lib), TSK-103 (build), TSK-104 (docs) |
 
 ## 1. Why: the problem
 
@@ -21,18 +21,18 @@ owner decided to drop it (PLAN §4 "Network scope"). In the GUI it is:
 - a Remote settings tab;
 - reminders that ask the user to connect to PSN.
 
-The GUI also includes `lib/`'s remote headers and uses its remote API. Task B deletes that
-API, so **the GUI must stop using it first**, or the app stops building when B merges.
+The GUI also includes `lib/`'s remote headers and uses its remote API. Task TSK-102 deletes that
+API, so **the GUI must stop using it first**, or the app stops building when TSK-102 merges.
 
 One piece must survive: the **PSN login that fetches the account ID**. PS5 pairing needs it.
 Its login URL currently uses a device-ID generator that lives in `lib/`'s `holepunch.c`,
-which B deletes.
+which TSK-102 deletes.
 
 ## 2. What to do
 
 One commit per step, in this order. Build after each step (`scripts/build-macos.sh -n -b build-wsA`).
 
-**A1. Copy the device-ID (DUID) generator into `gui/`.**
+**Step 1. Copy the device-ID (DUID) generator into `gui/`.**
 `QmlBackend::psnLoginUrl()` (`gui/src/qmlbackend.cpp:1557-1563`) calls
 `chiaki_holepunch_generate_client_device_uid`. Write a replacement in `gui/` with the same
 output:
@@ -43,11 +43,11 @@ output:
 Define the prefix and size as constants in `gui/`. Then stop including
 `chiaki/remote/holepunch.h` for this.
 
-**A2. Make `PSNAccountID` store only the account ID.**
+**Step 2. Make `PSNAccountID` store only the account ID.**
 In `gui/src/psnaccountid.cpp:30-32`, remove the calls to `SetPsnAuthToken`,
 `SetPsnRefreshToken` and `SetPsnAuthTokenExpiry`. Keep `SetPsnAccountId` (`:45`).
 
-**A3. Remove the PSN connection from `StreamSession`** (`gui/src/streamsession.cpp`,
+**Step 3. Remove the PSN connection from `StreamSession`** (`gui/src/streamsession.cpp`,
 `gui/include/streamsession.h`). Remove:
 - the include `<chiaki/remote/holepunch.h>`;
 - the members and connect-info fields `duid`, `psn_token`, `psn_account_id`, `auto_regist`,
@@ -64,7 +64,7 @@ In `gui/src/psnaccountid.cpp:30-32`, remove the calls to `SetPsnAuthToken`,
 
 Update every caller of the constructor.
 
-**A4. Remove PSN hosts and the PSN connection worker from `QmlBackend`**
+**Step 4. Remove PSN hosts and the PSN connection worker from `QmlBackend`**
 (`gui/src/qmlbackend.cpp`, `gui/include/qmlbackend.h`, `gui/include/host.h`). Remove:
 - the include `chiaki/remote/holepunch.h` (`qmlbackend.cpp:8`);
 - `PsnConnectionWorker` (`qmlbackend.h:47-52`, `qmlbackend.cpp:298-302`) and the
@@ -82,7 +82,7 @@ Update every caller of the constructor.
 - the lines `info.holepunch_info = nullptr;` and `info.rudp = nullptr;` (`qmlbackend.cpp:1261-1262`);
 - the `PsnHost` class (`host.h:113`), if nothing else uses it after this.
 
-**A5. Remove the PSN token refresh.**
+**Step 5. Remove the PSN token refresh.**
 - Remove `refreshPsnToken` (`qmlbackend.h:196`).
 - Remove the four `PSNToken` blocks (`qmlbackend.cpp:382-435`, `:661-695`, `:1334-1345`,
   `:1502-1513`). Keep whatever non-PSN path each one guards.
@@ -90,7 +90,7 @@ Update every caller of the constructor.
 - Delete `gui/src/psntoken.cpp` and `gui/include/psntoken.h`, and remove them from
   `gui/CMakeLists.txt`.
 
-**A6. Remove the remote-only settings** (`gui/src/settings.cpp`, `gui/include/settings.h`,
+**Step 6. Remove the remote-only settings** (`gui/src/settings.cpp`, `gui/include/settings.h`,
 `gui/src/qmlsettings.cpp`, `gui/include/qmlsettings.h`). Remove the getters, setters,
 `Q_PROPERTY`s and change signals for:
 - the PSN auth token, refresh token and token expiry (`settings.cpp:936-961`,
@@ -100,7 +100,7 @@ Update every caller of the constructor.
 
 Keep `psnAccountId` (`settings.cpp:1088-1093`, `qmlsettings.h:78`).
 
-**A7. Remove the remote screens and prompts from QML** (`gui/src/qml/`).
+**Step 7. Remove the remote screens and prompts from QML** (`gui/src/qml/`).
 - Delete `PSNTokenDialog.qml` and `PsnView.qml`, and remove both from `qml.qrc`.
 - `SettingsDialog.qml`:
   - remove the Remote tab button (`:374-403`) and its page (from the
@@ -142,7 +142,7 @@ All of these hold on branch `remove-remote/gui`:
    `duid=0000000700410080` followed by 32 hex characters. After the redirect URL is pasted,
    the account ID field fills in. (The agent can check the URL in the log; the full login
    needs the owner.)
-5. Seven commits, A1 to A7, on `remove-remote/gui`, and nothing outside `gui/` changed:
+5. Seven commits, TSK-101 steps 1 to 7, on `remove-remote/gui`, and nothing outside `gui/` changed:
    `git diff --stat apple-fork -- . ':!gui'` is empty.
 
 ## 4. Report back

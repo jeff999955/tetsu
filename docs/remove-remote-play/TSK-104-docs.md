@@ -1,4 +1,4 @@
-# Task D: update the docs for the removal of remote play
+# Task TSK-104: update the docs for the removal of remote play
 
 One agent does this whole task. Read `AGENTS.md` (repo root) and
 [README.md](README.md) (the plan index) first.
@@ -9,11 +9,11 @@ One agent does this whole task. Read `AGENTS.md` (repo root) and
 | Worktree | `../chiaki-ng-wsD` |
 | Owns (edit only these) | `docs/**` **except** `docs/remove-remote-play/`; `PLAN.md`; `scripts/holepunch/` |
 | Must not edit | code, CMake files, `docs/remove-remote-play/` (the plan itself), `AGENTS.md` |
-| Runs in parallel with | A (GUI), B (lib), C (build). **Merged last.** |
+| Runs in parallel with | TSK-101 (GUI), TSK-102 (lib), TSK-103 (build). **Merged last.** |
 
 ## 1. Why: the problem
 
-Tasks A, B and C remove remote play over the internet: its code, its four libraries and
+Tasks TSK-101, TSK-102 and TSK-103 remove remote play over the internet: its code, its four libraries and
 its build configuration. Three documents describe the code as it was:
 
 - `docs/BASELINE.md` records 61 test functions and 125 runs. After the removal there are
@@ -27,14 +27,14 @@ its build configuration. Three documents describe the code as it was:
 `scripts/holepunch/` also holds Go helpers whose only job is to fetch PSN tokens for
 remote play.
 
-This task can run in parallel with A, B and C because the plan fixes every number and name
+This task can run in parallel with TSK-101, TSK-102 and TSK-103 because the plan fixes every number and name
 it needs in advance (below). It does not have to wait for their results.
 
 ## 2. What to do
 
 One commit per step, in this order. No build is needed.
 
-**D1. `docs/BASELINE.md`: add an "After removing remote play" section** near the top,
+**Step 1. `docs/BASELINE.md`: add an "After removing remote play" section** near the top,
 after "Status". State:
 - remote play over the internet was removed by owner decision (PLAN §4 "Network
   scope"; plan in `docs/remove-remote-play/`);
@@ -51,7 +51,7 @@ after "Status". State:
 
 Leave the original §6 test table untouched: it is the historical record.
 
-**D2. `docs/ARCHITECTURE.md`.**
+**Step 2. `docs/ARCHITECTURE.md`.**
 - §1 diagram and table:
   - remove the `remote/` line and the "AIA" helper;
   - remove the `lib/src/remote/` row;
@@ -65,12 +65,12 @@ Leave the original §6 test table untouched: it is the historical record.
 - §4.3: the drop list no longer needs to mention curl, json-c, libevent and miniupnpc as
   dropped "with" remote play; they are gone.
 
-**D3. `PLAN.md` Step 3 status paragraph.**
+**Step 3. `PLAN.md` Step 3 status paragraph.**
 - Remove json-c, miniupnpc and "the Homebrew libraries the bundled curl links (libidn2,
   nghttp2, libpsl, libssh2)" from the list of libraries deferred to Step 5.
 - Keep SDL2, lcms2, FFmpeg, libplacebo, MoltenVK, speexdsp and OpenSSL.
 
-**D4. Delete `scripts/holepunch/`.**
+**Step 4. Delete `scripts/holepunch/`.**
 - Run `git rm -r scripts/holepunch` (5 tracked files: two Go programs with their
   `go.mod`/`go.sum`).
 - Leave untracked files in that folder alone, and say so in the report if any exist.
@@ -92,7 +92,7 @@ All of these hold on branch `remove-remote/docs`:
 3. `PLAN.md` Step 3 no longer lists json-c, miniupnpc or curl's libraries.
 4. `git ls-files scripts/holepunch` is empty; `scripts/psn-account-id.*` still exist.
 5. Every relative link in the changed files points to an existing file.
-6. Four commits, D1 to D4, on `remove-remote/docs`. Nothing outside the owned files changed:
+6. Four commits, TSK-104 steps 1 to 4, on `remove-remote/docs`. Nothing outside the owned files changed:
    `git diff --stat apple-fork -- lib gui test cmake CMakeLists.txt third-party docs/remove-remote-play AGENTS.md`
    is empty.
 
@@ -102,5 +102,5 @@ Report:
 - the commit list;
 - the grep result;
 - any untracked files found in `scripts/holepunch/`;
-- any statement in the docs you could not update without knowing a result from A, B or C.
+- any statement in the docs you could not update without knowing a result from TSK-101, TSK-102 or TSK-103.
   Name it, so it can be fixed after the merges.

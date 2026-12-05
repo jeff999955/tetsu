@@ -1,4 +1,4 @@
-# Task C: remove remote-play build configuration
+# Task TSK-103: remove remote-play build configuration
 
 One agent does this whole task. Read `AGENTS.md` (repo root) and
 [README.md](README.md) (the plan index) first.
@@ -9,11 +9,11 @@ One agent does this whole task. Read `AGENTS.md` (repo root) and
 | Worktree | `../chiaki-ng-wsC` |
 | Owns (edit only these) | the root `CMakeLists.txt`, `cmake/**`, `scripts/build-macos.sh` |
 | Must not edit | `lib/` (including `lib/CMakeLists.txt`), `gui/`, `test/`, `third-party/`, `.gitmodules`, `docs/`, `PLAN.md` |
-| Runs in parallel with | A (GUI), B (lib), D (docs) |
+| Runs in parallel with | TSK-101 (GUI), TSK-102 (lib), TSK-104 (docs) |
 
 ## 1. Why: the problem
 
-The owner dropped remote play over the internet (PLAN §4 "Network scope"). Task B
+The owner dropped remote play over the internet (PLAN §4 "Network scope"). Task TSK-102
 removes the code and its linking inside `lib/`.
 
 What is left over is configuration that only existed to supply remote play's libraries:
@@ -34,7 +34,7 @@ fallbacks.
 
 One commit per step, in this order. After each step: `scripts/build-macos.sh -n -b build-wsC`.
 
-**C1. Remove the remote-only options from the root `CMakeLists.txt`.**
+**Step 1. Remove the remote-only options from the root `CMakeLists.txt`.**
 Remove:
 - `CHIAKI_ENABLE_RUDP` (`:22`): declared and never read;
 - `CHIAKI_USE_SYSTEM_CURL` (`:37`) and its `find_package(CURL …)` block (`:73-79`);
@@ -48,20 +48,20 @@ This is safe on this branch alone:
   miniupnpc.
 - The bundled curl still builds, because `if(NOT CHIAKI_USE_SYSTEM_CURL)` is true.
 
-**C2. Delete the unused CMake modules.**
+**Step 2. Delete the unused CMake modules.**
 Delete `cmake/FindCURL.cmake`, `cmake/JsoncExternalProject.cmake` and
-`cmake/MiniupnpcExternalProject.cmake`. After C1 nothing includes them. The bundled curl
+`cmake/MiniupnpcExternalProject.cmake`. After TSK-103 step 1 nothing includes them. The bundled curl
 builds through `add_subdirectory` and does not use `FindCURL.cmake`; confirm this with a
 clean configure.
 
-**C3. Stop fetching libevent in `cmake/Dependencies.cmake`.**
+**Step 3. Stop fetching libevent in `cmake/Dependencies.cmake`.**
 - Remove the `CPMAddPackage(NAME libevent …)` block, the comment above it and the
   `set(CMAKE_POLICY_VERSION_MINIMUM 3.5)` line.
 - Keep opus, `BUILD_SHARED_LIBS OFF` and the `CMAKE_REQUIRED_FLAGS` availability check.
 - On this branch alone, `lib/` then links Homebrew's libevent through its pkg-config
-  fallback, until task B removes the link.
+  fallback, until task TSK-102 removes the link.
 
-**C4. Update `scripts/build-macos.sh`.**
+**Step 4. Update `scripts/build-macos.sh`.**
 - Remove the branch that adds `-DCHIAKI_LIB_MINIUPNPC_EXTERNAL_PROJECT=ON` for `-l` builds.
 - Remove `json-c`, `libevent` and `miniupnpc` from the `brew install` prerequisite comment.
   Keep the rest.
@@ -83,7 +83,7 @@ All of these hold on branch `remove-remote/build`:
      CMakeLists.txt cmake/*.cmake scripts/build-macos.sh
    ```
 4. `scripts/build-macos.sh -h` no longer lists json-c, libevent or miniupnpc.
-5. Four commits, C1 to C4, on `remove-remote/build`. Nothing outside the owned files
+5. Four commits, TSK-103 steps 1 to 4, on `remove-remote/build`. Nothing outside the owned files
    changed: `git diff --stat apple-fork -- lib gui test third-party .gitmodules docs PLAN.md`
    is empty.
 

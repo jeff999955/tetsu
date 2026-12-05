@@ -1,4 +1,4 @@
-# Task B: remove remote play from `lib/`
+# Task TSK-102: remove remote play from `lib/`
 
 One agent does this whole task. Read `AGENTS.md` (repo root) and
 [README.md](README.md) (the plan index and the interface contract) first.
@@ -9,7 +9,7 @@ One agent does this whole task. Read `AGENTS.md` (repo root) and
 | Worktree | `../chiaki-ng-wsB` |
 | Owns (edit only these) | `lib/**` (including `lib/CMakeLists.txt`), `test/**`, `third-party/CMakeLists.txt`, `.gitmodules`, the `third-party/curl` submodule |
 | Must not edit | `gui/`, the root `CMakeLists.txt`, `cmake/`, `scripts/`, `docs/`, `PLAN.md` |
-| Runs in parallel with | A (GUI), C (build), D (docs). **Merged after A.** |
+| Runs in parallel with | TSK-101 (GUI), TSK-103 (build), TSK-104 (docs). **Merged after TSK-101.** |
 
 ## 1. Why: the problem
 
@@ -34,14 +34,14 @@ replacement (`docs/ARCHITECTURE.md` §4.2).
 ## 2. What to do
 
 One commit per step, in this order. After each step: `scripts/build-macos.sh -l -n -b build-wsB`
-(lib and tests only). **The GUI does not build on this branch** until task A is merged,
+(lib and tests only). **The GUI does not build on this branch** until task TSK-101 is merged,
 because it still includes the headers this task deletes. That is expected. Do not edit
 `gui/` to fix it.
 
 Keep the **home-network side of every branch**. Where code says `if(session->rudp) { A } else { B }`,
 keep B. Where it says `if(!session->rudp) { B }`, keep B unconditionally.
 
-**B1. `session.h` and `session.c`.**
+**Step 1. `session.h` and `session.c`.**
 - Remove `#include "remote/holepunch.h"` and `"remote/rudp.h"` (`session.h:17-18`). Add any
   direct includes that code relied on transitively.
 - From `ChiakiConnectInfo` remove `holepunch_session`, `rudp_sock`, `auto_regist` and
@@ -71,7 +71,7 @@ keep B. Where it says `if(!session->rudp) { B }`, keep B unconditionally.
   - the holepunch host and port override (`:936-940`);
   - the RUDP branches at `:956`, `:983-984`, `:1007-1015`, `:1094`.
 
-**B2. `ctrl.c` and `ctrl.h`.** Remove:
+**Step 2. `ctrl.c` and `ctrl.h`.** Remove:
 - `CTRL_RUDP_ERROR_LIMIT_MS`, `CTRL_RUDP_ERROR_RETRY_MS` and
   `CTRL_RUDP_HEARTBEAT_REP_INTERVAL_MS` (`ctrl.c:39-45`);
 - `rudp_packet_type_data_offset` (`:114`);
@@ -84,7 +84,7 @@ keep B. Where it says `if(!session->rudp) { B }`, keep B unconditionally.
 - the `if` around `:1532`, keeping its body unconditionally;
 - `rudp_recv_buf` (`ctrl.h:55`).
 
-**B3. `regist.c`, `regist.h`, `rpcrypt.c`, `rpcrypt.h`, `test/regist.c`.**
+**Step 3. `regist.c`, `regist.h`, `rpcrypt.c`, `rpcrypt.h`, `test/regist.c`.**
 - Remove `#include "remote/holepunch.h"` and `"remote/rudp.h"` (`regist.h:11-12`), and the
   `holepunch_info` and `rudp` fields (`regist.h:42`, `:46`). **Keep `psn_account_id`**: PIN
   registration of a PS5 sends it (`regist.c:211`).
@@ -95,19 +95,19 @@ keep B. Where it says `if(!session->rudp) { B }`, keep B unconditionally.
   caller was the PSN branch.
 - In `test/regist.c:56`, drop the trailing `NULL` argument. The expected bytes do not change.
 
-**B4. `http.c`, `http.h`, `thread.h`.**
+**Step 4. `http.c`, `http.h`, `thread.h`.**
 - Remove `chiaki_send_recv_http_header_psn` (`http.h:41`, `http.c:221-254`) and the
   `rudp.h` includes (`http.h:8`, `http.c:7`).
 - Remove `CHIAKI_THREAD_NAME_RUDP_SEND` (`thread.h:30`), and its entry in `thread.c` if
   thread names are listed there.
 
-**B5. Delete the remote sources.**
+**Step 5. Delete the remote sources.**
 - Delete `lib/src/remote/` (`holepunch.c`, `holepunch-test.c`, `rudp.c`, `rudpsendbuffer.c`,
   `stun.h`) and `lib/include/chiaki/remote/` (`holepunch.h`, `rudp.h`, `rudpsendbuffer.h`).
 - Remove them and the `holepunch-test` target from `lib/CMakeLists.txt` (`:43`, `:90`,
   `:233-234`, and the other remote source entries).
 
-**B6. Remove the AIA certificate code.**
+**Step 6. Remove the AIA certificate code.**
 - Delete `lib/src/aia.c`, `aia.h` and `aia_openssl.c`.
 - Remove `#include "aia.h"` and the `chiaki_aia_init()` call from `chiaki_lib_init`
   (`lib/src/common.c:5`, `:108-110`).
@@ -116,22 +116,22 @@ keep B. Where it says `if(!session->rudp) { B }`, keep B unconditionally.
 - Delete `test/aia.c` and `test/aia_fixtures.inl`, and remove `aia.c` from
   `test/CMakeLists.txt` (`:21-23`).
 
-**B7. Unlink curl, json-c, libevent and miniupnpc in `lib/CMakeLists.txt`.**
+**Step 7. Unlink curl, json-c, libevent and miniupnpc in `lib/CMakeLists.txt`.**
 Remove:
 - the json-c block (`:150-163`);
 - the miniupnpc block (`:165-172`);
 - the libevent block, including the `if(TARGET event_core_static)` branch;
 - `target_link_libraries(chiaki-lib CURL::libcurl)`.
 
-**B8. Remove the bundled curl.**
+**Step 8. Remove the bundled curl.**
 1. Remove the curl block in `third-party/CMakeLists.txt` (`:58-87`, from
    `if(NOT CHIAKI_USE_SYSTEM_CURL)` to its `endif()`). Keep the surrounding `if` only if
    something else needs it.
 2. Run `git submodule deinit -f third-party/curl && git rm third-party/curl`. This also
    updates `.gitmodules`.
 
-**B9 (optional, last, separate commit). Drop the always-`NULL` socket parameter.**
-After B1, `chiaki_senkusha_run`, `chiaki_stream_connection_run` and `chiaki_takion_connect`
+**Step 9 (optional, last, separate commit). Drop the always-`NULL` socket parameter.**
+After TSK-102 step 1, `chiaki_senkusha_run`, `chiaki_stream_connection_run` and `chiaki_takion_connect`
 are always called with `NULL`. Remove the parameter and the dead `else` branches
 (`senkusha.h:44`, `streamconnection.h:89`, `takion.h:193`). Skip this step if time is short.
 
@@ -155,7 +155,7 @@ All of these hold on branch `remove-remote/lib`:
 3. `otool -L build-wsB/test/chiaki-unit` lists none of: curl, json-c, libevent, miniupnpc,
    libidn2, nghttp2, libpsl, libssh2.
 4. `git submodule status` shows no `third-party/curl`.
-5. Eight commits, B1 to B8 (nine with B9), on `remove-remote/lib`. Nothing outside the
+5. Eight commits, TSK-102 steps 1 to 8 (nine with TSK-102 step 9), on `remove-remote/lib`. Nothing outside the
    owned files changed: `git diff --stat apple-fork -- gui cmake scripts docs PLAN.md CMakeLists.txt`
    is empty.
 
@@ -167,5 +167,5 @@ Report:
 - the grep and `otool` results;
 - the line count removed (`git diff --shortstat apple-fork`);
 - any removed symbol that turned out to be needed by the LAN path;
-- any symbol you removed that is not in the contract in [README.md](README.md). Task A
+- any symbol you removed that is not in the contract in [README.md](README.md). Task TSK-101
   depends on that list, so stop and report rather than widening it silently.
