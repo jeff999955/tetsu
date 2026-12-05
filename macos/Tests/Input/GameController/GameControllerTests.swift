@@ -15,7 +15,7 @@ enum GameControllerTests {
 		TestCase("GameController: trigger effects, slope and positional", triggerPositional),
 		TestCase("GameController: trigger effects, unknown and invalid", triggerUnknown),
 		TestCase("GameController: haptic PCM to envelope", hapticEnvelope),
-	]
+	] + MacControllerTests.all
 
 	typealias Snapshot = Input.GamepadSnapshot
 	typealias Mode = Input.AdaptiveTriggerMode
