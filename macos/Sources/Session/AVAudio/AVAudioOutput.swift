@@ -292,10 +292,11 @@ extension Session {
 			do {
 				#if os(iOS)
 				if quad {
-					// A discrete layout on both links: the mixer must not up-mix the stereo
-					// sound into channels 3 and 4, nor the haptics into 1 and 2
-					try engine.connectNode(source, to: engine.mainMixerNode, format: sourceFormat)
-					engine.connect(engine.mainMixerNode, to: engine.outputNode, format: Self.quadFormat(rate: hardware.sampleRate))
+					// No mixer: the source goes straight to the output unit, so channels 3
+					// and 4 stay channels 3 and 4 (the owner felt nothing through the mixer,
+					// task HP step 5). The mixer applied no volume: `push` scales the sound.
+					// Do not touch `mainMixerNode` here: that connects it to the output.
+					try engine.connectNode(source, to: engine.outputNode, format: sourceFormat)
 				} else {
 					try engine.connectNode(source, to: engine.mainMixerNode, format: format)
 				}
