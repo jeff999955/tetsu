@@ -31,8 +31,6 @@
 # Output (Release shown):
 #   <dir>/macos/Release-iphoneos/ChiakiPad.app                   (device)
 #   <dir>/macos/Release-iphonesimulator/ChiakiPad.app            (-s)
-#   <dir>/ipados/spike/Release-iphoneos/ChiakiSpike.app          (device)
-#   <dir>/ipados/spike/Release-iphonesimulator/ChiakiSpike.app   (-s)
 #   <dir>/test/Release-iphonesimulator/chiaki-unit               (-s)
 #   <dir>/macos/Release-iphonesimulator/chiaki-macos-tests       (-s; prints "N of N iPadOS tests passed")
 #
@@ -156,7 +154,7 @@ if (( configure_only )); then
 	cat <<EOF
 
 ==> Xcode project ready: $project
-Open it, pick the ChiakiPad (or ChiakiSpike) scheme and $target_hint, then Run:
+Open it, pick the ChiakiPad scheme and $target_hint, then Run:
   open "$project"
 This folder is for $sdk only: OpenSSL is linked for that SDK.
 EOF
@@ -181,7 +179,6 @@ else
 	cmake --build "$build_dir" --config "$build_type" -- -quiet "${build_args[@]}"
 fi
 
-app="$build_dir/ipados/spike/$build_type-$sdk/ChiakiSpike.app"
 pad_app="$build_dir/macos/$build_type-$sdk/ChiakiPad.app"
 unit="$build_dir/test/$build_type-$sdk/chiaki-unit"
 app_tests="$build_dir/macos/$build_type-$sdk/chiaki-macos-tests"
@@ -203,8 +200,6 @@ if [[ -n "$test_device" ]]; then
 fi
 
 echo
-for built in "$pad_app" "$app"; do
-	if [[ -d "$built" ]]; then
-		echo "==> Built ($signing): $built"
-	fi
-done
+if [[ -d "$pad_app" ]]; then
+	echo "==> Built ($signing): $pad_app"
+fi

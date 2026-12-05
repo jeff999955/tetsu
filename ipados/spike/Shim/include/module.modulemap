@@ -1,6 +1,0 @@
-// The C side of ChiakiSpike.app, for Swift (`import CSpike`). It exposes only
-// spike_session.h; the lib/ headers stay inside spike_session.c.
-module CSpike {
-	header "spike_session.h"
-	export *
-}
