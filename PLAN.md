@@ -99,6 +99,9 @@ Owner decision DEC-702, 2026-12-05: open source, by sideloading (see §4). It re
 | OPN-703 | **History check done (2026-12-05):** gitleaks found only public upstream values; the owner accepts the personal data in the history (email, name, LAN IP, paths) as is. Still open: make the repo public. Was: **Source for users.** Each release needs public source of that exact build: a public repo or a public mirror with release tags. Check the git history for secrets and personal data first. |
 | OPN-704 | **Closed by DEC-704 (2026-12-05): notarized.** The owner buys the paid Apple Developer account ($99 a year). The Mac app is signed with a Developer ID and notarized. Was: **Mac signing.** Unsigned: users must allow the app in System Settings > Privacy & Security. Notarized: needs a paid Apple Developer account ($99 a year). The iPad `.ipa` needs no account from the owner; each user signs it. |
 
+DEC-705 (2026-12-05): the bundle ID is `com.yangchetseng.tetsu`, one ID for the Mac and the iPad.
+Plan: `docs/distribution/README.md`.
+
 ## 6. Notes to verify
 
 | Item | Why it matters |

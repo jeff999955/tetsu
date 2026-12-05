@@ -48,7 +48,7 @@ Do not use one-letter or letter-and-digit IDs (`S`, `K`, `C5`, `D6`). The owner 
 
 - The first digit is the plan number. The last two digits count the items of that kind in the plan, from `01`.
 - Plan numbers: 1 `remove-remote-play`, 2 `native-macos-ui`, 3 `remove-qt`, 4 `native-video`,
-  5 `super-resolution`, 6 `ipados`. A new plan takes the next free number. Before plan 10, ask the owner.
+  5 `super-resolution`, 6 `ipados`, 7 `distribution`. A new plan takes the next free number. Before plan 10, ask the owner.
 - An ID is unique in the repository. Never use an ID again, also after its item is done or dropped.
 - Number tasks in the order of their waves. A later task gets the next free number.
 - Steps in a task file are `Step 1`, `Step 2`. Outside the file, write `TSK-NNN step 2`.
