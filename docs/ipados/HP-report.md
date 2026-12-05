@@ -175,3 +175,41 @@ ok    Session: AVAudio haptic sound: probe tone, quiet, 0.5 s, channels 3 and 4
 
 The failing-engine test: 500 `send` calls give 1 start attempt and 1 log line that contains
 `CoreHaptics -4810`. No test plays a sound.
+
+
+## Result on the iPad (owner test, 2026-12-05): failed, given up
+
+Device: iPad Pro 11-inch M4, iPadOS 27.2, DualSense on USB. Owner decision: give up, log
+the failure.
+
+### What was tried
+
+| Try | Result |
+|---|---|
+| Core Haptics through GameController (F2, HP step 1) | Every engine start fails: NSCocoaErrorDomain 4097 (`gamecontrollerd.haptics`), then CoreHaptics -4810 / -4811. On USB and Bluetooth. The official PS Remote Play app has no haptics either. |
+| Haptic sound through the mixer (HP step 3) | Route accepted: `outputNumberOfChannels 4`, `hardware 4 channels @ 48000`. Not felt. |
+| Haptic sound without the mixer, identity channel map, probe 1.5 s at 0.5 (HP step 5) | Not felt. The log proves the signal is written: `ch3/ch4 peak 0.500/0.500` (probe), `0.791/0.826` with 20976 to 42336 bus frames per 2 s (game haptics). Channel map `[0, 1, 2, 3]`. Output node input `4 ch, 48000.0 Hz, layout tag 0x00930004`. Route channels: `DualSense Wireless Controller 1` to `4`, label unknown (4294967295). `outputVolume 0.75`. |
+
+Conclusion: iPadOS 27.2 takes 4 output channels on the DualSense but does not pass channels
+3 and 4 to the haptic actuators, or the controller ignores them.
+
+### Not tested (left open)
+
+- **Mode theory.** The DualSense output report selects "compatible vibration" or haptics from
+  audio. On the Mac the app sends the PS5's own report and the haptic sound works. On the
+  iPad, `gamecontrollerd` talks to the controller; in the test the app still made Core
+  Haptics engines at stream start and set trigger effects. If that puts the controller in
+  rumble mode, it ignores channels 3 and 4. Test: (1) on the Mac, send a report with the
+  compatible-vibration flag during haptic sound and see if it stops; (2) on the iPad, with
+  `CHIAKI_HAPTIC_AUDIO=1`, make no Core Haptics engine and no trigger effects, then probe.
+- **DriverKit** HID driver on the iPad: needs an Apple-granted entitlement and takes the
+  controller from GameController. Not planned.
+
+### State of the code
+
+- The haptic sound is off unless `CHIAKI_HAPTIC_AUDIO=1` (`55847573`). The iPad sound has 2
+  channels again. The probe (`CHIAKI_HAPTIC_AUDIO_PROBE=1`) and the evidence lines work only
+  when it is on.
+- The Core Haptics flood fix (step 1) stays: one failure line per handle per stream.
+- To retest on a later iPadOS: set `CHIAKI_HAPTIC_AUDIO=1` and `CHIAKI_HAPTIC_AUDIO_PROBE=1`
+  in the Xcode scheme, DualSense on USB, start a stream, feel for a tone every 10 s.

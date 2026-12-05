@@ -95,6 +95,7 @@ check 2.2. Still open: O5 (contract record), O6 (Mac takion flakiness), O7, O9 (
   to channels 3 and 4 (peaks 0.5 to 0.8, channel map [0,1,2,3], no mixer) and the owner
   still felt nothing. iPadOS 27.2 does not pass them to the actuators. The haptic sound is now
   off unless `CHIAKI_HAPTIC_AUDIO=1` (retest on a later iPadOS).
+  **Given up** (owner, 2026-12-05). Full record: HP-report.md "Result on the iPad".
 - Owner risks to watch: no GameController keys (`GCSupportedGameControllers`) in `Info.plist` (check 3.1);
   no audio prebuffer (crackle on Wi-Fi jitter); sound and mic are two engines in one session;
   motion axes copied from SDL's GameController driver, not checked on hardware; trigger effects

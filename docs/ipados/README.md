@@ -269,7 +269,9 @@ Wave 2 test suites exist empty (`7d002cd8`): each task fills its own file, nobod
 - D4. Settings with no effect on iPadOS (Toggle Fullscreen on Double-click, Hide Cursor during
   Stream, Vertical Sync): **hide them on the iPad** (2026-12-05). Task F3.
 - D5. Haptics (CHECKLIST 3.4): blocked by iPadOS 27. Task F2 stays **archived** on branch
-  `ipados/haptics`, not merged (2026-12-05).
+  `ipados/haptics`, not merged (2026-12-05). Task HP tried the haptic sound on USB and failed
+  (owner, 2026-12-05): **iPad haptics are given up** until an iPadOS update. Record:
+  [HP-report.md](HP-report.md) "Result on the iPad".
 - D6. Wave 3: the Mac **controller mapping screen goes** (2026-12-05). GameController has no
   custom mapping in apps; remap in macOS System Settings > Game Controllers. The stored
   mapping keys stay unread (no key is renamed or deleted).
