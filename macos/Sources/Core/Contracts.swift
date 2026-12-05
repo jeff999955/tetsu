@@ -6,7 +6,7 @@ import Observation
 import SwiftUI
 import CChiaki
 
-// The shared protocols and value types of the app (contract C5). Wave 1 tasks code against
+// The shared protocols and value types of the app (contract CON-205). Wave 1 tasks code against
 // these only. A change here is a contract change: the agent stops and reports.
 
 // MARK: - Stream
@@ -208,7 +208,7 @@ public struct TriggerEffects: Sendable, Equatable {
 
 // MARK: - Protocols
 
-/// The stream (task S implements it; `makeStreamSession` makes it).
+/// The stream (task TSK-203 implements it; `makeStreamSession` makes it).
 @MainActor public protocol StreamSessionControlling: AnyObject, Observable {
 	var state: StreamState { get }
 	var stats: StreamStats { get }
@@ -220,7 +220,7 @@ public struct TriggerEffects: Sendable, Equatable {
 	func setControllerState(_ state: ChiakiControllerState)
 }
 
-/// Controller feedback from the stream (task I implements it).
+/// Controller feedback from the stream (task TSK-204 implements it).
 public protocol ControllerFeedbackSink: AnyObject, Sendable {
 	@MainActor func rumble(left: UInt8, right: UInt8)
 	@MainActor func triggerEffects(_ effects: TriggerEffects)
@@ -229,12 +229,12 @@ public protocol ControllerFeedbackSink: AnyObject, Sendable {
 }
 
 /// Controllers, keyboard and mouse (`Backends.makeInput` makes it).
-/// On macOS: `Input.Manager`, which wraps the GameController source of task WI and also
-/// conforms to `KeyboardMouseEventHandling`. On iOS: `Input.GameControllerSource` (task G).
+/// On macOS: `Input.Manager`, which wraps the GameController source of task TSK-610 and also
+/// conforms to `KeyboardMouseEventHandling`. On iOS: `Input.GameControllerSource` (task TSK-604).
 @MainActor public protocol ControllerStateSource: AnyObject {
 	var onStateChanged: ((ChiakiControllerState) -> Void)? { get set }
 	var feedback: ControllerFeedbackSink { get }
-	/// The key shortcut for the stream menu: Command+O or Control+O. No controller combo calls it (D4).
+	/// The key shortcut for the stream menu: Command+O or Control+O. No controller combo calls it (DEC-204).
 	var streamMenuRequested: (() -> Void)? { get set }
 	func setStreaming(_ streaming: Bool, isPS5: Bool)
 }
@@ -243,17 +243,17 @@ public protocol ControllerFeedbackSink: AnyObject, Sendable {
 /// The keys and the mouse of the stream view (macOS only: the iPad has no keyboard or mouse
 /// input, docs/ipados/README.md §2). `Input.Manager` conforms. The stream view casts the
 /// input source to `Input.Manager`, not `as? KeyboardMouseEventHandling` (that run-time cast
-/// failed in the app; README §5 C5).
+/// failed in the app; README §5 CON-605).
 @MainActor public protocol KeyboardMouseEventHandling: AnyObject {
 	/// Keys and mouse of the stream view. Returns true if the event was used.
 	func handle(_ event: NSEvent, in viewSize: CGSize) -> Bool
 }
 #endif
 
-// MARK: - Sound out and microphone (docs/ipados/README.md, C5)
+// MARK: - Sound out and microphone (docs/ipados/README.md, CON-605)
 
-/// The sound out of one stream run. The shape of the SDL output of task S.
-/// `Session.AVAudioOutput` (tasks A and WA) on both platforms.
+/// The sound out of one stream run. The shape of the SDL output of task TSK-203.
+/// `Session.AVAudioOutput` (tasks TSK-605 and TSK-611) on both platforms.
 /// `Backends.makeAudioOutput` makes it. The session calls `open` and `close` on the main
 /// actor and `push` on lib/'s opus decoder thread, so an implementation is thread-safe.
 public protocol AudioOutputBackend: AnyObject, Sendable {
@@ -276,7 +276,7 @@ public protocol AudioOutputBackend: AnyObject, Sendable {
 
 /// The capture device of the microphone. It only delivers PCM: `Session.Microphone` does the
 /// speex echo and noise suppression and the opus encoding on both platforms.
-/// `Session.AVAudioMicrophoneCapture` (tasks A and WA) on both platforms.
+/// `Session.AVAudioMicrophoneCapture` (tasks TSK-605 and TSK-611) on both platforms.
 /// `Backends.makeMicrophoneCapture` makes it.
 public protocol MicrophoneCaptureBackend: AnyObject, Sendable {
 	/// True between a successful `open` and `close`.
@@ -318,12 +318,12 @@ extension EnvironmentValues {
 	}
 }
 
-// MARK: - Backends (docs/ipados/README.md, C5)
+// MARK: - Backends (docs/ipados/README.md, CON-605)
 
 /// The one place that picks the platform's implementation of the input, the sound out and
 /// the microphone capture. Both platforms: GameController and AVAudioEngine. The Mac adds
 /// the keyboard and mouse (`Input.Manager`), DualSense output over IOKit HID and Core Audio
-/// (task WI) and the device choice of the sound and the microphone (task WA). No SDL (task WZ).
+/// (task TSK-610) and the device choice of the sound and the microphone (task TSK-611). No SDL (task TSK-612).
 public enum Backends {
 	/// The controllers (and on macOS the keyboard and mouse).
 	@MainActor

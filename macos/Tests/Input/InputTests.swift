@@ -1,6 +1,6 @@
-// Tests of task I: key map, D-pad touch, merging and rumble scaling. The SDL controller
-// mapping tests left with the mapping screen (D6, task WZ).
-// Task F1 adds the D4 tests: all controller input goes to the PlayStation.
+// Tests of task TSK-204: key map, D-pad touch, merging and rumble scaling. The SDL controller
+// mapping tests left with the mapping screen (DEC-606, task TSK-612).
+// Task TSK-207 adds the DEC-204 tests: all controller input goes to the PlayStation.
 
 #if os(macOS)
 import AppKit
@@ -16,8 +16,8 @@ enum InputTests {
 		TestCase("keyboard: stick and trigger keys", keyboardSticks),
 		TestCase("D-pad touch: positions and steps", dpadTouchPositions),
 		TestCase("D-pad touch shortcuts", shortcuts),
-		TestCase("D4: the old stream menu combo goes to the PlayStation and opens no menu", comboGoesToConsole),
-		TestCase("D4: controller input goes on while the stream menu is open", inputWhileMenuOpen),
+		TestCase("DEC-204: the old stream menu combo goes to the PlayStation and opens no menu", comboGoesToConsole),
+		TestCase("DEC-204: controller input goes on while the stream menu is open", inputWhileMenuOpen),
 		TestCase("Mac input: one D-pad touch mode after the merge; keyboard D-pad keys move the touch", dpadTouchAfterMerge),
 		TestCase("merge: union of buttons, larger sticks", mergeSources),
 		TestCase("rumble: haptics intensity scaling", rumbleScaling),
@@ -173,7 +173,7 @@ enum InputTests {
 		#endif
 	}
 
-	// MARK: Controller and stream menu (D4)
+	// MARK: Controller and stream menu (DEC-204)
 
 	#if os(macOS)
 	/// A controller source without controllers: the tests set the controller state through

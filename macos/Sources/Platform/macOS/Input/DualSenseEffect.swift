@@ -1,9 +1,9 @@
 // The DualSense effect report and the haptics-to-rumble rules of the Mac controller
-// feedback (Input.MacControllerFeedback, task WI). They came from the SDL sink, which task WZ
+// feedback (Input.MacControllerFeedback, task TSK-610). They came from the SDL sink, which task TSK-612
 // removed. A port of controllermanager.cpp (SetRumble, SetTriggerEffects, SetDualsenseMic)
 // and streamsession.cpp (PushHapticsFrame).
 //
-// macOS only (docs/ipados/README.md, C4).
+// macOS only (docs/ipados/README.md, CON-604).
 
 import Foundation
 

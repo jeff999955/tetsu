@@ -1,4 +1,4 @@
-// The key names of the keyboard map (decision D5, task F2).
+// The key names of the keyboard map (decision DEC-205, task TSK-208).
 //
 // The key map stores each key as Qt's QKeySequence text (PortableText), as the Qt app does in
 // `keymap.<button>`. SettingsUI writes these names when it captures a key. Input reads them

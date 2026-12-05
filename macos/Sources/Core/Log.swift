@@ -13,7 +13,7 @@ public enum AppLog {
 ///
 /// lib/ calls the callback on its own threads. The class holds the C struct, so it is final
 /// and `@unchecked Sendable`; the struct is written once in `init` and only read after that
-/// (contract C6).
+/// (contract CON-206).
 public final class ChiakiLogBridge: @unchecked Sendable {
 	/// `CHIAKI_LOG_ALL` of log.h (`(1 << 5) - 1`); Swift does not import that macro.
 	public static let allLevels: UInt32 = (1 << 5) - 1

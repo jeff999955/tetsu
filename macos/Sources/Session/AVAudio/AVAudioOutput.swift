@@ -1,12 +1,12 @@
-// The sound out with AVAudioEngine (docs/ipados/TSK-605-avaudio.md, step 1; README C5).
-// Shared by macOS and iOS: `Backends.makeAudioOutput` uses it on iOS; wave 3 (task W) uses
+// The sound out with AVAudioEngine (docs/ipados/TSK-605-avaudio.md, step 1; README CON-605).
+// Shared by macOS and iOS: `Backends.makeAudioOutput` uses it on iOS; wave 3 uses
 // it on the Mac.
 //
 // lib/'s opus decoder calls `push` on its own thread. `push` scales the samples by the
 // volume, gives them to `echo` (the microphone's echo reference) and writes them into a
 // lock-free ring (`AudioSampleRing`). The render block of an `AVAudioSourceNode` reads the
 // ring on the real-time audio thread; an empty ring plays silence. Audio never goes through
-// the main actor (contract C8).
+// the main actor (contract CON-608).
 
 import AVFoundation
 import Foundation
@@ -39,7 +39,7 @@ extension Session {
 			var probeTone: HapticProbeTone?
 			/// Set before the engine starts (iOS): the haptic frames for channels 3 and 4.
 			var hapticBus: Input.HapticAudioBus?
-			/// The evidence of the haptic sound (task HP step 5). The render thread adds;
+			/// The evidence of the haptic sound (task TSK-613 step 5). The render thread adds;
 			/// the monitor takes and resets. Peaks are `Float` bit patterns.
 			let hapticPeak3 = Atomic<UInt32>(0)
 			let hapticPeak4 = Atomic<UInt32>(0)
@@ -141,7 +141,7 @@ extension Session {
 					p3, p4, reads, frames, busWritten)
 			}
 
-			/// Render thread, iOS haptic sound only (task HP). Fills `frames` frames of output
+			/// Render thread, iOS haptic sound only (task TSK-613). Fills `frames` frames of output
 			/// channels 3 and 4: the haptic bus (or silence), plus the probe tone. The volume
 			/// does not scale them. Returns true if they are not silent.
 			func renderHaptics(frames: Int, ch3: UnsafeMutablePointer<Float>, ch4: UnsafeMutablePointer<Float>) -> Bool {
@@ -185,7 +185,7 @@ extension Session {
 		private var deviceWatch: AudioDevices.AliveWatch?
 		#endif
 		#if os(iOS)
-		/// The running engine plays 4 channels: the haptics on channels 3 and 4 (task HP).
+		/// The running engine plays 4 channels: the haptics on channels 3 and 4 (task TSK-613).
 		private var hapticSound = false
 		/// The output port names when the running engine was made.
 		private var enginePorts: [String] = []
@@ -325,7 +325,7 @@ extension Session {
 				if quad {
 					// No mixer: the source goes straight to the output unit, so channels 3
 					// and 4 stay channels 3 and 4 (the owner felt nothing through the mixer,
-					// task HP step 5). The mixer applied no volume: `push` scales the sound.
+					// task TSK-613 step 5). The mixer applied no volume: `push` scales the sound.
 					// Do not touch `mainMixerNode` here: that connects it to the output.
 					try engine.connectNode(source, to: engine.outputNode, format: sourceFormat)
 					Self.setIdentityChannelMap(engine.outputNode)
@@ -465,7 +465,7 @@ extension Session {
 		}
 
 		#if os(iOS)
-		/// `CHIAKI_HAPTIC_AUDIO_PROBE=1`: log the route and play the probe tone (task HP).
+		/// `CHIAKI_HAPTIC_AUDIO_PROBE=1`: log the route and play the probe tone (task TSK-613).
 		static let hapticProbe = ProcessInfo.processInfo.environment["CHIAKI_HAPTIC_AUDIO_PROBE"] == "1"
 
 		/// The route is the DualSense with 4 channels: ask for them.
@@ -504,7 +504,7 @@ extension Session {
 			return true
 		}
 
-		/// Every 2 s, one evidence line, at most 10 per stream (task HP step 5). On a global
+		/// Every 2 s, one evidence line, at most 10 per stream (task TSK-613 step 5). On a global
 		/// queue, never on the render thread.
 		static func startHapticMonitor(stream: Stream) -> any DispatchSourceTimer {
 			let bus = Input.HapticAudioBus.shared
@@ -532,7 +532,7 @@ extension Session {
 		}
 
 		/// Sets the output unit's channel map to 0, 1, 2, 3 (client channel n to device channel
-		/// n) and logs what the unit keeps (task HP step 5).
+		/// n) and logs what the unit keeps (task TSK-613 step 5).
 		static func setIdentityChannelMap(_ node: AVAudioOutputNode) {
 			let (before, after) = node.withAUAudioUnit { unit -> (String, String) in
 				let before = unit.channelMap?.map(\.intValue).description ?? "nil"
@@ -548,11 +548,11 @@ extension Session {
 			return AVAudioFormat(standardFormatWithSampleRate: rate, channelLayout: layout)
 		}
 
-		/// One line per engine start: what the route gives (task HP, the owner's probe).
+		/// One line per engine start: what the route gives (task TSK-613, the owner's probe).
 		static func logRoute(_ session: AVAudioSession, hardware: AVAudioFormat, quad: Bool) {
 			let outputs = session.currentRoute.outputs.map { "\($0.portType.rawValue) '\($0.portName)'" }.joined(separator: ", ")
 			AppLog.app.info("Audio route: out [\(outputs, privacy: .public)], outputNumberOfChannels \(session.outputNumberOfChannels), maximumOutputNumberOfChannels \(session.maximumOutputNumberOfChannels), ioBufferDuration \(Int((session.ioBufferDuration * 1000).rounded())) ms, hardware \(hardware.channelCount) channels @ \(hardware.sampleRate) Hz, outputVolume \(session.outputVolume), haptic sound \(quad ? "on (channels 3 and 4)" : "off", privacy: .public)")
-			// The channels of each output port: number, name, label (task HP step 5)
+			// The channels of each output port: number, name, label (task TSK-613 step 5)
 			for port in session.currentRoute.outputs {
 				let channels = (port.channels ?? []).map { "\($0.channelNumber) '\($0.channelName)' label \($0.channelLabel)" }
 				AppLog.app.info("Audio route channels: '\(port.portName, privacy: .public)': \(channels.isEmpty ? "none listed" : channels.joined(separator: ", "), privacy: .public)")

@@ -140,7 +140,7 @@ extension Hosts {
 	}
 }
 
-/// Holds the lib/ `ChiakiRegist` (contract C6): final, `@unchecked Sendable`, pointer guarded
+/// Holds the lib/ `ChiakiRegist` (contract CON-206): final, `@unchecked Sendable`, pointer guarded
 /// by a lock.
 private final class RegistSession: @unchecked Sendable {
 	let pointer: UnsafeMutablePointer<ChiakiRegist>

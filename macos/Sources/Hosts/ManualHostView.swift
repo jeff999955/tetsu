@@ -93,7 +93,7 @@ extension Hosts {
 						.keyboardShortcut(.cancelAction)
 					// Do not use `trimmed` here: the Return shortcut keeps the action of the body
 					// run that enabled the button (the first valid prefix, "192.168.50.6" of
-					// "192.168.50.63"). `add()` reads the current text (task F5.1).
+					// "192.168.50.63"). `add()` reads the current text (TSK-211 step 1).
 					Button("Add", action: add)
 					.keyboardShortcut(.defaultAction)
 					.disabled(!valid || choice < 0)

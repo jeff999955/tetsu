@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import ChiakiMacCore
 
-/// ChiakiPad.app (docs/ipados/README.md, contract C3): the hosts view, the stream and the
+/// ChiakiPad.app (docs/ipados/README.md, contract CON-603): the hosts view, the stream and the
 /// settings sheet. Landscape only.
 @main
 struct ChiakiPadApp: App {
@@ -17,7 +17,7 @@ struct ChiakiPadApp: App {
 	}
 }
 
-/// Landscape only (C3). The Info.plist lists the same orientations; this also holds when
+/// Landscape only (CON-603). The Info.plist lists the same orientations; this also holds when
 /// iPadOS treats the app as resizable.
 final class PadAppDelegate: NSObject, UIApplicationDelegate {
 	func application(_ application: UIApplication,

@@ -1,5 +1,5 @@
 // Tests of the VideoToolbox super resolution stage of the Metal renderer
-// (docs/super-resolution/, task SR).
+// (docs/super-resolution/, task TSK-501).
 //
 // The renderer loads its shaders from <folder of chiaki-macos-tests>/metal, as in
 // StreamViewTests. The tests draw synthetic frames with the offscreen renderer and the upscaler
@@ -8,7 +8,7 @@
 // size and the median processing time of 30 frames. They skip when VideoToolbox cannot run
 // the scaler (always in the iOS Simulator, whose SDK does not have it).
 //
-// The test runner (Tests/Runner/main.swift) is not part of task SR: MetalSettingsTests.all
+// The test runner (Tests/Runner/main.swift) is not part of task TSK-501: MetalSettingsTests.all
 // adds SuperResolutionTests.all.
 
 import CoreMedia
@@ -76,7 +76,7 @@ enum SuperResolutionTests {
 		TestCase("super resolution: 960x540 and 640x360 through a padded copy, cropped; size, crop and median time",
 			paddedSources),
 		TestCase("super resolution: 1920x1080 and 10-bit frames fall back to MetalFX, logged once", fallback),
-		TestCase("super resolution: measure the full VTSuperResolutionScaler at 1920x1080 and 1280x720 (task SR2)",
+		TestCase("super resolution: measure the full VTSuperResolutionScaler at 1920x1080 and 1280x720 (task TSK-502)",
 			measureFullScaler),
 	]
 
@@ -250,7 +250,7 @@ enum SuperResolutionTests {
 		withExtendedLifetime(log) {}
 	}
 
-	/// Task SR2, step 3: the PS5 sizes 960x540 and 640x360 are not multiples of 16, which the
+	/// Task TSK-502, step 3: the PS5 sizes 960x540 and 640x360 are not multiples of 16, which the
 	/// scaler rejects. The renderer copies them into a buffer padded to 960x544 and 640x368 and
 	/// crops the output. In the 1080p view: 960x540 at factor 2 gives 1920x1080; 640x360 needs
 	/// 3 and gets the largest factor, 2 (1280x720). Prints the median of 30 frames with and
@@ -307,9 +307,9 @@ enum SuperResolutionTests {
 		withExtendedLifetime(log) {}
 	}
 
-	// MARK: Full scaler measurement (task SR2)
+	// MARK: Full scaler measurement (task TSK-502)
 
-	/// Task SR2, step 1: the speed of the full scaler (VTSuperResolutionScalerConfiguration) for
+	/// Task TSK-502, step 1: the speed of the full scaler (VTSuperResolutionScalerConfiguration) for
 	/// live video. For 1920x1080 and 1280x720, every supported factor, input type video, every
 	/// quality prioritization, no precomputed flow: prints the supported pixel formats, the
 	/// model status, the session start time and the median, min and max time of 60 frames. It

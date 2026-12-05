@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 /*
- * The decoded video frame of the native video path (contract C1 of
+ * The decoded video frame of the native video path (contract CON-401 of
  * docs/native-video/README.md).
  *
  * Producer: the VideoToolbox decoder (chiaki/vtdecoder.h). Consumer: the Metal renderer

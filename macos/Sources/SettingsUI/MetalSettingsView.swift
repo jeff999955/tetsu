@@ -1,7 +1,7 @@
-// The "Metal Renderer Settings" screen: the settings that VD8 keeps for the Metal path
-// (docs/native-video/README.md, C6 and VD8). The Video tab opens it.
+// The "Metal Renderer Settings" screen: the settings that DEC-408 keeps for the Metal path
+// (docs/native-video/README.md, CON-406 and DEC-408). The Video tab opens it.
 //
-// The sliders show perceptual units (task F): %, ×, degrees and K. The stored values stay the
+// The sliders show perceptual units (task TSK-406): %, ×, degrees and K. The stored values stay the
 // values of `ChiakiMtlRenderParams` that the renderer reads, so the keys need no migration.
 //
 // The other kept settings already have a control, so this screen does not repeat them:
@@ -189,7 +189,7 @@ extension SettingsUI {
 			stored > 0 ? log2(stored) : -.infinity
 		}
 
-		/// Degrees in −180 … 180 of a stored hue in radians. The slider before task F stored
+		/// Degrees in −180 … 180 of a stored hue in radians. The slider before task TSK-406 stored
 		/// 0 … 2π, so 6.0 rad shows as −16°. `post.c` uses cos and sin, so the stored angle
 		/// may be negative.
 		static func hueDegrees(_ stored: Double) -> Double {
@@ -202,7 +202,7 @@ extension SettingsUI {
 		/// `temperature_matrix` in post.c moves the white point to 6500 + 3500 · t K.
 		static let kelvinPerStoredUnit = 3500.0
 
-		/// VD7: MetalFX spatial is the default, MPS Lanczos the second choice. VideoToolbox
+		/// DEC-407: MetalFX spatial is the default, MPS Lanczos the second choice. VideoToolbox
 		/// Super Resolution (docs/super-resolution/) falls back to MetalFX when it cannot run.
 		static let upscalers: [Choice<SettingsStore.MetalUpscaler>] = [
 			Choice(value: .metalfx, label: "MetalFX Spatial"),
@@ -286,7 +286,7 @@ extension SettingsUI {
 				toStored: { $0 }, fromStored: { $0 }) { Bindable($0).metalDebandGrain },
 		]
 
-		/// Perceptual ranges (task F). The stored values stay the `ChiakiMtlRenderParams` values.
+		/// Perceptual ranges (task TSK-406). The stored values stay the `ChiakiMtlRenderParams` values.
 		static let colorSliders: [Slider] = [
 			Slider(title: "Brightness:", key: "metal_settings.color_adjustment_brightness", range: -25...25, step: 1,
 				neutral: 0, snaps: true, defaultText: "(0 %)", text: { signed($0, " %") },

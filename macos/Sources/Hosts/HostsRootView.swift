@@ -6,7 +6,7 @@ import AppKit
 import SwiftUI
 import CChiaki
 
-/// The host list. App shows it when no stream runs (contract C5).
+/// The host list. App shows it when no stream runs (contract CON-205).
 public struct HostsRootView: View {
 	@Environment(\.appNavigator) private var navigator
 

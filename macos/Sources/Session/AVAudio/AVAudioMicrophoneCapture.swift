@@ -1,5 +1,5 @@
-// The microphone capture with AVAudioEngine (docs/ipados/TSK-605-avaudio.md, step 3; README C5).
-// Shared by macOS and iOS: `Backends.makeMicrophoneCapture` uses it on iOS; wave 3 (task W)
+// The microphone capture with AVAudioEngine (docs/ipados/TSK-605-avaudio.md, step 3; README CON-605).
+// Shared by macOS and iOS: `Backends.makeMicrophoneCapture` uses it on iOS; wave 3
 // uses it on the Mac.
 //
 // A tap on the engine's input node gets the hardware format. `S16Converter` converts it

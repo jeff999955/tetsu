@@ -4,7 +4,7 @@ import Foundation
 ///
 /// The old app (QSettings on macOS) writes the plist domains:
 /// - `com.chiaki.Chiaki`: settings, registered hosts, the profile list;
-/// - `com.chiaki.pl_render_params`: the settings of the old renderer (unused, VD9);
+/// - `com.chiaki.pl_render_params`: the settings of the old renderer (unused, DEC-409);
 /// - `com.chiaki.Chiaki-<profile>`: one domain for each profile.
 public struct LegacySettingsSource {
 	public static let mainDomain = "com.chiaki.Chiaki"
@@ -37,7 +37,7 @@ public struct LegacySettingsSource {
 }
 
 extension SettingsStore {
-	/// Copies the settings of the old app (`com.chiaki.Chiaki`) into this store, once (contract C3).
+	/// Copies the settings of the old app (`com.chiaki.Chiaki`) into this store, once (contract CON-203).
 	///
 	/// - Reads the main domain, the render parameters domain and the domain of each profile in the main
 	///   domain's profile list. It never writes to them.

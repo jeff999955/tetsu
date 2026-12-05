@@ -1,4 +1,4 @@
-// Clang modules for the Swift code (contract C1, step W0.4).
+// Clang modules for the Swift code (contract CON-201, TSK-201 step 4).
 //
 // The Swift targets get macos/Bridge on their search path, so `import CChiaki` and
 // `import CChiakiMetalRender` find this file. Paths are relative to this folder.
@@ -25,13 +25,13 @@ module CChiaki {
 	export *
 }
 
-// The renderer types (docs/native-video/README.md, C3): ChiakiRenderMode and ChiakiRenderStats.
+// The renderer types (docs/native-video/README.md, CON-403): ChiakiRenderMode and ChiakiRenderStats.
 module CChiakiRenderCommon {
 	header "../RenderMetal/include/chiaki_render_common.h"
 	export *
 }
 
-// The Metal renderer (docs/native-video/README.md, C3). Its includes of the lib/ headers and
+// The Metal renderer (docs/native-video/README.md, CON-403). Its includes of the lib/ headers and
 // of chiaki_render_common.h become imports of CChiaki and CChiakiRenderCommon.
 module CChiakiMetalRender {
 	header "../RenderMetal/include/chiaki_metal_render.h"

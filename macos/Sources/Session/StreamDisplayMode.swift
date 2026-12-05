@@ -27,7 +27,7 @@ extension Session {
 	}
 
 	/// True if the stream view hides the cursor: the `hideCursor` setting is on and the stream
-	/// menu is closed. The menu needs the cursor for its controls (D17, task F5.3).
+	/// menu is closed. The menu needs the cursor for its controls (DEC-217, TSK-211 step 3).
 	static func hidesCursor(setting hideCursor: Bool, menuOpen: Bool) -> Bool {
 		hideCursor && !menuOpen
 	}

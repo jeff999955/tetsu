@@ -22,7 +22,7 @@
 #include <chiaki/vtdecoder.h>
 
 /* The controllers use GameController and the sound uses AVAudioEngine on both platforms
- * (docs/ipados/README.md, C5): no SDL. */
+ * (docs/ipados/README.md, CON-605): no SDL. */
 
 #include <speex/speex_echo.h>
 #include <speex/speex_preprocess.h>

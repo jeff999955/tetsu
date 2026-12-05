@@ -19,7 +19,7 @@ set(CHIAKI_UNIT_SOURCES
 				regist.c)
 
 if(APPLE)
-	# VideoToolbox decoder (docs/native-video/, task D adds the tests)
+	# VideoToolbox decoder (docs/native-video/, task TSK-402 adds the tests)
 	list(APPEND CHIAKI_UNIT_SOURCES vtdecoder.c)
 endif()
 

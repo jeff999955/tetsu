@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 /*
- * VideoToolbox decoder (contract C2 of docs/native-video/README.md).
+ * VideoToolbox decoder (contract CON-402 of docs/native-video/README.md).
  *
  * The chain: Annex B sample -> NAL units -> parameter sets (CMVideoFormatDescription) and an
  * AVCC sample -> asynchronous VTDecompressionSession -> CVPixelBuffer (NV12 or P010) ->

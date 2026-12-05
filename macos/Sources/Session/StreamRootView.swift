@@ -116,7 +116,7 @@ extension Session {
 				}
 			}
 			.onAppear {
-				// Only the keyboard shortcut opens the menu (D4). The Qt setting
+				// Only the keyboard shortcut opens the menu (DEC-204). The Qt setting
 				// stream_menu_enabled only switched the controller combo, which is removed.
 				input.streamMenuRequested = { [weak session = self.session] in
 					guard let session else { return }
@@ -128,7 +128,7 @@ extension Session {
 				input.streamMenuRequested = nil
 			}
 			#if os(iOS)
-			// R4: the stream stops in the background; the screen stays on while it runs
+			// RSK-604: the stream stops in the background; the screen stays on while it runs
 			.onChange(of: scenePhase) { _, phase in
 				Session.stopStreamInBackground(phase, navigator: navigator)
 			}

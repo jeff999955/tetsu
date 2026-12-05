@@ -1,4 +1,4 @@
-// Keyboard, mouse and touch input of the stream view (task I3). A port of
+// Keyboard, mouse and touch input of the stream view (TSK-204 step 3). A port of
 // streamsession.cpp HandleKeyboardEvent, HandleMouse*Event, HandleTouchEvent and
 // HandleDpadTouchEvent, with the key map of settings.cpp GetControllerMapping.
 //

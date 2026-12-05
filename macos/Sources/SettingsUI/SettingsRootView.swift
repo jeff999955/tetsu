@@ -1,4 +1,4 @@
-// The settings window (task U, contract C5). It ports gui/src/qml/SettingsDialog.qml.
+// The settings window (task TSK-206, contract CON-205). It ports gui/src/qml/SettingsDialog.qml.
 //
 // Every control binds to its SettingsStore property. No view keeps a copy of a value.
 // The tabs, labels, choices and their order are those of the Qt dialog.

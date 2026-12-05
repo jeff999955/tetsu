@@ -5,7 +5,7 @@
  *
  * The C files hold the parts without Metal: the YUV matrices (color.c), the geometry
  * (geometry.c) and the statistics (stats.c). metal_render.m holds
- * every Metal, MetalFX, MPS and Core Animation call (VD10).
+ * every Metal, MetalFX, MPS and Core Animation call (DEC-410).
  */
 
 #ifndef CHIAKI_METAL_RENDER_INTERNAL_H
@@ -38,7 +38,7 @@ typedef struct chiaki_mtl_quad_t
  * that the plane textures give. chroma[0..1] is added to the luma texture coordinate before
  * the chroma plane is sampled (chroma siting).
  *
- * Post-processing (task P), in the same uniform:
+ * Post-processing (task TSK-405), in the same uniform:
  * - chroma[2]: 1 / gamma of the colour adjustment; exactly 1 skips the pow.
  * - chroma[3]: the random seed of the deband shader (a whole number, changes every frame).
  * - deband: iterations, threshold, radius, grain. The shader skips deband if iterations and
@@ -70,7 +70,7 @@ bool chiaki_mtl_yuv_convert_init(ChiakiMtlYuvConvert *out, const ChiakiVideoColo
 	unsigned bit_depth, uint32_t luma_width);
 
 /* ------------------------------------------------------------------------------------------
- * Post-processing (post.c, task P)
+ * Post-processing (post.c, task TSK-405)
  * ------------------------------------------------------------------------------------------ */
 
 /* The deband values of p after the preset (CHIAKI_MTL_DEBAND_PRESET_DEFAULT gives
@@ -101,7 +101,7 @@ void chiaki_mtl_color_adjust(const ChiakiMtlRenderParams *p, const ChiakiVideoCo
 void chiaki_mtl_post_init(ChiakiMtlYuvConvert *conv, const ChiakiMtlRenderParams *p,
 	const ChiakiVideoColor *c, unsigned bit_depth, uint32_t seed);
 
-/* What the layer shows (VD6). The shader output is R'G'B' in the frame's transfer; the layer
+/* What the layer shows (DEC-406). The shader output is R'G'B' in the frame's transfer; the layer
  * colour space tells macOS how to show it. No tone mapping in the renderer. */
 typedef enum chiaki_mtl_output_kind_t
 {
@@ -118,7 +118,7 @@ static inline bool chiaki_mtl_output_is_hdr(ChiakiMtlOutputKind k)
 	return k == CHIAKI_MTL_OUTPUT_PQ || k == CHIAKI_MTL_OUTPUT_HLG;
 }
 
-/* The text of the output log line (VD6; docs/ipados/ task V): the output kind, the HDR10
+/* The text of the output log line (DEC-406; docs/ipados/ task TSK-603): the output kind, the HDR10
  * metadata, and the EDR headroom of the display when it is known (iOS). headroom_potential
  * 0 means unknown (macOS): the text is then the output kind only. The output kind never
  * depends on the headroom: the system tone maps EDR content to the display. On a display
@@ -167,7 +167,7 @@ bool chiaki_mtl_visible_part(const ChiakiMtlRect *dest, uint32_t src_w, uint32_t
 void chiaki_mtl_quad_init(ChiakiMtlQuad *q, uint32_t dst_x, uint32_t dst_y, uint32_t dst_w, uint32_t dst_h,
 	uint32_t target_w, uint32_t target_h, const ChiakiMtlRect *src, uint32_t src_w, uint32_t src_h);
 
-/* How the visible part of the frame reaches its view size (VD7). */
+/* How the visible part of the frame reaches its view size (DEC-407). */
 typedef enum chiaki_mtl_scale_path_t
 {
 	CHIAKI_MTL_SCALE_DIRECT = 0,  /* one pass, bilinear (also for equal sizes) */

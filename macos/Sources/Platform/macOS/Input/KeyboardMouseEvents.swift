@@ -1,7 +1,7 @@
-// The AppKit keyboard, mouse and trackpad events of the stream view (task I3): the port of
+// The AppKit keyboard, mouse and trackpad events of the stream view (TSK-204 step 3): the port of
 // streamsession.cpp HandleKeyboardEvent, HandleMouse*Event and HandleTouchEvent.
 //
-// macOS only (docs/ipados/README.md, C4 and C5). The state types are in
+// macOS only (docs/ipados/README.md, CON-604 and CON-605). The state types are in
 // Input/KeyboardMouse.swift.
 
 import AppKit

@@ -2,13 +2,13 @@
 
 Written 2026-12-03 after Step 4, from a read of the source on branch `apple-fork`.
 Updated 2026-12-04 for Step 4b: `macos/` is the only app.
-Updated 2026-12-04 for task X of `docs/native-video/`: VideoToolbox decodes and Metal renders.
+Updated 2026-12-04 for task TSK-408 of `docs/native-video/`: VideoToolbox decodes and Metal renders.
 FFmpeg, libplacebo, Vulkan and MoltenVK are gone.
 Purpose: understand the codebase before parts of it are replaced with Apple frameworks.
 Every replacement listed here is a candidate, not a decision; the owner decides (§7).
 
 The Qt app was deleted on 2026-12-04; see git history. The FFmpeg decoder, the Raspberry Pi
-decoder and the libplacebo renderer (`macos/Render/`) were deleted on 2026-12-04 (task X).
+decoder and the libplacebo renderer (`macos/Render/`) were deleted on 2026-12-04 (task TSK-408).
 
 Line counts are from `wc -l` on this branch. The `macos/` counts are from 2026-12-04.
 
@@ -130,7 +130,7 @@ frontend must hand frames and events over to its own threads itself.
 - On the first start, `importLegacySettings()` copies the settings of the old app once.
   The key `imported_from_qt` records that the copy is done.
 - The keys of the removed renderer and decoder (`placebo_settings.*`, `settings.hw_decoder`,
-  `settings.video_pipeline` and others) stay in the domain, unused (VD9 of
+  `settings.video_pipeline` and others) stay in the domain, unused (DEC-409 of
   `docs/native-video/README.md`). The Metal renderer keys have the prefix `metal_settings.`.
 
 ### 3.3 One video frame, end to end
@@ -146,7 +146,7 @@ UDP packet ─► takion.c ─► frameprocessor.c (+ FEC) ─► videoreceiver.
   ─► CAMetalLayer of MetalStreamView
 ```
 
-Plan `docs/native-video/` made this path. Task X removed the old one (FFmpeg, libplacebo,
+Plan `docs/native-video/` made this path. Task TSK-408 removed the old one (FFmpeg, libplacebo,
 Vulkan, MoltenVK) and the switch between them.
 
 ### 3.4 Audio and input
@@ -167,8 +167,8 @@ Vulkan, MoltenVK) and the switch between them.
 | Library | Used by | For | Apple-native candidate | Notes |
 |---|---|---|---|---|
 | **OpenSSL** | `lib/` crypto: `ecdh.c`, `rpcrypt.c`, `gkcrypt.c`, `random.c` | AES-128-CFB, AES-128-GCM, AES-128-ECB, HMAC-SHA256, SHA-256, random, **ECDH on secp256k1** | CommonCrypto (AES modes, HMAC, SHA), `SecRandomCopyBytes` | **Apple has no secp256k1.** CryptoKit and Security only offer P-256/384/521 and Curve25519. Keep a small secp256k1 library (for example bitcoin-core `libsecp256k1`, MIT) for ECDH only. See §4.1. |
-| ~~FFmpeg~~ | removed (task X) | H.264/H.265 decode | **VideoToolbox**: done, `lib/src/vtdecoder.c` | |
-| ~~libplacebo + Vulkan + MoltenVK + shaderc + lcms2~~ | removed (task X) | Rendering, scaling, colour and HDR mapping | **Metal**: done, `macos/RenderMetal/` | |
+| ~~FFmpeg~~ | removed (task TSK-408) | H.264/H.265 decode | **VideoToolbox**: done, `lib/src/vtdecoder.c` | |
+| ~~libplacebo + Vulkan + MoltenVK + shaderc + lcms2~~ | removed (task TSK-408) | Rendering, scaling, colour and HDR mapping | **Metal**: done, `macos/RenderMetal/` | |
 | **SDL2** | `macos/`: `SDLRuntime`, `ControllerManager`, `ControllerFeedback`, `AudioOutput`, `Microphone` | Controllers, motion, touchpad, rumble, trigger effects, audio out, mic, DualSense haptics | **GameController** (`GCController`, `GCDualSenseGamepad`, `GCDualSenseAdaptiveTrigger`, `GCMotion`), **AVAudioEngine** / Audio Queue | GameController supports the DualSense touchpad, motion, adaptive triggers and light bar. Haptics: to verify (§6). |
 | **libopus** | `lib/opusdecoder.c`, `opusencoder.c` | Audio decode, mic encode | AudioToolbox (`AudioConverter` with `kAudioFormatOpus`) | To verify that the decoder handles Sony's stream. libopus is small and builds for iOS easily, so keeping it costs little. |
 | **speexdsp** | `macos/` `Microphone.swift` | Echo cancelling, noise suppression | Voice processing I/O unit (`setVoiceProcessingEnabled` on `AVAudioInputNode`) | The owner does not use the mic. Lowest priority. |
@@ -216,7 +216,7 @@ It drops SDL2 and speexdsp. FFmpeg, libplacebo, Vulkan and MoltenVK are already 
   replace it. Both uses (`takion.c:273`, `:362`) sit inside
   `#if defined(__APPLE__) && TARGET_OS_OSX`, so iOS never compiles them. They only check for
   macOS older than 11, which the macOS 27 minimum makes dead code. They can be deleted.
-- **macOS video decode was already hardware.** Before task X, `hw_decoder` "auto" chose
+- **macOS video decode was already hardware.** Before task TSK-408, `hw_decoder` "auto" chose
   FFmpeg's `videotoolbox` decoder. The direct VideoToolbox decoder removed a dependency; it
   did not add hardware decoding.
 

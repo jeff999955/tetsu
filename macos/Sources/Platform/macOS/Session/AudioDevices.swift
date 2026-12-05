@@ -1,5 +1,5 @@
 // The Core Audio output and input devices of the Mac (docs/ipados/TSK-611-mac-audio.md, step 1).
-// macOS only. It replaced the SDL audio device lists (task WZ removed SDL). Users: the
+// macOS only. It replaced the SDL audio device lists (task TSK-612 removed SDL). Users: the
 // Audio/Wifi settings tab, the audio backends and the DualSense haptics device watch.
 //
 // The names are the names that SDL2 lists on macOS, so the stored settings

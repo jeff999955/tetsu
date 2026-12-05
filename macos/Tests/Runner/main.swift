@@ -1,5 +1,5 @@
 // chiaki-macos-tests: runs every test area and prints "N of N macOS tests passed" (on macOS)
-// or "N of N iPadOS tests passed" (in the iOS Simulator; docs/ipados/README.md, C9).
+// or "N of N iPadOS tests passed" (in the iOS Simulator; docs/ipados/README.md, CON-609).
 // A test that throws TestSkipped is not counted; the runner lists it and prints the number
 // of skipped tests. Exits non-zero if a test fails.
 //

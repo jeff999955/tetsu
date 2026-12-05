@@ -1,8 +1,8 @@
 // The video surface on iOS: a UIView whose layer is a CAMetalLayer, and the renderer on it
-// (docs/ipados/README.md, C5). Same initializer as the macOS view
+// (docs/ipados/README.md, CON-605). Same initializer as the macOS view
 // (Platform/macOS/Session/MetalStreamView.swift), so the shared `StreamRootView` uses it.
 //
-// The renderer is the Metal one (docs/native-video/README.md C3). If it fails to start, the
+// The renderer is the Metal one (docs/native-video/README.md CON-403). If it fails to start, the
 // view stays black and the log has one error line.
 //
 // Input: the owner uses a DualSense only (PLAN §4). No keyboard, mouse or touch input goes

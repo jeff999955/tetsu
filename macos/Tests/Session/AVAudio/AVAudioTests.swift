@@ -250,7 +250,7 @@ enum AVAudioTests {
 		mic.close()
 	}
 
-	// MARK: Haptic sound (task HP)
+	// MARK: Haptic sound (task TSK-613)
 
 	static func hapticSoundRoute() throws {
 		typealias R = Session.HapticSoundRoute

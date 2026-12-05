@@ -1,13 +1,13 @@
 /*
- * chiaki-metal-render-test (task M). Usage: chiaki-metal-render-test <metal resources folder>
+ * chiaki-metal-render-test (task TSK-403). Usage: chiaki-metal-render-test <metal resources folder>
  *
  * Renders test frames offscreen with the real encode code (chiaki_mtl_renderer_render_offscreen,
  * src/metal_render_internal.h) and checks known pixel values. The test frames are 75 % colour
  * bars, made here with the forward YUV formulas (independent of the renderer's matrices):
  * - SDR: NV12, BT.709, limited range;
  * - HDR: P010, BT.2020, PQ, limited range. The renderer draws its PQ code values to an
- *   RGBA16Float target (no tone mapping, VD6), so the bars come back as they went in.
- * Task P adds the post-processing checks: a banded gradient has fewer steps with deband on,
+ *   RGBA16Float target (no tone mapping, DEC-406), so the bars come back as they went in.
+ * Task TSK-405 adds the post-processing checks: a banded gradient has fewer steps with deband on,
  * and each colour adjustment moves a known pixel in the right direction.
  * Exit code 0 means pass.
  */
@@ -746,7 +746,7 @@ static void test_layer_path(ChiakiLog *log)
 }
 
 /* ------------------------------------------------------------------------------------------
- * Deband (task P)
+ * Deband (task TSK-405)
  * ------------------------------------------------------------------------------------------ */
 
 static void test_deband_values(void)
@@ -945,7 +945,7 @@ static void test_deband_edges(ChiakiLog *log)
 }
 
 /* ------------------------------------------------------------------------------------------
- * Colour adjustment (task P)
+ * Colour adjustment (task TSK-405)
  * ------------------------------------------------------------------------------------------ */
 
 static const float adjust_rgb[3] = { 0.5f, 0.4f, 0.3f };

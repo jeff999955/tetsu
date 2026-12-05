@@ -1,9 +1,9 @@
-// The DualSense haptics as sound (task WI, decision D7): the PS5's haptic stream (stereo
+// The DualSense haptics as sound (task TSK-610, decision DEC-607): the PS5's haptic stream (stereo
 // S16 at 3 kHz) goes to channels 3 and 4 of the DualSense's USB audio device through Core
-// Audio. It replaced the SDL audio device and resampler of the SDL sink (task WZ removed it)
+// Audio. It replaced the SDL audio device and resampler of the SDL sink (task TSK-612 removed it)
 // (streamsession.cpp ConnectHaptics and PushHapticsFrame).
 //
-// macOS only (docs/ipados/README.md, C4).
+// macOS only (docs/ipados/README.md, CON-604).
 
 import AudioToolbox
 import CoreAudio
@@ -15,7 +15,7 @@ extension Input {
 	// MARK: - Queue (pure, tested)
 
 	// `HapticAudioConverter` (remix and resample) is in Input/HapticAudioConverter.swift: the
-	// iOS haptic sound uses it too (task HP).
+	// iOS haptic sound uses it too (task TSK-613).
 
 	/// The samples waiting for the audio device. As SDL's queue in `PushHapticsFrame`: if
 	/// more than `limit` samples wait, the old ones are dropped before the new ones go in,
@@ -120,7 +120,7 @@ extension Input {
 
 	/// Calls `onAdded` on the main actor with the names of output devices that appear. A
 	/// DualSense's audio device can appear well after the controller. It watches
-	/// `AudioDevices.shared.outputDevices` (task WA's device list, task WZ).
+	/// `AudioDevices.shared.outputDevices` (task TSK-611's device list, task TSK-612).
 	@MainActor
 	final class AudioOutputWatcher {
 		private var known: [String]

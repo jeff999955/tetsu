@@ -3,7 +3,7 @@ import SwiftUI
 import ChiakiMacCore
 
 /// The iPad app's state: the settings, the stream session and the input. It implements
-/// `AppNavigating` for the shared views (contract C5).
+/// `AppNavigating` for the shared views (contract CON-205).
 @Observable
 @MainActor
 final class PadAppModel: AppNavigating {
@@ -13,7 +13,7 @@ final class PadAppModel: AppNavigating {
 
 	init() {
 		LibInfo.initialize()
-		// C7: the app's own UserDefaults.standard (com.chiaki.ChiakiPad), the Mac's key names,
+		// CON-607: the app's own UserDefaults.standard (com.chiaki.ChiakiPad), the Mac's key names,
 		// no legacy import
 		settings = SettingsStore(suiteName: Bundle.main.bundleIdentifier ?? "com.chiaki.ChiakiPad")
 		let input = Backends.makeInput(settings: settings)

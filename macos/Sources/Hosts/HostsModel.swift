@@ -174,7 +174,7 @@ extension Hosts {
 		func start(navigator: (any AppNavigating)?) {
 			self.navigator = navigator
 			#if os(iOS)
-			// C7: a profile that the owner copied into Documents; once per launch, then deleted
+			// CON-607: a profile that the owner copied into Documents; once per launch, then deleted
 			let outcomes = SettingsUI.PadProfileFiles.importFromDocumentsOnLaunch(into: settings)
 			if let text = SettingsUI.PadProfileFiles.message(for: outcomes) {
 				// An alert in the window's first frame is lost or misplaced: show it a bit later
@@ -211,7 +211,7 @@ extension Hosts {
 			}.map(\.host)
 			discovery.setManualAddresses(Set(addresses))
 			#else
-			// C6: every manual host gets a unicast probe, registered or not (no broadcast)
+			// CON-606: every manual host gets a unicast probe, registered or not (no broadcast)
 			discovery.setManualAddresses(Set(Hosts.unicastProbeAddresses(manual: settings.manualHosts)))
 			#endif
 		}
@@ -251,7 +251,7 @@ extension Hosts {
 		func startStream(host: String, registered: RegisteredHost) {
 			// QmlBackend::createSession ends auto-connect
 			autoConnectMac = Data()
-			// The stream starts in a normal window: the window mode setting is dropped (D14)
+			// The stream starts in a normal window: the window mode setting is dropped (DEC-214)
 			let info = StreamConnectInfo(host: host, registered: registered)
 			guard let navigator else {
 				AppLog.app.error("Host list: no app navigator, cannot start the stream")

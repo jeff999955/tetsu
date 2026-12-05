@@ -1,4 +1,4 @@
-// Tests of task U: the value rules of the settings screens.
+// Tests of task TSK-206: the value rules of the settings screens.
 
 import Foundation
 import SwiftUI
@@ -56,7 +56,7 @@ enum SettingsUITests {
 		s.packetLossReportedMax = 0.12
 		s.disconnectAction = .alwaysSleep
 		s.hideCursor = false
-		s.setRawValue("videotoolbox", "settings.hw_decoder") // an old key (VD9) is copied as it is
+		s.setRawValue("videotoolbox", "settings.hw_decoder") // an old key (DEC-409) is copied as it is
 		s.streamMenuShortcut2 = 9
 		s.registeredHosts = [RegisteredHost(target: CHIAKI_TARGET_PS5_1, serverNickname: "PS5-Test",
 			serverMac: Data([1, 2, 3, 4, 5, 6]), rpRegistKey: Data(repeating: 0xab, count: 16),
@@ -244,7 +244,7 @@ enum SettingsUITests {
 		}
 	}
 
-	// MARK: Metal renderer screen (task U of docs/native-video)
+	// MARK: Metal renderer screen (task TSK-404 of docs/native-video)
 
 	@MainActor
 	static func metalControlKeys() throws {
@@ -278,7 +278,7 @@ enum SettingsUITests {
 			try expectEqual(s.rawValue("metal_settings.deband") as? Bool, false)
 			b.metalColorAdjustmentEnabled.wrappedValue = false
 			try expectEqual(s.rawValue("metal_settings.color_adjustment") as? Bool, false)
-			// The Metal controls write only their own keys (C6).
+			// The Metal controls write only their own keys (CON-406).
 			try expect(s.dictionaryRepresentation().keys.allSatisfy { $0.hasPrefix("metal_settings.") },
 				"a metal control wrote another key")
 		}

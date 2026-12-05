@@ -1,4 +1,4 @@
-// The Mac controller feedback without SDL (task WI, decisions D6 and D7). It implements
+// The Mac controller feedback without SDL (task TSK-610, decisions DEC-606 and DEC-607). It implements
 // `ControllerFeedbackSink` for the GameController source on the Mac:
 //
 // - DualSense rumble and adaptive triggers: the effect reports of `Input.DualSenseEffect`
@@ -9,12 +9,12 @@
 // - Other controllers: GameController (Core Haptics rumble), through
 //   `Input.GameControllerFeedback`.
 //
-// The rules are those of the SDL sink (removed in task WZ): the "Rumble haptics
+// The rules are those of the SDL sink (removed in task TSK-612): the "Rumble haptics
 // intensity" and haptic override settings, the haptics device retry delays, and the
 // rumble-haptics timer. The source drives one controller, so the handheld rule
 // (`Input.rumbleTargets`) has one controller to keep: it always rumbles.
 //
-// macOS only (docs/ipados/README.md, C4).
+// macOS only (docs/ipados/README.md, CON-604).
 
 import Foundation
 import GameController

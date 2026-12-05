@@ -1,4 +1,4 @@
-# iOS and iPadOS settings of the root build (docs/ipados/, task S; contract C1 and C2).
+# iOS and iPadOS settings of the root build (docs/ipados/, task TSK-601; contract CON-601 and CON-602).
 #
 # The root CMakeLists.txt includes this file when CMAKE_SYSTEM_NAME is iOS, before any
 # library. scripts/build-ipados.sh configures such a build:

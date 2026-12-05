@@ -4,7 +4,7 @@
 // platforms), speexdsp noise and echo suppression, and the opus encoder of lib/.
 //
 // The backend calls the capture closure on its audio thread. The data goes into a ring buffer
-// and a private serial queue encodes it. Audio never goes through the main actor (contract C6).
+// and a private serial queue encodes it. Audio never goes through the main actor (contract CON-206).
 
 import AVFoundation
 import Foundation

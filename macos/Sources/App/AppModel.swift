@@ -4,7 +4,7 @@ import SwiftUI
 import ChiakiMacCore
 
 /// The app's state. It owns the settings, the stream session and the input, and implements
-/// `AppNavigating` for the area views (contract C5).
+/// `AppNavigating` for the area views (contract CON-205).
 @Observable
 @MainActor
 final class AppModel: AppNavigating {
@@ -65,7 +65,7 @@ final class AppModel: AppNavigating {
 		if isStreaming {
 			session.stop(sleep: false)
 		}
-		// Stop the controller output (rumble, triggers, haptics) before the app quits (D3)
+		// Stop the controller output (rumble, triggers, haptics) before the app quits (DEC-203)
 		input.setStreaming(false, isPS5: false)
 	}
 }

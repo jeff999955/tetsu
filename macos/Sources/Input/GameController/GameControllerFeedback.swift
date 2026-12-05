@@ -1,13 +1,13 @@
-// Controller feedback through GameController and Core Haptics (task G, docs/ipados/README.md
-// C5): rumble, the PS5's haptic sound, and the DualSense adaptive triggers. Builds on macOS
+// Controller feedback through GameController and Core Haptics (task TSK-604, docs/ipados/README.md
+// CON-605): rumble, the PS5's haptic sound, and the DualSense adaptive triggers. Builds on macOS
 // and iOS.
 //
-// iPadOS gives no access to the DualSense's audio channels (risk R2). So the haptic sound
+// iPadOS gives no access to the DualSense's audio channels (risk RSK-602). So the haptic sound
 // becomes an intensity envelope per channel, played by one continuous Core Haptics player on
 // each handle. Rumble drives the same players; each handle plays the larger of the two.
 //
 // Light bar: lib/ reports the colour (CHIAKI_EVENT_LED_COLOR), but `ControllerFeedbackSink`
-// has no method for it and the session drops the event (contract C5). The light bar keeps
+// has no method for it and the session drops the event (contract CON-605). The light bar keeps
 // the system colour; the stream start logs this gap once.
 
 import Foundation
@@ -224,7 +224,7 @@ extension Input {
 		@MainActor private var loggedTriggerKinds: Set<UInt8> = []
 		@MainActor private var loggedLightBar = false
 		#if os(iOS)
-		/// The haptic sound path (task HP): the iOS output plays the haptics on the
+		/// The haptic sound path (task TSK-613): the iOS output plays the haptics on the
 		/// DualSense's channels 3 and 4. While it is active, Core Haptics stays off.
 		private let hapticBus = HapticAudioBus.shared
 		private var busObserver: (any NSObjectProtocol)?
@@ -451,8 +451,8 @@ extension Input {
 
 	// MARK: - Start rule (pure, tested)
 
-	/// When a `HapticChannel` may start its engine (task HP). iPadOS 27 fails every Core
-	/// Haptics engine on the DualSense (D5), and Core Haptics logs each failed start itself.
+	/// When a `HapticChannel` may start its engine (task TSK-613). iPadOS 27 fails every Core
+	/// Haptics engine on the DualSense (DEC-605), and Core Haptics logs each failed start itself.
 	/// So a failed channel stays failed: `send` never starts it again. A new channel comes
 	/// with the next `attach` or `streamStarted`.
 	struct HapticStartGate {

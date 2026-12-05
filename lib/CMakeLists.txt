@@ -84,7 +84,7 @@ set(SOURCE_FILES
 		src/bitstream.c)
 
 # Native video path (docs/native-video/): the frame type and the VideoToolbox decoder.
-# Task D adds lib/src/vt_*.c files; the glob picks them up without an edit here.
+# Task TSK-402 adds lib/src/vt_*.c files; the glob picks them up without an edit here.
 if(APPLE)
 	list(APPEND HEADER_FILES
 		include/chiaki/videoframe.h

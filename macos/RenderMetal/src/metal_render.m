@@ -1,7 +1,7 @@
 /*
- * The Metal renderer (contract C3 of docs/native-video/README.md, task M).
+ * The Metal renderer (contract CON-403 of docs/native-video/README.md, task TSK-403).
  *
- * This is the one Objective-C file of the renderer (VD10). It holds every Metal, Core Video
+ * This is the one Objective-C file of the renderer (DEC-410). It holds every Metal, Core Video
  * and Core Animation call. The parts without Metal are in the C files
  * (metal_render_internal.h).
  *
@@ -11,23 +11,23 @@
  * in chiaki_mtl_yuv_fragment -> scaler (MetalFX, MPS Lanczos or bilinear) -> drawable of
  * the CAMetalLayer.
  *
- * Post-processing (task P) is part of chiaki_mtl_yuv_fragment, so it works on the decoded
+ * Post-processing (task TSK-405) is part of chiaki_mtl_yuv_fragment, so it works on the decoded
  * planes before the scaler: deband (post.c, the shader's chiaki_mtl_deband), then the colour
  * adjustment (folded into the YUV matrix by post.c, plus the shader's gamma). With both off
  * the shader skips them and the passes stay as above.
  *
- * Colour (VD6): the shader writes R'G'B' in the frame's own transfer. configure_layer sets
+ * Colour (DEC-406): the shader writes R'G'B' in the frame's own transfer. configure_layer sets
  * the layer's colour space to match (BT.1886 gamma 2.4 for SDR, BT.2100 PQ or HLG with EDR
  * and RGBA16Float for HDR) and the HDR10 metadata. macOS does the tone mapping.
  *
- * Platforms (docs/ipados/README.md, task V): the same file builds for macOS and iOS.
+ * Platforms (docs/ipados/README.md, task TSK-603): the same file builds for macOS and iOS.
  * - TARGET_OS_OSX guards the macOS-only API (CAMetalLayer.displaySyncEnabled). On iOS the
  *   layer always syncs to the display, and vsync_enabled has no effect.
  * - CHIAKI_MTL_HAS_METALFX is 0 without <MetalFX/MetalFX.h> (the iOS Simulator SDK). The
  *   MetalFX upscaler then falls back to Lanczos and logs it once.
  * - On iOS, create reads the EDR headroom of the view's screen (UIScreen) and the output
  *   log line states it. The output kind does not depend on it: iOS, like macOS, tone maps
- *   the EDR content to the display (VD6).
+ *   the EDR content to the display (DEC-406).
  * - The iOS Simulator SDK has no presented handler on MTLDrawable: there, the stats take
  *   the end of the command buffer as the present time.
  *
@@ -50,13 +50,13 @@
  *   does not take (10 bit, full range), a session that does not start. A frame that fails is drawn without super
  *   resolution, and super resolution stays off for the stream.
  * - The scaler fails on sources whose width or height is not a multiple of 16 (960x540,
- *   640x360; task SR2). Such a frame is copied (CPU, edge replication) into a padded buffer;
+ *   640x360; task TSK-502). Such a frame is copied (CPU, edge replication) into a padded buffer;
  *   the output keeps the padding, and the mapped frame's width and height (the picture) are
  *   smaller than its textures (tex_width, tex_height). The geometry uses the picture size,
  *   the texture coordinates the texture size: the padding is never drawn.
  * - Every 5 s with super resolution, the log gets "Metal renderer: stats sr <mean> ms".
  *
- * Threads (C3, as C4 of docs/native-macos-ui/README.md):
+ * Threads (CON-403, as CON-204 of docs/native-macos-ui/README.md):
  * - present_frame (any thread) puts the frame into one pending slot and wakes the render
  *   thread. It never blocks: the caller holds the app's renderer slot lock. A frame that is
  *   still pending is replaced (dropped).
@@ -287,7 +287,7 @@ typedef enum chiaki_mtl_sr_state_t
 	ChiakiMtlMapped current;  /* the frame on screen, kept for redraws */
 	bool unsupported_format_logged;
 	bool map_failure_logged;
-	/* scalers (VD7) */
+	/* scalers (DEC-407) */
 #if CHIAKI_MTL_HAS_METALFX
 	id<MTLFXSpatialScaler> metalfx;
 #endif
@@ -1054,7 +1054,7 @@ static void draw_quad(id<MTLRenderCommandEncoder> enc, id<MTLRenderPipelineState
 }
 
 /* Draws the visible part of the current frame into target (the view), with the render mode
- * and the scaler (VD7). The rest of target is black.
+ * and the scaler (DEC-407). The rest of target is black.
  * - direct: one pass, YUV to R'G'B' with bilinear sampling straight into target;
  * - direct with deband, when the size changes: pass A converts and debands the visible source
  *   part 1:1 into a work texture, and the last pass draws it into target with bilinear
@@ -1251,7 +1251,7 @@ static void layer_end(void)
 	[CATransaction commit];
 }
 
-/* Sets up the layer for the current frame (VD6): pixel format, colour space, EDR and the
+/* Sets up the layer for the current frame (DEC-406): pixel format, colour space, EDR and the
  * HDR10 metadata. Only when they change. */
 static void configure_layer(ChiakiMtlRendererObj *o)
 {

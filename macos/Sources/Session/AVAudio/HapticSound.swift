@@ -1,6 +1,6 @@
-// The DualSense haptics as sound on iOS (task HP, docs/ipados/README.md C5). On USB, iPadOS
+// The DualSense haptics as sound on iOS (task TSK-613, docs/ipados/README.md CON-605). On USB, iPadOS
 // routes the stream sound to the DualSense's audio device, which has 4 output channels. As
-// on the Mac (task WI), channels 3 and 4 drive the haptic actuators: `AVAudioOutput` opens
+// on the Mac (task TSK-610), channels 3 and 4 drive the haptic actuators: `AVAudioOutput` opens
 // the output with 4 channels, the stream sound on channels 1 and 2.
 //
 // The pure parts below build on both platforms so the Mac tests reach them. Only the iOS

@@ -56,7 +56,7 @@ extension Hosts {
 			let trimmedHost = host.trimmingCharacters(in: .whitespaces)
 			let id = (target.usesOnlineId ? onlineId : accountId).trimmingCharacters(in: .whitespaces)
 			#if os(iOS)
-			// C6: registration sends to the console's address; broadcast needs an entitlement
+			// CON-606: registration sends to the console's address; broadcast needs an entitlement
 			guard Hosts.isUnicastRegistHost(trimmedHost) else { return false }
 			#endif
 			return !trimmedHost.isEmpty && !id.isEmpty

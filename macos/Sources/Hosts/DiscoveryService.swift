@@ -172,7 +172,7 @@ extension Hosts {
 				}
 				isActive = ipv4 != nil || ipv6 != nil
 				#else
-				// C6: no broadcast on iPadOS (it needs the multicast entitlement). Discovery is
+				// CON-606: no broadcast on iPadOS (it needs the multicast entitlement). Discovery is
 				// the unicast probes of the manual services alone (Platform/iOS/Hosts).
 				isActive = true
 				#endif
@@ -411,7 +411,7 @@ extension Hosts {
 	}
 }
 
-/// One lib/ discovery service. Holds the C struct (contract C6): final, `@unchecked Sendable`,
+/// One lib/ discovery service. Holds the C struct (contract CON-206): final, `@unchecked Sendable`,
 /// and the pointer is guarded by a lock.
 private final class ServiceHandle: @unchecked Sendable {
 	let pointer: UnsafeMutablePointer<ChiakiDiscoveryService>

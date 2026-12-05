@@ -1,4 +1,4 @@
-// Tests of the native video settings (docs/native-video/README.md, C5 and C6):
+// Tests of the native video settings (docs/native-video/README.md, CON-405 and CON-406):
 // SettingsStore+Metal.swift. They use the scratch settings domain only.
 
 import Foundation
@@ -7,14 +7,14 @@ import CChiakiMetalRender
 
 enum MetalSettingsTests {
 	static let all: [TestCase] = [
-		TestCase("metal settings: defaults of every key (VD8)", defaults),
+		TestCase("metal settings: defaults of every key (DEC-408)", defaults),
 		TestCase("metal settings: metalRenderParams() defaults", renderParamsDefaults),
 		TestCase("metal settings: written values reach metalRenderParams()", renderParamsValues),
 		TestCase("metal settings: old pipeline key unused; unknown values", pipelineValues),
 		TestCase("metal settings: keys belong to the current profile", profileScope),
 		TestCase("metal settings: VideoToolbox super resolution upscaler round trip", superResolutionValue),
 	]
-	// Task SR does not own the test runner (Tests/Runner/main.swift): the super resolution
+	// Task TSK-501 does not own the test runner (Tests/Runner/main.swift): the super resolution
 	// renderer tests (Tests/Stream/SuperResolutionTests.swift) run with this area.
 	+ SuperResolutionTests.all
 
@@ -123,7 +123,7 @@ enum MetalSettingsTests {
 	@MainActor
 	static func pipelineValues() throws {
 		try withScratchStore { s in
-			// An old stored pipeline value stays in the domain (VD9) and changes nothing
+			// An old stored pipeline value stays in the domain (DEC-409) and changes nothing
 			s.setRawValue("old-value", "settings.video_pipeline")
 			try expectEqual(Session.videoPipelineLogLine, "Video pipeline: native")
 			try expectEqual(s.rawValue("settings.video_pipeline") as? String, "old-value")

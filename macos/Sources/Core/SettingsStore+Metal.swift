@@ -1,13 +1,13 @@
-// Settings of the native video path (docs/native-video/README.md, C5 and C6).
+// Settings of the native video path (docs/native-video/README.md, CON-405 and CON-406).
 //
-// - One video path is left (task X): the VideoToolbox decoder and the Metal renderer. The
-//   old key `settings.video_pipeline` stays in the domain, unused (VD9).
-// - The Metal renderer settings are the ones that VD8 keeps. Their keys have the prefix
+// - One video path is left (task TSK-408): the VideoToolbox decoder and the Metal renderer. The
+//   old key `settings.video_pipeline` stays in the domain, unused (DEC-409).
+// - The Metal renderer settings are the ones that DEC-408 keeps. Their keys have the prefix
 //   `metal_settings.` and belong to the current profile. The app writes them, Qt never did,
 //   so the values use plain plist types: strings for the enums, Bool, Int and Double.
 // - vsync and the zoom factor are not new settings: the Metal path reads the existing
 //   `vSyncEnabled` (`settings.vsync`) and `sZoomFactor` (`settings.zoom_factor`).
-// - The keys of the old renderer stay in the domain, unused (VD9).
+// - The keys of the old renderer stay in the domain, unused (DEC-409).
 
 import Foundation
 import CChiakiMetalRender

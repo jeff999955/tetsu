@@ -1,4 +1,4 @@
-// Tests of the iPad app flows: manual hosts, unicast discovery, import, life cycle (docs/ipados/README.md). Task H fills this suite.
+// Tests of the iPad app flows: manual hosts, unicast discovery, import, life cycle (docs/ipados/README.md). Task TSK-606 fills this suite.
 //
 // The code under test is in Sources/Platform/iOS/Hosts, which builds only on iOS. On macOS
 // each test throws TestSkipped.

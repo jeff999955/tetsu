@@ -1,11 +1,11 @@
-// The haptic sound path on iOS (task HP, docs/ipados/README.md C5). On USB, iPadOS routes
+// The haptic sound path on iOS (task TSK-613, docs/ipados/README.md CON-605). On USB, iPadOS routes
 // the stream sound to the DualSense's 4-channel audio device. The iOS `AVAudioOutput` then
 // opens 4 channels and marks this bus active. `GameControllerFeedback.haptics(_:)` (lib/
 // thread) converts the PS5's haptic stream (`HapticAudioConverter`) and writes it here; the
 // output's render block (audio thread) reads it into channels 3 and 4.
 //
 // Shared by macOS and iOS, but only the iOS output activates it: on the Mac it stays
-// inactive and `MacControllerFeedback` plays the haptics through Core Audio (task WI).
+// inactive and `MacControllerFeedback` plays the haptics through Core Audio (task TSK-610).
 
 import Foundation
 import os
@@ -50,7 +50,7 @@ extension Input {
 		private var rumbleRight: Float = 0
 		/// Counts the frames dropped by a full ring or the latency limit.
 		private var dropped = 0
-		/// Counts the frames written by `push` (the evidence log, task HP step 5).
+		/// Counts the frames written by `push` (the evidence log, task TSK-613 step 5).
 		private var written = 0
 		// Writer only:
 		private var converter = HapticAudioConverter()

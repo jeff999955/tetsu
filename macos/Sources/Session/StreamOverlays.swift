@@ -81,7 +81,7 @@ extension Session {
 	}
 
 	/// The stream menu (StreamMenuWindow.qml): volume, mic, display mode, the settings link,
-	/// disconnect and sleep. The video preset picker of the old renderer is gone (task X).
+	/// disconnect and sleep. The video preset picker of the old renderer is gone (task TSK-408).
 	struct StreamMenuView: View {
 		let session: StreamSession
 		let settings: SettingsStore
@@ -102,7 +102,7 @@ extension Session {
 				.background(Color(white: 0.17).opacity(0.85))
 		}
 
-		/// The first layout that fits the window width shows (task F5.2). The last one fits
+		/// The first layout that fits the window width shows (TSK-211 step 2). The last one fits
 		/// a 640 pt window (RootView minWidth): menu pickers and three rows.
 		var layouts: some View {
 			ViewThatFits(in: .horizontal) {
@@ -166,7 +166,7 @@ extension Session {
 			Divider().frame(height: 44)
 		}
 
-		/// × closes the menu; it does not disconnect (D16). The Qt app disconnects here.
+		/// × closes the menu; it does not disconnect (DEC-216). The Qt app disconnects here.
 		private var closeButton: some View {
 			Button(action: closeMenu) {
 				Image(systemName: "xmark").font(.system(size: 24, weight: .semibold))
@@ -262,7 +262,7 @@ extension Session {
 
 		private var actionButtons: some View {
 			HStack(spacing: 10) {
-				// `disconnect` is StreamScreen.requestDisconnect: it shows the stop dialog (D16).
+				// `disconnect` is StreamScreen.requestDisconnect: it shows the stop dialog (DEC-216).
 				Button("Disconnect", systemImage: "power", action: disconnect)
 					.help("Disconnect from the console")
 				Button("Sleep", systemImage: "moon", action: sleep)

@@ -1,4 +1,4 @@
-// Yes/no dialogs. Port of ConfirmDialog.qml. RemindDialog.qml (Steam shortcut) is dropped (D14).
+// Yes/no dialogs. Port of ConfirmDialog.qml. RemindDialog.qml (Steam shortcut) is dropped (DEC-214).
 
 #if os(macOS)
 import AppKit

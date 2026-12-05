@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build static OpenSSL (libcrypto, libssl) for iOS and iPadOS from one pinned release.
-# Task S of docs/ipados/ (contract C2 of docs/ipados/README.md).
+# Task TSK-601 of docs/ipados/ (contract CON-602 of docs/ipados/README.md).
 #
 # Usage: scripts/build-openssl-ios.sh [options]
 #   -s SDK    build only this SDK: iphoneos or iphonesimulator (default: both)

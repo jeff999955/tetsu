@@ -28,8 +28,8 @@ else()
 	endif()
 	set(CHIAKI_ENABLE_MACOS_APP OFF CACHE BOOL "Native macOS app" FORCE)
 endif()
-# The iPadOS app ChiakiPad.app, built from macos/ (docs/ipados/README.md, C1 and C3). iOS
-# only. (The spike app of docs/ipados/TSK-601-spike.md is removed: handover O8.)
+# The iPadOS app ChiakiPad.app, built from macos/ (docs/ipados/README.md, CON-601 and CON-603). iOS
+# only. (The spike app of docs/ipados/TSK-601-spike.md is removed: handover OPN-608.)
 if(IOS)
 	option(CHIAKI_ENABLE_IPADOS_APP "iPadOS app ChiakiPad.app" ON)
 else()
@@ -83,7 +83,7 @@ endif()
 
 if(CHIAKI_ENABLE_SPEEX AND IOS)
 	# iOS has no Homebrew: cmake/Dependencies.cmake builds the pinned speexdsp
-	# (target SpeexDSP::SpeexDSP). Contract C2 of docs/ipados/README.md.
+	# (target SpeexDSP::SpeexDSP). Contract CON-602 of docs/ipados/README.md.
 	if(NOT CHIAKI_FETCH_DEPENDENCIES)
 		message(FATAL_ERROR "iOS builds need CHIAKI_FETCH_DEPENDENCIES=ON (speexdsp, opus)")
 	endif()

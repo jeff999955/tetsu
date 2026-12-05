@@ -1,5 +1,5 @@
 // Tests of the iOS Metal stream view and the renderer's iOS branch (docs/ipados/README.md,
-// task V).
+// task TSK-603).
 //
 // The renderer tests start the real Metal renderer on a CAMetalLayer that is not in a window.
 // It loads its shaders from <folder of chiaki-macos-tests>/metal (macos/CMakeLists.txt copies

@@ -1,9 +1,9 @@
-// The input source of the app on macOS (contract C5): controllers, keyboard and mouse.
+// The input source of the app on macOS (contract CON-205): controllers, keyboard and mouse.
 // The controllers come from the GameController source (`Input.makeMacControllerSource`,
-// task WI); this type adds the keyboard, the mouse and the trackpad, merges them, and runs
+// task TSK-610); this type adds the keyboard, the mouse and the trackpad, merges them, and runs
 // the D-pad touch mode once on the merged state.
 //
-// macOS only (docs/ipados/README.md, C4).
+// macOS only (docs/ipados/README.md, CON-604).
 
 import AppKit
 import Foundation
@@ -88,14 +88,14 @@ extension Input {
 		}
 
 		/// The keyboard shortcut (Command+O or Control+O) asked for the stream menu. Only the
-		/// keyboard opens it: no controller combo does (D4). The controller input still goes to
+		/// keyboard opens it: no controller combo does (DEC-204). The controller input still goes to
 		/// the PlayStation while the menu is open.
 		func requestStreamMenu() {
 			guard isStreaming else { return }
 			streamMenuRequested?()
 		}
 
-		/// A controller changed. All controller input goes to the PlayStation (D4): no button
+		/// A controller changed. All controller input goes to the PlayStation (DEC-204): no button
 		/// combo opens a menu and nothing moves the app UI.
 		func controllerStateChanged() {
 			sendFeedbackState()

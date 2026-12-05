@@ -7,8 +7,8 @@ extension SettingsUI {
 		@Bindable var settings: SettingsStore
 		@State private var showMetal = false
 
-		// No window mode picker: the stream starts in a normal window (D14).
-		// No video pipeline picker: task X removed the switch; VideoToolbox + Metal is the only path.
+		// No window mode picker: the stream starts in a normal window (DEC-214).
+		// No video pipeline picker: task TSK-408 removed the switch; VideoToolbox + Metal is the only path.
 		var body: some View {
 			Form {
 				#if os(macOS)

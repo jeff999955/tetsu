@@ -1,7 +1,7 @@
-# CChiakiMetalRender: the Metal renderer (docs/native-video/README.md, contract C3).
-# V0 wrote this file. Tasks M and P add files to src/, shaders/ and tests/ without editing it.
+# CChiakiMetalRender: the Metal renderer (docs/native-video/README.md, contract CON-403).
+# TSK-401 wrote this file. Tasks TSK-403 and TSK-405 add files to src/, shaders/ and tests/ without editing it.
 #
-# - src/*.c and src/*.m build the static library (C plus one Objective-C file, VD10).
+# - src/*.c and src/*.m build the static library (C plus one Objective-C file, DEC-410).
 # - shaders/*.metal are the Metal shaders. They become resources of the app (see below).
 # - tests/*.c build chiaki-metal-render-test (CTest). Its argument is the resource folder.
 #

@@ -1,6 +1,6 @@
 import Foundation
 
-// Helpers for the callback pattern of contract C6:
+// Helpers for the callback pattern of contract CON-206:
 // 1. Pass `CallbackBox.userPointer(box)` as the `user` pointer of a lib/ callback.
 // 2. In the @convention(c) callback, get the box back with `CallbackBox.object(user, as:)` and
 //    copy the data into a Sendable value.
@@ -34,7 +34,7 @@ public enum CallbackBox {
 }
 
 extension Unmanaged {
-	/// `Unmanaged.passUnretained(object).toOpaque()`, the user pointer of contract C6.
+	/// `Unmanaged.passUnretained(object).toOpaque()`, the user pointer of contract CON-206.
 	public static func userPointer(_ object: Instance) -> UnsafeMutableRawPointer {
 		passUnretained(object).toOpaque()
 	}

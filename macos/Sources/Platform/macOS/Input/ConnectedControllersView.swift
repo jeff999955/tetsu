@@ -1,4 +1,4 @@
-// The list of connected controllers for the settings (task I6; GameController since task WZ).
+// The list of connected controllers for the settings (TSK-204 step 6; GameController since task TSK-612).
 
 import GameController
 import SwiftUI

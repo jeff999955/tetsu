@@ -1,7 +1,7 @@
 // The "Controllers" tab of SettingsDialog.qml.
 //
 // The connected controllers come from GameController (ConnectedControllersView). The Qt
-// "Change Controller Mapping" and "Reset Controller Mapping" buttons are gone (D6): apps
+// "Change Controller Mapping" and "Reset Controller Mapping" buttons are gone (DEC-606): apps
 // cannot remap GameController buttons; macOS System Settings > Game Controllers can. The
 // stored `controller_mappings.*` keys stay, unread.
 

@@ -1,11 +1,11 @@
 // The video surface: a layer-backed NSView with a CAMetalLayer, and the renderer on it
-// (contract C4). Every key and mouse event goes to KeyboardMouseEventHandling.handle (contract C5).
+// (contract CON-204). Every key and mouse event goes to KeyboardMouseEventHandling.handle (contract CON-205).
 //
-// The renderer is the Metal one (docs/native-video/README.md C3). If it fails to start, the
+// The renderer is the Metal one (docs/native-video/README.md CON-403). If it fails to start, the
 // view stays black and the log has one error line.
 //
-// macOS only (docs/ipados/README.md, C4). On iOS, Platform/iOS/Stream/ has a
-// `Session.MetalStreamView` with the same initializer (task V). `DisplayMode` and
+// macOS only (docs/ipados/README.md, CON-604). On iOS, Platform/iOS/Stream/ has a
+// `Session.MetalStreamView` with the same initializer (task TSK-603). `DisplayMode` and
 // `hidesCursor` are shared: Session/StreamDisplayMode.swift.
 
 import AppKit
@@ -209,7 +209,7 @@ extension Session {
 			}
 		}
 
-		// MARK: Events: everything goes to Input (contract C5). Session does no key mapping.
+		// MARK: Events: everything goes to Input (contract CON-205). Session does no key mapping.
 
 		override func updateTrackingAreas() {
 			super.updateTrackingAreas()
@@ -222,7 +222,7 @@ extension Session {
 		private func send(_ event: NSEvent) -> Bool {
 			// A cast to the concrete macOS class: in the app, the run-time cast
 			// `input as? KeyboardMouseEventHandling` failed (owner log, 2026-12-05), so no key or
-			// mouse event reached Input since task K. Input.Manager is in this module.
+			// mouse event reached Input since task TSK-602. Input.Manager is in this module.
 			(input as? Input.Manager)?.handle(event, in: bounds.size) ?? false
 		}
 

@@ -1,4 +1,4 @@
-// Tests of the Mac controller path (task WI, docs/ipados/TSK-610-mac-controllers.md): the
+// Tests of the Mac controller path (task TSK-610, docs/ipados/TSK-610-mac-controllers.md): the
 // GameController source on the Mac, the DualSense HID reports and the haptic audio.
 //
 // The runner lists these tests through `GameControllerTests.all` (the runner is not edited).

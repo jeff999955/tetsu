@@ -1,4 +1,4 @@
-// DualSense output over IOKit HID (task WI, decision D7): the 47-byte effect of
+// DualSense output over IOKit HID (task TSK-610, decision DEC-607): the 47-byte effect of
 // `Input.DualSenseEffect` in a USB or Bluetooth output report. GameController keeps the
 // input; this file opens the same device shared (not seized) and only writes reports.
 //
@@ -8,7 +8,7 @@
 // licence: "This software is provided 'as-is' ... Altered source versions must be plainly
 // marked as such". This is an altered Swift port.
 //
-// macOS only (docs/ipados/README.md, C4).
+// macOS only (docs/ipados/README.md, CON-604).
 
 import Foundation
 import GameController

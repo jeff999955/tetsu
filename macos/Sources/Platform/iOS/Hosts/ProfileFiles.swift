@@ -1,4 +1,4 @@
-// Profile import and export on iPadOS (docs/ipados/README.md, contract C7).
+// Profile import and export on iPadOS (docs/ipados/README.md, contract CON-607).
 //
 // The owner moves a registered PS5 from the Mac to the iPad with the profile that the Mac
 // app exports (Settings > Config > Export). Two ways in:

@@ -1,11 +1,11 @@
-# The SwiftUI app for macOS (plan docs/native-macos-ui/, contract C1) and for iPadOS
-# (plan docs/ipados/, contracts C1, C3, C4 and C9).
+# The SwiftUI app for macOS (plan docs/native-macos-ui/, contract CON-201) and for iPadOS
+# (plan docs/ipados/, contracts CON-601, CON-603, CON-604 and CON-609).
 #
 # Every target globs its folders, so adding a file never edits this file. Re-run the build
 # (CONFIGURE_DEPENDS) and a new file is picked up.
 #
 # Targets:
-#   CChiakiMetalRender  static C/Objective-C library, RenderMetal/ (docs/native-video/, C3)
+#   CChiakiMetalRender  static C/Objective-C library, RenderMetal/ (docs/native-video/, CON-403)
 #   ChiakiMacCore       static Swift library, Sources/{Core,Session,Input,Hosts,SettingsUI}
 #                       and Sources/Platform/macOS (macOS) or Sources/Platform/iOS (iOS)
 #   ChiakiMac           macOS only: the app bundle ChiakiMac.app, Sources/App
@@ -103,7 +103,7 @@ endfunction()
 # ChiakiMacCore: everything except the @main app
 # ---------------------------------------------------------------------------------------
 
-# Shared folders, plus the platform folder of this build (contract C4 of docs/ipados/)
+# Shared folders, plus the platform folder of this build (contract CON-604 of docs/ipados/)
 file(GLOB_RECURSE CHIAKI_MAC_CORE_SOURCES CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/Sources/Core/*.swift"
 	"${CMAKE_CURRENT_SOURCE_DIR}/Sources/Session/*.swift"
@@ -133,7 +133,7 @@ target_link_libraries(ChiakiMacCore PUBLIC
 	chiaki-lib
 	CChiakiMetalRender)
 if(IOS)
-	# speexdsp from cmake/Dependencies.cmake (contract C2)
+	# speexdsp from cmake/Dependencies.cmake (contract CON-602)
 	target_link_libraries(ChiakiMacCore PUBLIC SpeexDSP::SpeexDSP)
 else()
 	# speexdsp from Homebrew. The controllers and the sound use Apple frameworks (no SDL)
@@ -198,7 +198,7 @@ if(NOT IOS)
 endif()
 
 # ---------------------------------------------------------------------------------------
-# ChiakiPad.app (iOS, contract C3 of docs/ipados/README.md)
+# ChiakiPad.app (iOS, contract CON-603 of docs/ipados/README.md)
 # ---------------------------------------------------------------------------------------
 
 if(IOS)
@@ -265,7 +265,7 @@ if(IOS)
 endif()
 
 # ---------------------------------------------------------------------------------------
-# chiaki-macos-tests (contract C9: on macOS, and in the iOS Simulator with simctl spawn)
+# chiaki-macos-tests (contract CON-609: on macOS, and in the iOS Simulator with simctl spawn)
 # ---------------------------------------------------------------------------------------
 
 file(GLOB_RECURSE CHIAKI_MAC_TEST_SOURCES CONFIGURE_DEPENDS
@@ -280,7 +280,7 @@ target_link_libraries(chiaki-macos-tests PRIVATE ChiakiMacCore)
 if(IOS)
 	set(_chiaki_test_metal_resources "${CHIAKI_PAD_METALLIB}")
 	# Not $<TARGET_FILE_DIR>: with the Xcode generator it holds ${EFFECTIVE_PLATFORM_NAME},
-	# which VERBATIM escapes. The folder is the one of contract C1.
+	# which VERBATIM escapes. The folder is the one of contract CON-601.
 	set(_chiaki_test_metal_dir "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>-${CHIAKI_IOS_SDK}/metal")
 	add_dependencies(chiaki-macos-tests chiaki-pad-metal-resources)
 else()

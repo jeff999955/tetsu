@@ -4,7 +4,7 @@
  *
  * The shader gives R'G'B' in the transfer of the frame (BT.709/BT.1886 for SDR, PQ or HLG
  * for HDR). It applies no transfer function: the CAMetalLayer colour space tells macOS how to
- * show the values (VD6).
+ * show the values (DEC-406).
  */
 
 #include "metal_render_internal.h"

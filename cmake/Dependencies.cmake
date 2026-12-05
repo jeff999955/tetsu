@@ -43,7 +43,7 @@ function(chiaki_setup_dependencies)
 		target_include_directories(opus SYSTEM INTERFACE "$<BUILD_INTERFACE:${bridge}>")
 	endif()
 
-	# speexdsp for iOS only (contract C2 of docs/ipados/README.md); the Mac keeps Homebrew's
+	# speexdsp for iOS only (contract CON-602 of docs/ipados/README.md); the Mac keeps Homebrew's
 	# through pkg-config (root CMakeLists.txt). The release has no CMake build, so this
 	# file builds the library from its sources: the same files and defines as its
 	# configure with default options (floating point, smallft FFT, no SIMD).

@@ -1,11 +1,11 @@
-// The controller input through the GameController framework (task G, docs/ipados/README.md
-// C5). It builds on macOS and iOS: `Backends.makeInput` uses it on iOS, and wave 3 (task W)
+// The controller input through the GameController framework (task TSK-604, docs/ipados/README.md
+// CON-605). It builds on macOS and iOS: `Backends.makeInput` uses it on iOS, and wave 3
 // uses it on the Mac.
 //
 // The mapping follows the SDL path (Platform/macOS/Input/ControllerManager.swift) and SDL's
 // own GameController driver (SDL_mfijoystick.m), so lib/ gets the same values on both.
 // The Mac adds, behind `#if os(macOS)`: background events, buttons by position, the D-pad
-// touch mode and the factory `Input.makeMacControllerSource` (task WI).
+// touch mode and the factory `Input.makeMacControllerSource` (task TSK-610).
 
 import Foundation
 import GameController
@@ -217,7 +217,7 @@ extension Input {
 	/// DualSense is connected. GameController calls the handlers on the main queue
 	/// (`handlerQueue`). The state goes to `onStateChanged` only while a stream runs.
 	///
-	/// No controller combination opens the stream menu (D4, as on the Mac): all controller
+	/// No controller combination opens the stream menu (DEC-204, as on the Mac): all controller
 	/// input goes to the PlayStation. `streamMenuRequested` is for the stream view's gesture.
 	@MainActor
 	final class GameControllerSource: ControllerStateSource {
@@ -232,7 +232,7 @@ extension Input {
 		/// The Mac's D-pad touch mode (the SDL source has it too).
 		let dpadTouch = DpadTouchFilter()
 		/// False when `Input.Manager` wraps this source: the Manager runs the D-pad touch mode
-		/// once, after it merges the keyboard state (task WZ).
+		/// once, after it merges the keyboard state (task TSK-612).
 		var runsDpadTouch = true
 		#endif
 
@@ -384,8 +384,8 @@ extension Input {
 
 #if os(macOS)
 extension Input {
-	/// The Mac's controller source after task WZ: GameController input, and DualSense output
-	/// through IOKit HID and Core Audio (`MacControllerFeedback`). Task WZ calls it from
+	/// The Mac's controller source after task TSK-612: GameController input, and DualSense output
+	/// through IOKit HID and Core Audio (`MacControllerFeedback`). Task TSK-612 calls it from
 	/// `Backends.makeInput`. `runsDpadTouch` false: the caller runs the D-pad touch mode.
 	@MainActor
 	static func makeMacControllerSource(settings: SettingsStore, runsDpadTouch: Bool = true) -> GameControllerSource {

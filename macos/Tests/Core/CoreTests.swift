@@ -2,7 +2,7 @@ import Foundation
 import CChiaki
 @testable import ChiakiMacCore
 
-/// Tests of W0's Core: the settings defaults, the legacy settings import and the value encoding.
+/// Tests of TSK-201's Core: the settings defaults, the legacy settings import and the value encoding.
 enum CoreTests {
 	static let all: [TestCase] = [
 		TestCase("defaults match gui/src/settings.cpp", defaultsMatchQt),
@@ -65,7 +65,7 @@ enum CoreTests {
 			try expectEqual(s.sZoomFactor, -1)
 			try expectEqual(s.packetLossReportedMax, 0.05)
 			try expectEqual(s.wifiDroppedNotif, 3)
-			// Not Qt's default (false): task F of docs/native-video turns it on
+			// Not Qt's default (false): task TSK-406 of docs/native-video turns it on
 			try expectEqual(s.iDROnFECFailureEnabled, true)
 			s.setRawValue(false, "settings.idr_on_fec_failure")
 			try expectEqual(s.iDROnFECFailureEnabled, false)
@@ -286,7 +286,7 @@ enum CoreTests {
 		try expect(LibInfo.initialize())
 	}
 
-	// MARK: Shared helpers (task F2)
+	// MARK: Shared helpers (task TSK-208)
 
 	/// The name that SettingsUI writes for a key must give the same key in Input's map.
 	/// Modifier names ("Ctrl", "Meta", "Shift", "Alt") are not tested: Input maps only key

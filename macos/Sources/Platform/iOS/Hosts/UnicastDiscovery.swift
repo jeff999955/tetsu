@@ -1,4 +1,4 @@
-// Discovery without broadcast on iPadOS (docs/ipados/README.md, contract C6).
+// Discovery without broadcast on iPadOS (docs/ipados/README.md, contract CON-606).
 //
 // iPadOS gives an app UDP broadcast and multicast only with the Apple entitlement
 // com.apple.developer.networking.multicast. ChiakiPad does not have it. So discovery sends

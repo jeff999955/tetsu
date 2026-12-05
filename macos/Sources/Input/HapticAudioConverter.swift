@@ -1,5 +1,5 @@
 // The PS5's haptic stream as sound for the DualSense's channels 3 and 4: the remix and
-// resampler of task WI, moved unchanged from Platform/macOS/Input/HapticAudio.swift (task HP)
+// resampler of task TSK-610, moved unchanged from Platform/macOS/Input/HapticAudio.swift (task TSK-613)
 // so that the iOS haptic sound (`HapticAudioBus`) uses it too. Shared by macOS and iOS.
 
 import Foundation

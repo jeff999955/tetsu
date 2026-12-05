@@ -1,4 +1,4 @@
-// The life cycle of a stream on iPadOS (docs/ipados/README.md, risk R4) and the quit dialog.
+// The life cycle of a stream on iPadOS (docs/ipados/README.md, risk RSK-604) and the quit dialog.
 //
 // - iPadOS suspends an app in the background. The stream stops cleanly when the scene goes
 //   to the background; nothing reconnects by itself. The owner reconnects from the list.

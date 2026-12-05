@@ -1,4 +1,4 @@
-// The D-pad touch mode of the Mac (task WI): a shortcut switches the D-pad between buttons
+// The D-pad touch mode of the Mac (task TSK-610): a shortcut switches the D-pad between buttons
 // and touchpad swipes. The same rules as `Input.Manager.sendFeedbackState` of the SDL
 // source (streamsession.cpp SendFeedbackState and DpadSendFeedbackState).
 //

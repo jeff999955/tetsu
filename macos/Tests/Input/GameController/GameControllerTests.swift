@@ -1,4 +1,4 @@
-// Tests of the GameController input and feedback (task G, docs/ipados/README.md). No real
+// Tests of the GameController input and feedback (task TSK-604, docs/ipados/README.md). No real
 // controller and no haptic engine: they test the pure mapping, parsing and envelope code.
 
 import Foundation
@@ -275,7 +275,7 @@ enum GameControllerTests {
 		try expect(empty.left.isEmpty && empty.right.isEmpty)
 	}
 
-	// MARK: Haptic start rule (task HP)
+	// MARK: Haptic start rule (task TSK-613)
 
 	@MainActor
 	static func hapticStartGate() throws {
@@ -382,7 +382,7 @@ enum GameControllerTests {
 		try expect(engine.reset == nil, "stop clears the handlers")
 	}
 
-	// MARK: Haptic audio bus (task HP)
+	// MARK: Haptic audio bus (task TSK-613)
 
 	/// Reads `frames` frames of the bus into two float arrays (starting as 99).
 	static func readBus(_ bus: Input.HapticAudioBus, frames: Int) -> (Bool, [Float], [Float]) {
@@ -516,7 +516,7 @@ enum GameControllerTests {
 		try expect(on)
 		try expect(close(ch3[15], 0.5) && close(ch4[15], 0.25), "\(ch3[15]) \(ch4[15])")
 		try expectEqual(Array(ch3[16...]), [Float](repeating: 0, count: 16))
-		// The evidence line (task HP step 5): peaks, bus reads and frames, then reset
+		// The evidence line (task TSK-613 step 5): peaks, bus reads and frames, then reset
 		try expectEqual(bus.writtenFrames, 16)
 		try expectEqual(stream.takeHapticEvidence(busWritten: 16),
 			"Haptic sound: ch3/ch4 peak 0.500/0.250, bus reads 1, bus frames 16, bus frames written 16")

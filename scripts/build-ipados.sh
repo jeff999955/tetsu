@@ -1,7 +1,7 @@
 #!/bin/bash
 # Configure and build chiaki-ng for iPadOS (arm64) with the Xcode generator.
-# Contract C1 of docs/ipados/README.md. Task S writes it; task K extends it (ChiakiPad.app
-# and the iPadOS test runner, contracts C3 and C9).
+# Contract CON-601 of docs/ipados/README.md. Task TSK-601 writes it; task TSK-602 extends it (ChiakiPad.app
+# and the iPadOS test runner, contracts CON-603 and CON-609).
 #
 # Usage: scripts/build-ipados.sh [options]
 #   -b DIR    build directory (default: build-ipados, or build-ipados-sim with -s)

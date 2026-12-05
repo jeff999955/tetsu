@@ -1,4 +1,4 @@
-// Typed settings of SettingsStore (contract C3).
+// Typed settings of SettingsStore (contract CON-203).
 //
 // One property for each setting of gui/include/qmlsettings.h (and a few more of
 // gui/include/settings.h), with the Qt key and the default of gui/src/settings.cpp.
@@ -6,8 +6,8 @@
 // enum settings are their Qt strings, and some floats are strings with a fixed number of
 // decimals.
 //
-// Task X removed the settings of the old renderer and decoder. Their keys stay in the
-// domain, unused (VD9 of docs/native-video/README.md).
+// Task TSK-408 removed the settings of the old renderer and decoder. Their keys stay in the
+// domain, unused (DEC-409 of docs/native-video/README.md).
 //
 // Generated from a table of settings.cpp. To change a setting, keep this file consistent
 // with that table: the key, the type and the default.
@@ -54,7 +54,7 @@ extension SettingsStore {
 		"settings.audio_volume",
 		"settings.audio_in_device",
 		"settings.audio_out_device",
-		"settings.hw_decoder", // no property: kept so the import copies old values (VD9)
+		"settings.hw_decoder", // no property: kept so the import copies old values (DEC-409)
 		"settings.window_type",
 		"settings.custom_resolution_width",
 		"settings.custom_resolution_length",
@@ -333,7 +333,7 @@ extension SettingsStore {
 		set { write(newValue, "settings.dpad_touch_enabled") }
 	}
 
-	/// On by default (task F of docs/native-video; Qt: off). Without it a lost frame breaks the
+	/// On by default (task TSK-406 of docs/native-video; Qt: off). Without it a lost frame breaks the
 	/// picture until the PS5 sends a keyframe by itself. A stored value stays as it is.
 	public var iDROnFECFailureEnabled: Bool {
 		get { readBool("settings.idr_on_fec_failure", default: true) }

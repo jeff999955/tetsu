@@ -1,4 +1,4 @@
-// The input source of the app (contract C5): controllers, keyboard and mouse. The shared
+// The input source of the app (contract CON-205): controllers, keyboard and mouse. The shared
 // part: the log and the merge of controller states. The source itself is platform code:
 // `Input.GameControllerSource` in Input/GameController/ (both platforms), wrapped on macOS by
 // `Input.Manager` (Platform/macOS/Input/InputManager.swift) for the keyboard and mouse.
