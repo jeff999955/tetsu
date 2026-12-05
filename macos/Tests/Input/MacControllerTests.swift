@@ -188,6 +188,16 @@ enum MacControllerTests {
 			let openResult = IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone))
 			out(String(format: "HID: IOHIDDeviceOpen (not seized) 0x%08x", UInt32(bitPattern: openResult)))
 			guard openResult == kIOReturnSuccess else { continue }
+			// SDL reads the firmware version from feature report 0x20, bytes 44 and 45
+			var feature = [UInt8](repeating: 0, count: 64)
+			feature[0] = 0x20
+			var featureLength = feature.count
+			let getResult = feature.withUnsafeMutableBufferPointer {
+				IOHIDDeviceGetReport(device, kIOHIDReportTypeFeature, 0x20, $0.baseAddress!, &featureLength)
+			}
+			let firmware = featureLength >= 46 ? Int(feature[44]) | Int(feature[45]) << 8 : -1
+			out(String(format: "HID: IOHIDDeviceGetReport feature 0x20 0x%08x, %d bytes, firmware 0x%04x",
+				UInt32(bitPattern: getResult), featureLength, firmware))
 			let bluetooth = transport.lowercased().contains("bluetooth")
 			let report = rumbleZeroReport(bluetooth: bluetooth)
 			let setResult = report.withUnsafeBufferPointer {
