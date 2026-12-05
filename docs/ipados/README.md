@@ -256,6 +256,9 @@ Wave 2 test suites exist empty (`7d002cd8`): each task fills its own file, nobod
 - D7. Wave 3: if GameController's rumble, triggers or haptics are worse than today's on the
   Mac, the Mac sends the DualSense reports through **IOKit HID** and plays the haptic audio
   through **Core Audio**. No SDL (2026-12-05). WI's probe decides.
+- D8. **No iOS Simulator tests** (2026-12-05). After each merge: the Mac build and tests, and
+  the unsigned iPad device build. Device behaviour is the owner's check on the iPad. Task
+  files that still list a Simulator check: skip it.
 - Haptics fixes (task HP) come after W, on both platforms; HP starts from the current code,
   not from F2 (F2 commits only with the owner's yes).
 
