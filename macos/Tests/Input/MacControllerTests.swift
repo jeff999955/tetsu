@@ -8,6 +8,7 @@
 // GameController has the controller, and the Core Audio output devices.
 
 import Foundation
+import CChiaki
 import GameController
 import CoreHaptics
 #if os(macOS)
@@ -20,7 +21,312 @@ import CoreAudio
 enum MacControllerTests {
 	static let all: [TestCase] = [
 		TestCase("MacController: probe (CHIAKI_CONTROLLER_PROBE=1)", probe),
+		TestCase("MacController: HID report, USB framing", hidUSB),
+		TestCase("MacController: HID report, Bluetooth framing and CRC32 (SDL bytes)", hidBluetooth),
+		TestCase("MacController: HID firmware and device match", hidMatch),
+		TestCase("MacController: haptic audio remix and resampling", hapticRemix),
+		TestCase("MacController: haptic audio queue limit, newest wins", hapticQueue),
+		TestCase("MacController: haptic audio device choice", hapticDevice),
+		TestCase("MacController: fallback rules", fallbackRules),
+		TestCase("MacController: sink without a controller", sinkWithoutController),
+		TestCase("MacController: buttons by position", buttonsByPosition),
+		TestCase("MacController: D-pad touch mode", dpadTouch),
 	]
+
+	static func skipOnIOS() throws {
+		#if !os(macOS)
+		throw TestSkipped(reason: "the IOKit HID and Core Audio path is macOS only")
+		#endif
+	}
+
+	// MARK: - HID reports
+
+	#if os(macOS)
+	typealias Report = Input.DualSenseHIDReport
+
+	/// A rumble effect (left 0x80, right 0x40, firmware 0x0630) and a trigger effect
+	/// (left 0x21 with bytes 1...10, right 0x26 with bytes 0xA0...0xA9).
+	static func rumbleEffect() -> [UInt8] {
+		Input.DualSenseEffect.rumble(left: 0x80, right: 0x40, edge: false, firmware: 0x0630, intensity: 0)
+	}
+
+	static func triggerEffect() -> [UInt8] {
+		Input.DualSenseEffect.triggers(typeLeft: 0x21, left: Array(1...10), typeRight: 0x26,
+			right: Array(0xA0...0xA9), intensity: 0)
+	}
+
+	static func littleEndian(_ bytes: ArraySlice<UInt8>) -> UInt32 {
+		bytes.enumerated().reduce(0) { $0 | UInt32($1.element) << (8 * UInt32($1.offset)) }
+	}
+	#endif
+
+	@MainActor
+	static func hidUSB() throws {
+		try skipOnIOS()
+		#if os(macOS)
+		let rumble = Report.usb(rumbleEffect())
+		try expectEqual(rumble.count, 48)
+		try expectEqual(rumble[0], 0x02)
+		try expectEqual(Array(rumble[1...]), rumbleEffect(), "SDL: the effect at offset 1")
+		try expectEqual(rumble[1], 0x02, "enable bits 1")
+		try expectEqual(rumble[2], 0x40, "enable bits 2")
+		try expectEqual(rumble[3], 0x40, "right motor")
+		try expectEqual(rumble[4], 0x80, "left motor")
+		try expectEqual(rumble[39], 0x04, "enable bits 3: new rumble (firmware >= 0x0224)")
+		let trigger = Report.usb(triggerEffect())
+		try expectEqual(trigger.count, 48)
+		try expectEqual(trigger[1], 0x0C, "both triggers")
+		try expectEqual(trigger[11], 0x26, "right trigger type")
+		try expectEqual(Array(trigger[12...21]), Array(0xA0...0xA9))
+		try expectEqual(trigger[22], 0x21, "left trigger type")
+		try expectEqual(Array(trigger[23...32]), Array(1...10))
+		#endif
+	}
+
+	@MainActor
+	static func hidBluetooth() throws {
+		try skipOnIOS()
+		#if os(macOS)
+		try expectEqual(Report.crc32(Array("123456789".utf8)), 0xCBF4_3926, "the zlib check value")
+		// The CRCs were computed with Python's zlib.crc32 over 0xA2 and bytes 0...73 of the
+		// report that SDL's HIDAPI_DriverPS5_InternalSendJoystickEffect builds.
+		let cases: [([UInt8], UInt8, UInt32)] = [
+			(rumbleEffect(), 0, 0x10CB_B1F3),
+			(rumbleEffect(), 5, 0x4775_91BF),
+			(triggerEffect(), 0, 0x7A9A_5F92),
+			(triggerEffect(), 5, 0x2D24_7FDE),
+		]
+		for (effect, sequence, crc) in cases {
+			let r = Report.bluetooth(effect, sequence: sequence)
+			try expectEqual(r.count, 78)
+			try expectEqual(r[0], 0x31)
+			try expectEqual(r[1], sequence << 4, "sequence in the high nibble")
+			try expectEqual(r[2], 0x10, "tag")
+			try expectEqual(Array(r[3..<50]), effect, "the effect at offset 3")
+			try expectEqual(Array(r[50..<74]), [UInt8](repeating: 0, count: 24))
+			try expectEqual(littleEndian(r[74..<78]), crc, "CRC32, sequence \(sequence)")
+		}
+		// SDL sends sequence 0: the same bytes
+		try expectEqual(Report.bluetooth(rumbleEffect(), sequence: 16)[1], 0, "the sequence wraps at 16")
+		#endif
+	}
+
+	@MainActor
+	static func hidMatch() throws {
+		try skipOnIOS()
+		#if os(macOS)
+		var feature = [UInt8](repeating: 0, count: 64)
+		feature[0] = 0x20
+		feature[44] = 0x30
+		feature[45] = 0x06
+		try expectEqual(Report.firmware(fromFeatureReport: feature), 0x0630)
+		try expectEqual(Report.firmware(fromFeatureReport: Array(feature.prefix(45))), 0, "too short: 0")
+
+		typealias C = Input.DualSenseHIDCandidate
+		let usb = C(productID: 0x0CE6, locationID: 0x0200, transport: "USB")
+		let bt = C(productID: 0x0CE6, locationID: 0x0100, transport: "Bluetooth")
+		let edge = C(productID: 0x0DF2, locationID: 0x0300, transport: "USB")
+		let match = Input.DualSenseHIDMatch.match
+		try expect(match(false, 0, 1, [usb]) == usb, "one candidate")
+		try expect(match(false, 0, 1, [usb, edge]) == usb, "one of the kind")
+		try expect(match(true, 0, 1, [usb, edge]) == edge, "the Edge")
+		try expect(match(false, 0, 2, [usb, bt]) == bt, "two: location order")
+		try expect(match(false, 1, 2, [usb, bt]) == usb, "two: location order")
+		try expect(match(false, 0, 3, [usb, bt]) == nil, "counts differ: GameController")
+		try expect(match(false, 0, 1, []) == nil, "none")
+		try expect(match(true, 0, 1, [usb]) == nil, "no Edge")
+		#endif
+	}
+
+	// MARK: - Haptic audio
+
+	@MainActor
+	static func hapticRemix() throws {
+		try skipOnIOS()
+		#if os(macOS)
+		var converter = Input.HapticAudioConverter()
+		let input: [Int16] = [1600, -3200, 1600, -3200]
+		let out = input.withUnsafeBufferPointer { converter.convert($0, scale: 1) }
+		try expectEqual(out.count, 2 * 16 * 4, "16 frames of 4 channels per input frame")
+		for f in 0..<32 {
+			try expectEqual(out[4 * f], 0, "channel 1 silent")
+			try expectEqual(out[4 * f + 1], 0, "channel 2 silent")
+		}
+		// From the previous frame (0) up to the first frame, then flat
+		try expectEqual(out[2], 100)
+		try expectEqual(out[3], -200)
+		try expectEqual(out[4 * 15 + 2], 1600)
+		try expectEqual(out[4 * 15 + 3], -3200)
+		try expectEqual(out[4 * 31 + 2], 1600)
+		try expectEqual(out[4 * 31 + 3], -3200)
+		// The next packet starts from the last frame: flat
+		let next = input.withUnsafeBufferPointer { converter.convert($0, scale: 1) }
+		try expectEqual(next[2], 1600)
+		// The haptic override scales and clamps
+		var scaled = Input.HapticAudioConverter()
+		let loud: [Int16] = [20000, -20000]
+		let big = loud.withUnsafeBufferPointer { scaled.convert($0, scale: 2) }
+		try expectEqual(big[4 * 15 + 2], Int16.max)
+		try expectEqual(big[4 * 15 + 3], Int16.min)
+		var half = Input.HapticAudioConverter()
+		let small = loud.withUnsafeBufferPointer { half.convert($0, scale: 0.5) }
+		try expectEqual(small[4 * 15 + 2], 10000)
+		#endif
+	}
+
+	@MainActor
+	static func hapticQueue() throws {
+		try skipOnIOS()
+		#if os(macOS)
+		try expectEqual(Input.HapticAudioQueue.defaultLimit, 11520, "60 ms of 4-channel 48 kHz, as SDL")
+		var queue = Input.HapticAudioQueue(limit: 10)
+		queue.push([1, 2, 3, 4, 5, 6])
+		queue.push([7, 8, 9, 10, 11, 12]) // 6 waiting, not over the limit: append
+		try expectEqual(queue.count, 12)
+		queue.push([13, 14]) // 12 waiting, over the limit: the old ones go
+		try expectEqual(queue.count, 2)
+		var out = [Int16](repeating: -1, count: 4)
+		let n = out.withUnsafeMutableBufferPointer { queue.pop(into: $0) }
+		try expectEqual(n, 2)
+		try expectEqual(out, [13, 14, 0, 0], "the newest, then silence")
+		try expectEqual(queue.count, 0)
+		// Partial reads keep the order
+		queue.push([1, 2, 3])
+		var two = [Int16](repeating: 0, count: 2)
+		_ = two.withUnsafeMutableBufferPointer { queue.pop(into: $0) }
+		try expectEqual(two, [1, 2])
+		queue.push([4])
+		_ = two.withUnsafeMutableBufferPointer { queue.pop(into: $0) }
+		try expectEqual(two, [3, 4])
+		#endif
+	}
+
+	@MainActor
+	static func hapticDevice() throws {
+		try skipOnIOS()
+		#if os(macOS)
+		typealias D = Input.AudioOutputInfo
+		let speakers = D(id: 1, name: "MacBook Pro Speakers", channels: 2)
+		let stereo = D(id: 2, name: "DualSense Wireless Controller", channels: 2)
+		let quad = D(id: 3, name: "DualSense Wireless Controller", channels: 4)
+		let needle = Input.Feedback.dualSenseAudioNeedle
+		try expect(Input.HapticAudioDevices.pick([speakers, stereo, quad], needle: needle) == quad, "4 channels first")
+		try expect(Input.HapticAudioDevices.pick([speakers, stereo], needle: needle) == stereo, "else the first by name")
+		try expect(Input.HapticAudioDevices.pick([speakers], needle: needle) == nil, "none")
+		#endif
+	}
+
+	// MARK: - Rules
+
+	@MainActor
+	static func fallbackRules() throws {
+		try skipOnIOS()
+		#if os(macOS)
+		typealias R = Input.MacFeedbackRules
+		try expectEqual(R.outputRoute(isDualSense: true, hidOpen: true), .hid)
+		try expectEqual(R.outputRoute(isDualSense: true, hidOpen: false), .gameController, "HID failed")
+		try expectEqual(R.outputRoute(isDualSense: false, hidOpen: false), .gameController, "other controllers")
+		try expectEqual(R.outputRoute(isDualSense: false, hidOpen: true), .gameController)
+
+		try expectEqual(R.hapticsRoute(active: true, audioOpen: true, intensity: .off, hasRumbleTarget: true), .audio,
+			"the audio device wins, whatever the intensity")
+		try expectEqual(R.hapticsRoute(active: true, audioOpen: false, intensity: .normal, hasRumbleTarget: true), .rumble,
+			"Bluetooth: haptics to rumble")
+		try expectEqual(R.hapticsRoute(active: true, audioOpen: false, intensity: .off, hasRumbleTarget: true), .drop,
+			"Rumble haptics intensity Off")
+		try expectEqual(R.hapticsRoute(active: true, audioOpen: false, intensity: .strong, hasRumbleTarget: false), .drop,
+			"no controller")
+		try expectEqual(R.hapticsRoute(active: false, audioOpen: true, intensity: .normal, hasRumbleTarget: true), .drop,
+			"no stream")
+
+		try expect(R.mayRetryHaptics(isDualSense: true, isBluetooth: false, attempt: 0), "USB: retry")
+		try expect(R.mayRetryHaptics(isDualSense: true, isBluetooth: false, attempt: 6), "the last delay")
+		try expect(!R.mayRetryHaptics(isDualSense: true, isBluetooth: false, attempt: 7), "the delays are used up")
+		try expect(!R.mayRetryHaptics(isDualSense: true, isBluetooth: true, attempt: 0), "Bluetooth: no audio device")
+		try expect(!R.mayRetryHaptics(isDualSense: false, isBluetooth: false, attempt: 0), "no DualSense")
+		try expectEqual(Input.Feedback.retryDelaysMs, [500, 1000, 1000, 2000, 2000, 4000, 4000])
+		#endif
+	}
+
+	/// No controller attached and no stream: nothing is sent and nothing crashes.
+	@MainActor
+	static func sinkWithoutController() throws {
+		try skipOnIOS()
+		#if os(macOS)
+		// No GameControllerSource here: it would pick a connected controller.
+		let sink = Input.MacControllerFeedback()
+		sink.attach(nil)
+		sink.rumble(left: 255, right: 255)
+		sink.triggerEffects(Input.MacControllerFeedback.triggersOff)
+		let samples: [Int16] = [1000, 1000, 2000, 2000]
+		samples.withUnsafeBufferPointer { sink.haptics($0) }
+		try expect(!sink.isActive)
+		try expect(sink.hid == nil)
+		try expect(!sink.hapticAudio.isOpen)
+		#endif
+	}
+
+	// MARK: - Source rules (both platforms)
+
+	@MainActor
+	static func buttonsByPosition() throws {
+		var s = GameControllerTests.Snapshot()
+		s.cross = true // GameController buttonA: the button labelled A
+		s.square = true // buttonX
+		var labels = s
+		Input.applyButtonsByPosition(&labels, productCategory: "Switch Pro Controller", byPosition: false)
+		try expect(labels == s, "labels (default): unchanged")
+		var position = s
+		Input.applyButtonsByPosition(&position, productCategory: "Switch Pro Controller", byPosition: true)
+		try expect(position.circle && !position.cross, "A (east) is Circle")
+		try expect(position.triangle && !position.square, "X (north) is Triangle")
+		var pair = s
+		Input.applyButtonsByPosition(&pair, productCategory: "Nintendo Switch Joy-Con (L/R)", byPosition: true)
+		try expect(pair.circle && !pair.cross, "Joy-Con pair")
+		var ds = s
+		Input.applyButtonsByPosition(&ds, productCategory: "DualSense", byPosition: true)
+		try expect(ds == s, "a PlayStation pad does not change")
+	}
+
+	@MainActor
+	static func dpadTouch() throws {
+		let right = CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT.rawValue
+		let l1 = CHIAKI_CONTROLLER_BUTTON_L1.rawValue
+		let r1 = CHIAKI_CONTROLLER_BUTTON_R1.rawValue
+		try expectEqual(Input.DpadTouchFilter.shortcutMask(5), UInt32(1) << 4)
+		try expectEqual(Input.DpadTouchFilter.shortcutMask(0), 0)
+		let filter = Input.DpadTouchFilter()
+		defer { filter.reset() }
+		// A shortcut setting is the 1-based bit index of the button
+		let l1Index = l1.trailingZeroBitCount + 1, r1Index = r1.trailingZeroBitCount + 1
+		try expectEqual(Input.DpadTouchFilter.shortcutMask(l1Index), l1)
+		try expectEqual(Input.DpadTouchFilter.shortcutMask(r1Index), r1)
+		filter.configure(enabled: true, increment: 30, shortcuts: [l1Index, r1Index, 0, 0])
+		var state = Input.idleState()
+		state.buttons = right
+		var out = filter.apply(state)
+		try expectEqual(out.buttons, right, "regular D-pad first")
+		try expectEqual(out.touches.0.id, -1)
+		state.buttons = l1 | r1
+		_ = filter.apply(state)
+		try expect(!filter.isRegular, "the shortcut switches to touch mode")
+		state.buttons = l1 | r1
+		_ = filter.apply(state)
+		try expect(!filter.isRegular, "held: no second switch")
+		state.buttons = right
+		out = filter.apply(state)
+		try expectEqual(out.buttons & right, 0, "the D-pad becomes a touch")
+		try expect(out.touches.0.id >= 0, "a finger is down")
+		try expectEqual(out.touches.0.x, UInt16(Input.controllerTouchpadMaxX), "starts at the right edge")
+		// Off: the D-pad stays a D-pad
+		let off = Input.DpadTouchFilter()
+		off.configure(enabled: false, increment: 30, shortcuts: [l1Index, r1Index, 0, 0])
+		state.buttons = l1 | r1
+		_ = off.apply(state)
+		state.buttons = right
+		try expectEqual(off.apply(state).buttons, right)
+		off.reset()
+	}
 
 	// MARK: - Probe
 
