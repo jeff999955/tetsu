@@ -3,6 +3,9 @@
 #
 # Usage: scripts/release-ipados.sh [options]
 #   -a        make the ad-hoc .ipa instead of the unsigned one. Needs CHIAKI_IOS_TEAM.
+#   -m URL    with -a: also write manifest.plist and install.html for an itms-services://
+#             install link (scripts/ipados/make-manifest.sh). URL is the https:// folder where
+#             the owner uploads the .ipa and both files. The script publishes nothing.
 #   -c        clean: delete the build folder first (a full build from zero)
 #   -h        help
 #
@@ -17,6 +20,7 @@
 #   archived app, xcodebuild -exportArchive with scripts/ipados/ExportOptions-adhoc.plist plus
 #   teamID from CHIAKI_IOS_TEAM (the export signs the app again).
 #   Output:       build-release-ios-adhoc/Tetsu-<version>-adhoc.ipa
+#                 build-release-ios-adhoc/manifest.plist and install.html (with -m)
 #
 # Rules (CON-706):
 #   - The script refuses a git tree with uncommitted changes to tracked files.
@@ -28,12 +32,14 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 clean=0
 adhoc=0
+manifest_url=""
 
-while getopts "ach" opt; do
+while getopts "acm:h" opt; do
 	case "$opt" in
 		a) adhoc=1 ;;
+		m) manifest_url="$OPTARG" ;;
 		c) clean=1 ;;
-		h) sed -n '2,25p' "$0"; exit 0 ;;
+		h) sed -n '2,29p' "$0"; exit 0 ;;
 		*) exit 2 ;;
 	esac
 done
@@ -45,6 +51,10 @@ die() { echo "error: $*" >&2; exit 1; }
 team="${CHIAKI_IOS_TEAM:-}"
 if (( adhoc )) && [[ -z "$team" ]]; then
 	die "-a (ad-hoc .ipa) needs CHIAKI_IOS_TEAM=<team id> of a paid Apple Developer team; nothing was built"
+fi
+if [[ -n "$manifest_url" ]]; then
+	(( adhoc )) || die "-m (install page) is for the ad-hoc .ipa only: add -a"
+	[[ "$manifest_url" == https://?* ]] || die "-m needs an https:// URL (iPadOS installs only over HTTPS): $manifest_url"
 fi
 for tool in git plutil ditto shasum xcodebuild; do
 	command -v "$tool" >/dev/null || die "$tool not found"
@@ -144,3 +154,8 @@ exported="$(find "$export_dir" -maxdepth 1 -name '*.ipa' | head -1)"
 ipa="$build_dir/Tetsu-$version-adhoc.ipa"
 mv -f "$exported" "$ipa"
 print_result "$ipa"
+
+if [[ -n "$manifest_url" ]]; then
+	echo
+	"$root/scripts/ipados/make-manifest.sh" "$manifest_url" "$ipa" "$build_dir"
+fi
