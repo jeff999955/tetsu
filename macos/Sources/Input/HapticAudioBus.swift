@@ -50,6 +50,8 @@ extension Input {
 		private var rumbleRight: Float = 0
 		/// Counts the frames dropped by a full ring or the latency limit.
 		private var dropped = 0
+		/// Counts the frames written by `push` (the evidence log, task HP step 5).
+		private var written = 0
 		// Writer only:
 		private var converter = HapticAudioConverter()
 		// Reader only:
@@ -74,6 +76,9 @@ extension Input {
 
 		/// Frames dropped so far by a full ring or the latency limit (tests).
 		var droppedFrames: Int { lock.withLockUnchecked { dropped } }
+
+		/// Frames written so far by `push` (tests and the evidence log).
+		var writtenFrames: Int { lock.withLockUnchecked { written } }
 
 		/// The output starts (true) or stops (false) playing the haptic sound. Clears the
 		/// ring and the rumble. Posts `activeChanged` if the value changes.
@@ -120,6 +125,7 @@ extension Input {
 						ring[2 * at + 1] = q[f * channels + 3]
 						count += 1
 					}
+					written += frames
 				}
 			}
 		}
@@ -138,6 +144,11 @@ extension Input {
 		/// waits for the lock: a busy lock gives silence. Returns true if the output is not
 		/// silent.
 		func read(ch3: UnsafeMutablePointer<Float>, ch4: UnsafeMutablePointer<Float>, frames: Int) -> Bool {
+			readCounted(ch3: ch3, ch4: ch4, frames: frames).sound
+		}
+
+		/// As `read`, and also returns the haptic frames that came from the ring.
+		func readCounted(ch3: UnsafeMutablePointer<Float>, ch4: UnsafeMutablePointer<Float>, frames: Int) -> (sound: Bool, frames: Int) {
 			var got = 0
 			var left: Float = 0, right: Float = 0
 			let locked: Bool? = lock.withLockIfAvailableUnchecked {
@@ -165,9 +176,9 @@ extension Input {
 				ch3[i] = 0
 				ch4[i] = 0
 			}
-			guard locked == true else { return false }
+			guard locked == true else { return (false, 0) }
 			let rumble = Self.addRumble(ch3: ch3, ch4: ch4, frames: frames, left: left, right: right, phase: &rumblePhase)
-			return got > 0 || rumble
+			return (got > 0 || rumble, got)
 		}
 
 		/// Adds the rumble tone (pure, tested): a `rumbleFrequency` sine at 48 kHz, amplitude
