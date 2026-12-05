@@ -223,13 +223,38 @@ extension Input {
 		@MainActor private var lastEffects: TriggerEffects?
 		@MainActor private var loggedTriggerKinds: Set<UInt8> = []
 		@MainActor private var loggedLightBar = false
+		#if os(iOS)
+		/// The haptic sound path (task HP): the iOS output plays the haptics on the
+		/// DualSense's channels 3 and 4. While it is active, Core Haptics stays off.
+		private let hapticBus = HapticAudioBus.shared
+		private var busObserver: (any NSObjectProtocol)?
+		#endif
 
-		init() {}
+		init() {
+			#if os(iOS)
+			busObserver = NotificationCenter.default.addObserver(forName: HapticAudioBus.activeChanged,
+				object: hapticBus, queue: .main) { [weak self] _ in
+				MainActor.assumeIsolated { self?.hapticSoundChanged() }
+			}
+			#endif
+		}
+
+		deinit {
+			#if os(iOS)
+			if let busObserver { NotificationCenter.default.removeObserver(busObserver) }
+			#endif
+		}
 
 		// MARK: ControllerFeedbackSink
 
 		/// `left` is the large (low-frequency) motor: the left handle. `right`: the right one.
 		@MainActor func rumble(left: UInt8, right: UInt8) {
+			#if os(iOS)
+			if hapticBus.isActive {
+				hapticBus.setRumble(left: left, right: right)
+				return
+			}
+			#endif
 			let levels = [Float(left) / 255, Float(right) / 255]
 			queue.async { [self] in
 				for (i, channel) in channels.enumerated() {
@@ -250,6 +275,13 @@ extension Input {
 			let isActive = active, gain = gain
 			lock.unlock()
 			guard isActive else { return }
+			#if os(iOS)
+			// The haptic sound: the haptic override scales it, the volume does not
+			if hapticBus.isActive {
+				hapticBus.push(samples, scale: Double(gain))
+				return
+			}
+			#endif
 			let levels = HapticEnvelope.levels(samples, gain: gain)
 			let duration = Double(samples.count / 2) / HapticEnvelope.sampleRate
 			queue.async { [self] in
@@ -286,6 +318,9 @@ extension Input {
 			lock.lock()
 			active = false
 			lock.unlock()
+			#if os(iOS)
+			hapticBus.setRumble(left: 0, right: 0)
+			#endif
 			lastEffects = nil
 			if let ds = controller?.extendedGamepad as? GCDualSenseGamepad {
 				ds.leftTrigger.setModeOff()
@@ -302,10 +337,29 @@ extension Input {
 			lock.withLock { active }
 		}
 
+		#if os(iOS)
+		/// The iOS output started or stopped the haptic sound (main queue).
+		@MainActor private func hapticSoundChanged() {
+			guard isActive else { return }
+			if hapticBus.isActive {
+				Input.log.info("GameController: haptic sound on the DualSense's channels 3 and 4; Core Haptics off")
+			} else {
+				Input.log.info("GameController: haptic sound stopped; Core Haptics on")
+			}
+			makeChannels()
+		}
+		#endif
+
 		/// One engine per handle, or one for the whole controller if it has no handles.
+		/// None while the haptic sound runs (iOS).
 		@MainActor private func makeChannels() {
 			var engines: [CHHapticEngine] = []
-			if let haptics = controller?.haptics {
+			#if os(iOS)
+			let hapticSound = hapticBus.isActive
+			#else
+			let hapticSound = false
+			#endif
+			if !hapticSound, let haptics = controller?.haptics {
 				let localities: [GCHapticsLocality] =
 					haptics.supportedLocalities.contains(.leftHandle) && haptics.supportedLocalities.contains(.rightHandle)
 					? [.leftHandle, .rightHandle] : [.default]
