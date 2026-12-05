@@ -189,11 +189,13 @@ extension SettingsUI {
 		/// `temperature_matrix` in post.c moves the white point to 6500 + 3500 · t K.
 		static let kelvinPerStoredUnit = 3500.0
 
-		/// VD7: MetalFX spatial is the default, MPS Lanczos the second choice.
+		/// VD7: MetalFX spatial is the default, MPS Lanczos the second choice. VideoToolbox
+		/// Super Resolution (docs/super-resolution/) falls back to MetalFX when it cannot run.
 		static let upscalers: [Choice<SettingsStore.MetalUpscaler>] = [
 			Choice(value: .metalfx, label: "MetalFX Spatial"),
 			Choice(value: .lanczos, label: "Lanczos"),
 			Choice(value: .bilinear, label: "Bilinear"),
+			Choice(value: .vtSuperResolution, label: "VideoToolbox Super Resolution"),
 		]
 		static let downscalers: [Choice<SettingsStore.MetalDownscaler>] = [
 			Choice(value: .lanczos, label: "Lanczos"),

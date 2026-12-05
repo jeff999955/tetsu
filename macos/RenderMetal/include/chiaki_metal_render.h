@@ -31,7 +31,10 @@ typedef enum chiaki_mtl_upscaler_t
 {
 	CHIAKI_MTL_UPSCALER_METALFX = 0,  /* MetalFX spatial scaler (default, VD7) */
 	CHIAKI_MTL_UPSCALER_LANCZOS = 1,  /* MPSImageLanczosScale */
-	CHIAKI_MTL_UPSCALER_BILINEAR = 2
+	CHIAKI_MTL_UPSCALER_BILINEAR = 2,
+	/* VideoToolbox ML super resolution on the decoded frame (VTLowLatencySuperResolutionScaler,
+	 * docs/super-resolution/), then MetalFX for the rest. MetalFX when it cannot run. */
+	CHIAKI_MTL_UPSCALER_VT_SUPER_RESOLUTION = 3
 } ChiakiMtlUpscaler;
 
 typedef enum chiaki_mtl_downscaler_t
