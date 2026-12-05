@@ -17,6 +17,7 @@ enum CoreTests {
 		TestCase("arrays: write and read back", arraysRoundTrip),
 		TestCase("suite from CHIAKI_MAC_SETTINGS_SUITE", suiteFromEnvironment),
 		TestCase("lib/ links: version and error string", libLinks),
+		TestCase("versions: Tetsu 1.0.0, lib/ 1.10.1 (CON-703)", versions),
 		TestCase("key names: each captured name maps back to its key", keyNamesRoundTrip),
 		TestCase("key names: each default key maps to its button", keyNamesDefaults),
 		TestCase("log folder: Application Support/ChiakiMac/log", logDirectoryPath),
@@ -284,6 +285,12 @@ enum CoreTests {
 		try expect(!LibInfo.version.isEmpty)
 		try expectEqual(LibInfo.successString, "Success")
 		try expect(LibInfo.initialize())
+	}
+
+	/// The app has its own version (DEC-707); lib/ keeps CHIAKI_VERSION.
+	static func versions() throws {
+		try expectEqual(LibInfo.appVersion, "1.0.0")
+		try expectEqual(LibInfo.version, "1.10.1")
 	}
 
 	// MARK: Shared helpers (task TSK-208)

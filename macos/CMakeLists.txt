@@ -73,7 +73,11 @@ if(_chiaki_mac_gen_idx LESS 0 OR (_chiaki_mac_src_idx GREATER_EQUAL 0 AND _chiak
 		"before the generated one (include order: ${_chiaki_mac_lib_includes})")
 endif()
 
-# Version header for the Swift side (CHIAKI_VERSION as a Swift String constant)
+# The version of the app Tetsu (docs/distribution/README.md, CON-703 and DEC-707). It goes into
+# both bundle version keys. lib/ keeps its own CHIAKI_VERSION (the root CMakeLists.txt).
+set(TETSU_VERSION "1.0.0")
+
+# Version header for the Swift side (CHIAKI_VERSION and TETSU_VERSION as Swift String constants)
 set(CHIAKI_MAC_GENERATED_INCLUDE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${CHIAKI_MAC_GENERATED_INCLUDE}")
 file(CONFIGURE OUTPUT "${CHIAKI_MAC_GENERATED_INCLUDE}/chiaki_mac_version.h" CONTENT
@@ -81,6 +85,7 @@ file(CONFIGURE OUTPUT "${CHIAKI_MAC_GENERATED_INCLUDE}/chiaki_mac_version.h" CON
 #ifndef CHIAKI_MAC_VERSION_H
 #define CHIAKI_MAC_VERSION_H
 #define CHIAKI_VERSION \"${CHIAKI_VERSION}\"
+#define TETSU_VERSION \"${TETSU_VERSION}\"
 #endif
 ")
 
@@ -168,8 +173,8 @@ if(NOT IOS)
 		MACOSX_BUNDLE_BUNDLE_NAME Tetsu
 		MACOSX_BUNDLE_GUI_IDENTIFIER com.yangchetseng.tetsu
 		XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER com.yangchetseng.tetsu
-		MACOSX_BUNDLE_BUNDLE_VERSION ${CHIAKI_VERSION}
-		MACOSX_BUNDLE_SHORT_VERSION_STRING ${CHIAKI_VERSION})
+		MACOSX_BUNDLE_BUNDLE_VERSION ${TETSU_VERSION}
+		MACOSX_BUNDLE_SHORT_VERSION_STRING ${TETSU_VERSION})
 
 	# The Metal renderer's shaders (a .metallib, or .metal sources without the Metal Toolchain)
 	# go to Contents/Resources/metal. RenderMetal/CMakeLists.txt lists them in
@@ -260,8 +265,8 @@ if(IOS)
 		MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/ipados/Info.plist.in"
 		MACOSX_BUNDLE_BUNDLE_NAME Tetsu
 		MACOSX_BUNDLE_GUI_IDENTIFIER "${CHIAKI_PAD_BUNDLE_ID}"
-		MACOSX_BUNDLE_BUNDLE_VERSION ${CHIAKI_VERSION}
-		MACOSX_BUNDLE_SHORT_VERSION_STRING ${CHIAKI_VERSION}
+		MACOSX_BUNDLE_BUNDLE_VERSION ${TETSU_VERSION}
+		MACOSX_BUNDLE_SHORT_VERSION_STRING ${TETSU_VERSION}
 		XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "${CHIAKI_PAD_BUNDLE_ID}"
 		# iPad only (S-report §5.7: the device family is a build setting, not a plist key)
 		XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "2"
