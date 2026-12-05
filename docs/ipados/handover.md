@@ -17,7 +17,7 @@ coordinator merges back. One PR to `apple-fork` at the end.
 | FI (Mac frame interpolation) | **Archived, not merged** (owner, 2026-12-05). Branch `macos/frame-interpolation` (`f57b8073`), worktree `../chiaki-ng-wsFI`. Metal Renderer Settings > Motion > Frame Interpolation: Off, Apple (VideoToolbox `VTLowLatencyFrameInterpolation`) or Image-based (Metal compute shaders, bilateral motion search). A middle frame between two stream frames: 60 fps shows as 120 fps; adds half a frame of latency plus the compute time. Metal: 2.0 ms GPU at 1080p in the test, 4.2 to 4.5 ms in the owner's HDR stream. VideoToolbox: about 10 ms at 1080p (up to 24 ms), 8-bit 420v only, 1280x720 to 1920x1080; on the synthetic test frames not better than Metal. The first version crashed the stream: a trailing `bool` in `ChiakiMtlRenderParams` gave tail padding that SwiftUI misread; fixed with an `int32_t` field and a layout test. To take it up: merge `plan/ipados` into it first (SR changes the same renderer files). Details: the branch's `docs/frame-interpolation/`. |
 | F3 (hide iPad-less settings, D4) | Done, merged `018701e1`. Mac `121 of 121` (takion passed on an idle Mac), `103 of 103 macOS tests passed`; Simulator `116 of 116`, `100 of 100 iPadOS`. Owner checks the Video tab on the iPad. |
 | Owner test | **Passed** (2026-12-05): every CHECKLIST line but 3.4 (iPadOS 27) and 3.6 (not built, O1). Xcode project `build-ipados/chiaki.xcodeproj` (team `QWCUV5PRFR`), scheme `ChiakiPad`. Checklist `CHECKLIST.md`. |
-| W (Mac switch, SDL2 out) | Not written. After the owner's iPad checklist. |
+| W (Mac switch, SDL2 out) | Split (2026-12-05): WI and WA in parallel, then WZ, then HP (haptics). Owner decisions D6 (mapping screen goes) and D7 (raw HID and Core Audio, no SDL). |
 
 Counts at `7e07a874` (all four merged). Coordinator builds: `build-ipad-mac`, `build-ipad-sim` with Simulator `chiaki-int`, `build-ipad-ios`.
 - Mac app tests: `103 of 103 macOS tests passed`, `7 tests skipped on macOS` (V 2, H 5: iOS only).
@@ -49,7 +49,7 @@ check 2.2. Still open: O5 (contract record), O6 (Mac takion flakiness), O7.
   screen's EDR headroom (`chiaki_mtl_output_describe`). Confirm.
 - O4. No effect on iOS: vsync, hide cursor, double-click full screen, start full screen. The
   stream view always fills the screen.
-- O5. Contract drift to record in C5: A's microphone blocks are `bufferSize/4` frames (as SDL);
+- O5. Done (2026-12-05, README §5 C5 updated). Was: contract drift to record in C5: A's microphone blocks are `bufferSize/4` frames (as SDL);
   at volume 0 the output writes nothing and calls no `echo` (as SDL). H's iOS helpers
   `PadLifecycle.swift`, `ProfileFiles.swift` live in `Platform/iOS/Hosts/`. H uses
   `UIRequiresFullScreen` (deprecated) to get landscape.

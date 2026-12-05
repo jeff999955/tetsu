@@ -54,7 +54,10 @@ reuses the SwiftUI app in `macos/`. New UI design is out of scope.
 | 2 | **G: GameController input and feedback** | [G-gamecontroller.md](G-gamecontroller.md) | `ipados/gamecontroller` | `macos/Sources/Input/GameController/**`, its tests |
 | 2 | **A: AVAudioEngine sound and microphone** | [A-avaudio.md](A-avaudio.md) | `ipados/avaudio` | `macos/Sources/Session/AVAudio/**`, its tests |
 | 2 | **H: iPad app flows** | [H-app-flows.md](H-app-flows.md) | `ipados/app-flows` | `macos/Sources/AppPad/**`, `macos/Sources/Platform/iOS/Hosts/**` |
-| 3 | **W: macOS moves to GameController and AVAudioEngine; SDL2 leaves** | written after the owner's iPad test | `ipados/mac-switch` | per the task file |
+| 3 | **WI: Mac controllers on GameController, DualSense output over raw HID** | [WI-mac-controllers.md](WI-mac-controllers.md) | `ipados/mac-controllers` | see the task file |
+| 3 | **WA: Mac sound and microphone on AVAudioEngine, with device choice** | [WA-mac-audio.md](WA-mac-audio.md) | `ipados/mac-audio` | see the task file |
+| 3b | **WZ: the Mac switches over; SDL2 leaves** (`Backends`, `AppModel`, Settings, CMake, scripts) | written after WI and WA are merged | `ipados/mac-switch` | per the task file |
+| 3c | **HP: haptics fixes on both platforms** | written after the owner tests WZ | `ipados/haptics-fix` | per the task file |
 
 S and K run alone, in order. V, G, A and H run in parallel. The coordinator writes their task
 files after K is merged, from K's real contract. W runs after the owner accepts the iPad.
@@ -152,7 +155,10 @@ this version only. A change to a name here is a contract change: stop and report
   - `ControllerStateSource` (both): `onStateChanged`, `feedback`, `streamMenuRequested`,
     `setStreaming(_:isPS5:)`.
   - `KeyboardMouseEventHandling` (macOS only): `handle(_ event: NSEvent, in viewSize: CGSize)
-    -> Bool`. `Input.Manager` conforms. The macOS stream view asks with `as?`.
+    -> Bool`. `Input.Manager` conforms. The macOS stream view casts `input` to
+    `Input.Manager` (not `as? KeyboardMouseEventHandling`: that run-time cast failed in the
+    app, so keys and mouse were dead from K to `287b5347`; cause not found). Command+O and
+    Control+O go through an app-level key monitor of the stream view.
   - `ControllerFeedbackSink`: unchanged. G implements both protocols in
     `Input/GameController/`: `Input.GameControllerSource` (`init(settings:)`) and
     `Input.GameControllerFeedback` (`init()`). K's stubs log "not implemented".
@@ -168,7 +174,11 @@ this version only. A change to a name here is a contract change: stop and report
     backend's thread), `setMuted(_:)`, `close()` (drops `capture`). It only captures:
     `Session.Microphone` keeps speex and opus on both platforms. macOS:
     `Session.SDLMicrophoneCapture`. iOS: `Session.AVAudioMicrophoneCapture()` in
-    `Session/AVAudio/` (A; K's stub).
+    `Session/AVAudio/` (A; K's stub). Both deliver blocks of `bufferSize/4` frames (as SDL).
+    `AVAudioOutput` writes nothing and calls no `echo` at volume 0 (as SDL).
+  - H's iOS helpers `PadLifecycle.swift`, `ProfileFiles.swift`, `UnicastDiscovery.swift` are in
+    `Platform/iOS/Hosts/`. ChiakiPad keeps landscape with `UIRequiresFullScreen` (deprecated,
+    handover O7).
   - **The one place that picks a backend: `enum Backends`** in `Contracts.swift`:
     `Backends.makeInput(settings:)` (`@MainActor`), `Backends.makeAudioOutput(bufferSize:
     volume:)`, `Backends.makeMicrophoneCapture()`. Each has one `#if os(macOS)` branch.
@@ -240,6 +250,14 @@ Wave 2 test suites exist empty (`7d002cd8`): each task fills its own file, nobod
   Stream, Vertical Sync): **hide them on the iPad** (2026-12-05). Task F3.
 - D5. Haptics (CHECKLIST 3.4): blocked by iPadOS 27. Task F2 stays **archived** on branch
   `ipados/haptics`, not merged (2026-12-05).
+- D6. Wave 3: the Mac **controller mapping screen goes** (2026-12-05). GameController has no
+  custom mapping in apps; remap in macOS System Settings > Game Controllers. The stored
+  mapping keys stay unread (no key is renamed or deleted).
+- D7. Wave 3: if GameController's rumble, triggers or haptics are worse than today's on the
+  Mac, the Mac sends the DualSense reports through **IOKit HID** and plays the haptic audio
+  through **Core Audio**. No SDL (2026-12-05). WI's probe decides.
+- Haptics fixes (task HP) come after W, on both platforms; HP starts from the current code,
+  not from F2 (F2 commits only with the owner's yes).
 
 ## 8. Later waves
 
