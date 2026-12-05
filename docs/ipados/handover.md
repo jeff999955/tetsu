@@ -39,7 +39,7 @@ Counts at `7e07a874` (all four merged). Coordinator builds: `build-ipad-mac`, `b
 ## 1a. Open points from wave 2
 
 Decided 2026-12-05 (README §7a): O1 → D2, O2 → D3, O4 → D4. O3 (HDR) passed the owner's
-check 2.2. Still open: O5 (contract record), O6 (Mac takion flakiness), O7.
+check 2.2. Still open: O5 (contract record), O6 (Mac takion flakiness), O7, O9 (Mac Command+O after a window switch).
 
 - O1. CHECKLIST 3.6 expects a controller combination for the stream menu. The Mac app has none
   (native-macos-ui D4). The iPad opens the menu with a two-finger tap. Drop 3.6, or add one?
@@ -65,6 +65,12 @@ check 2.2. Still open: O5 (contract record), O6 (Mac takion flakiness), O7.
   for all orientations will soon be required". H needs that key for landscape only.
 - O8. Done (2026-12-05): the ChiakiSpike target and `ipados/spike/` are removed; only the
   ChiakiPad scheme is left. Task S's result stays in CHECKLIST 0.1 and S-report.md.
+- O9. Mac, after WZ (owner, 2026-12-05): Command+O does not open the stream menu after the
+  owner switches to another window and back. It works before the switch. Not investigated:
+  the owner said "note it down and move on". Next step: temporary stderr lines (not
+  `AppLog`, which writes only to the system log) in the key monitor of `MetalStreamView`, in
+  `Input.Manager.requestStreamMenu` and on the window key and app active notifications. Ask
+  how the owner switches (Command+Tab, click, Dock).
 - Owner risks to watch: no GameController keys (`GCSupportedGameControllers`) in `Info.plist` (check 3.1);
   no audio prebuffer (crackle on Wi-Fi jitter); sound and mic are two engines in one session;
   motion axes copied from SDL's GameController driver, not checked on hardware; trigger effects
