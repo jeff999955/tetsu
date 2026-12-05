@@ -4,6 +4,8 @@
 //
 // The mapping follows the SDL path (Platform/macOS/Input/ControllerManager.swift) and SDL's
 // own GameController driver (SDL_mfijoystick.m), so lib/ gets the same values on both.
+// The Mac adds, behind `#if os(macOS)`: background events, buttons by position, the D-pad
+// touch mode and the factory `Input.makeMacControllerSource` (task WI).
 
 import Foundation
 import GameController
@@ -146,6 +148,21 @@ extension Input {
 		}
 	}
 
+	/// Nintendo pads with the A/B and X/Y labels swapped (SDL_mfijoystick.m
+	/// `has_nintendo_buttons`). GameController reports them by label: `buttonA` is the
+	/// button labelled A, on the east side.
+	static let nintendoLabelCategories: Set<String> = ["Switch Pro Controller", "Nintendo Switch Joy-Con (L/R)"]
+
+	/// The "buttons by position" setting (`ControllerManager::SetButtonsByPos`). Off (the
+	/// default): the labels count, as GameController gives them. On: a Nintendo pad's
+	/// buttons count by position, so the east button (A) is Circle and the south button
+	/// (B) is Cross, as on a PlayStation pad.
+	static func applyButtonsByPosition(_ s: inout GamepadSnapshot, productCategory: String, byPosition: Bool) {
+		guard byPosition, nintendoLabelCategories.contains(productCategory) else { return }
+		swap(&s.cross, &s.circle)
+		swap(&s.square, &s.triangle)
+	}
+
 	/// A touchpad finger, or nil. Like SDL, (0, 0) counts as no finger.
 	static func touchPoint(_ pad: GCControllerDirectionPad) -> SIMD2<Float>? {
 		let x = pad.xAxis.value, y = pad.yAxis.value
@@ -207,8 +224,14 @@ extension Input {
 		var onStateChanged: ((ChiakiControllerState) -> Void)?
 		var streamMenuRequested: (() -> Void)?
 		var feedback: ControllerFeedbackSink { feedbackSink }
-		let feedbackSink = GameControllerFeedback()
+		/// `GameControllerFeedback` on the iPad; `MacControllerFeedback` on the Mac
+		/// (`Input.makeMacControllerSource`).
+		let feedbackSink: any GameControllerFeedbackDriver
 		let settings: SettingsStore
+		#if os(macOS)
+		/// The Mac's D-pad touch mode (the SDL source has it too).
+		let dpadTouch = DpadTouchFilter()
+		#endif
 
 		/// The controller in use, or nil.
 		private(set) var controller: GCController?
@@ -218,10 +241,15 @@ extension Input {
 		private var lastSentState: ChiakiControllerState?
 		private nonisolated(unsafe) var observers: [NSObjectProtocol] = []
 
-		init(settings: SettingsStore) {
+		init(settings: SettingsStore, feedback: any GameControllerFeedbackDriver = GameControllerFeedback()) {
 			self.settings = settings
+			feedbackSink = feedback
 			#if os(macOS)
 			GCController.shouldMonitorBackgroundEvents = settings.allowJoystickBackgroundEvents
+			dpadTouch.resend = { [weak self] placeholder in
+				guard let self else { return }
+				self.deliver(self.mapper.state, placeholder: placeholder)
+			}
 			#endif
 			let center = NotificationCenter.default
 			for name in [Notification.Name.GCControllerDidConnect, .GCControllerDidDisconnect] {
@@ -244,6 +272,11 @@ extension Input {
 			self.isPS5 = isPS5
 			guard streaming != wasStreaming else { return }
 			lastSentState = nil
+			#if os(macOS)
+			dpadTouch.configure(enabled: streaming && settings.dpadTouchEnabled, increment: settings.dpadTouchIncrement,
+				shortcuts: [settings.dpadTouchShortcut1, settings.dpadTouchShortcut2,
+					settings.dpadTouchShortcut3, settings.dpadTouchShortcut4])
+			#endif
 			configureForStream(controller)
 			if streaming {
 				feedbackSink.streamStarted(settings: settings)
@@ -318,6 +351,10 @@ extension Input {
 			var snapshot = GamepadSnapshot()
 			if let gamepad = controller?.extendedGamepad {
 				snapshot = Input.snapshot(of: gamepad)
+				#if os(macOS)
+				Input.applyButtonsByPosition(&snapshot, productCategory: controller?.productCategory ?? "",
+					byPosition: settings.buttonsByPosition)
+				#endif
 			}
 			snapshot.motion = motion
 			let state = mapper.apply(snapshot, timestampUs: Input.motionTimestampUs())
@@ -325,9 +362,13 @@ extension Input {
 		}
 
 		/// `Manager.deliver`: only while streaming, and only a changed state.
-		private func deliver(_ state: ChiakiControllerState) {
+		private func deliver(_ state: ChiakiControllerState, placeholder: Bool = false) {
 			guard isStreaming else { return }
+			#if os(macOS)
+			var state = dpadTouch.apply(state, placeholder: placeholder)
+			#else
 			var state = state
+			#endif
 			if var last = lastSentState, chiaki_controller_state_equals(&last, &state) {
 				return
 			}
@@ -336,3 +377,15 @@ extension Input {
 		}
 	}
 }
+
+#if os(macOS)
+extension Input {
+	/// The Mac's controller source after task WZ: GameController input, and DualSense output
+	/// through IOKit HID and Core Audio (`MacControllerFeedback`). Task WZ calls it from
+	/// `Backends.makeInput`.
+	@MainActor
+	static func makeMacControllerSource(settings: SettingsStore) -> GameControllerSource {
+		GameControllerSource(settings: settings, feedback: MacControllerFeedback())
+	}
+}
+#endif
