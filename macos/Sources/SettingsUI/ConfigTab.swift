@@ -32,7 +32,7 @@ extension SettingsUI {
 						}
 					}
 					LabeledContent("About") {
-						Button("About chiaki-ng") { showAbout = true }
+						Button("About Tetsu") { showAbout = true }
 					}
 				}
 				Section {
@@ -213,25 +213,41 @@ extension SettingsUI {
 		}
 	}
 
-	/// The Qt About dialog.
+	/// The About screen (docs/distribution/README.md, CON-704). Tetsu, its version and copyright,
+	/// the credit to chiaki-ng and Chiaki, the AGPL-3.0 notice, the no-warranty text and the
+	/// source link. AGPL-3.0 §5 and §13 need each of them. The same view shows on the Mac
+	/// (Settings > Config) and on the iPad (the settings sheet > Config).
 	struct AboutView: View {
 		@Binding var isPresented: Bool
 
+		static let copyright = "Copyright © 2026 Yang-Che Tseng"
+		static let sourceURL = URL(string: "https://github.com/jeff999955/tetsu")!
+
 		var body: some View {
 			VStack(alignment: .leading, spacing: 12) {
-				Text("chiaki-ng").font(.largeTitle.bold())
-				Text("by Street Pea, version \(LibInfo.version)")
-				Text("Fork of Chiaki").font(.title2.bold())
-				Text("by Florian Markl at version 2.1.1")
-				Text("""
-					This program is free software: you can redistribute it and/or modify it under the terms \
-					of the GNU Affero General Public License version 3 as published by the Free Software Foundation.
-					""")
-				Text("""
-					This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; \
-					without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. \
-					See the GNU General Public License for more details.
-					""")
+				ScrollView {
+					VStack(alignment: .leading, spacing: 12) {
+						Text("Tetsu").font(.largeTitle.bold())
+						Text("Version \(LibInfo.appVersion)")
+						Text(Self.copyright)
+						Text("Based on chiaki-ng (Street Pea, version \(LibInfo.version)) and Chiaki (Florian Märkl)")
+						Text("""
+							This program is free software: you can redistribute it and/or modify it under the terms \
+							of the GNU Affero General Public License version 3 as published by the Free Software Foundation.
+							""")
+						Text("""
+							This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; \
+							without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. \
+							See the GNU Affero General Public License for more details.
+							""")
+						VStack(alignment: .leading, spacing: 4) {
+							Text("Source code")
+							Link(Self.sourceURL.absoluteString, destination: Self.sourceURL)
+						}
+					}
+					.fixedSize(horizontal: false, vertical: true)
+					.textSelection(.enabled)
+				}
 				HStack {
 					Spacer()
 					Button("OK") { isPresented = false }
@@ -240,6 +256,7 @@ extension SettingsUI {
 			}
 			.padding(24)
 			.frame(width: 480)
+			.frame(maxHeight: 560)
 		}
 	}
 
