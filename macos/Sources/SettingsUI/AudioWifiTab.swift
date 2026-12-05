@@ -6,10 +6,11 @@ extension SettingsUI {
 	struct AudioWifiTab: View {
 		@Bindable var settings: SettingsStore
 		#if os(macOS)
-		/// The only owner of the audio device lists (contract C7).
-		private let sdl = SDLRuntime.shared
-		private var audioOutputDevices: [String] { sdl.audioOutputDevices }
-		private var audioInputDevices: [String] { sdl.audioInputDevices }
+		/// The Core Audio device lists (task WA). The names are the names that SDL2 listed, so
+		/// the stored device settings keep their meaning.
+		private let devices = AudioDevices.shared
+		private var audioOutputDevices: [String] { devices.outputDevices }
+		private var audioInputDevices: [String] { devices.inputDevices }
 		#else
 		// iPadOS picks the route itself (AVAudioSession): only "Auto" (task A)
 		private var audioOutputDevices: [String] { [] }
@@ -68,7 +69,7 @@ extension SettingsUI {
 			}
 			.formStyle(.grouped)
 			#if os(macOS)
-			.onAppear { sdl.refreshAudioDevices() }
+			.onAppear { devices.refresh() }
 			#endif
 		}
 

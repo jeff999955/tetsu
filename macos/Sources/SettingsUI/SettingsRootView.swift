@@ -84,7 +84,8 @@ extension SettingsUI {
 			case .keys: KeysTab(settings: settings)
 			case .controllers: ControllersTab(settings: settings)
 			#else
-			// Keys: no keyboard on the iPad. Controllers: the SDL views are macOS only (task G).
+			// Keys: no keyboard on the iPad. Controllers: the Mac settings of the controllers
+			// (background events, D-pad touch, buttons by position) are macOS only.
 			case .keys, .controllers: Text("Not available on iPadOS").foregroundStyle(.secondary)
 			#endif
 			case .config: ConfigTab(settings: settings)

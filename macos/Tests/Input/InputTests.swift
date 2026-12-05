@@ -1,4 +1,5 @@
-// Tests of task I: key map, D-pad touch, merging, rumble scaling and controller mappings.
+// Tests of task I: key map, D-pad touch, merging and rumble scaling. The SDL controller
+// mapping tests left with the mapping screen (D6, task WZ).
 // Task F1 adds the D4 tests: all controller input goes to the PlayStation.
 
 #if os(macOS)
@@ -21,8 +22,6 @@ enum InputTests {
 		TestCase("merge: union of buttons, larger sticks", mergeSources),
 		TestCase("rumble: haptics intensity scaling", rumbleScaling),
 		TestCase("DualSense effect report offsets", dualSenseEffect),
-		TestCase("mapping: parse, store and build", mappingParseBuild),
-		TestCase("mapping: save, load and apply round trip", mappingRoundTrip),
 	]
 
 	static let cross = CHIAKI_CONTROLLER_BUTTON_CROSS.rawValue
@@ -387,70 +386,6 @@ enum InputTests {
 		try expectEqual(Array(t[22...31]), left)
 		#else
 		throw TestSkipped(reason: "the SDL DualSense effect report (macOS only)")
-		#endif
-	}
-
-	// MARK: Mappings
-
-	static let originalMapping = "030000004c050000e60c000000010000,PS5 Controller,a:b1,b:b2,x:b0,y:b3,back:b8,dpup:h0.1,leftx:a0,platform:Mac OS X,"
-
-	@MainActor
-	static func mappingParseBuild() throws {
-		#if os(macOS)
-		guard let parsed = Input.SDLMapping(originalMapping) else { throw TestFailure(description: "parse failed") }
-		try expectEqual(parsed.guid, "030000004c050000e60c000000010000")
-		try expectEqual(parsed.type, "PS5 Controller")
-		try expectEqual(parsed.mappings["a"], ["b1"])
-		try expectEqual(parsed.mappings["dpup"], ["h0.1"])
-		try expectEqual(parsed.mappings["platform"], ["Mac OS X"])
-		try expectEqual(parsed.physicalButtons["b1"], "a")
-		try expectEqual(parsed.physicalButtons["Mac OS X"], nil, "platform is not a button")
-		let stored = Input.SDLMapping.storedString(type: parsed.type, mappings: parsed.mappings)
-		try expectEqual(stored, "PS5 Controller,a:b1,b:b2,back:b8,dpup:h0.1,leftx:a0,platform:Mac OS X,x:b0,y:b3")
-		try expectEqual(Input.SDLMapping("guid-only"), nil)
-
-		let list = Input.upsertMapping([ControllerMapping(vidpid: "0x054c:0x0ce6", mapping: "old")], vidpid: "0x054c:0x0ce6", mapping: "new")
-		try expectEqual(list, [ControllerMapping(vidpid: "0x054c:0x0ce6", mapping: "new")])
-		try expectEqual(Input.upsertMapping(list, vidpid: "0x1:0x2", mapping: "x").count, 2)
-		#else
-		throw TestSkipped(reason: "SDL controller mappings (macOS only)")
-		#endif
-	}
-
-	@MainActor
-	static func mappingRoundTrip() throws {
-		#if os(macOS)
-		guard var parsed = Input.SDLMapping(originalMapping) else { throw TestFailure(description: "parse failed") }
-		// Swap cross and circle, as the mapping screen does
-		parsed.mappings["a"] = ["b2"]
-		parsed.mappings["b"] = ["b1"]
-		let stored = Input.SDLMapping.storedString(type: parsed.type, mappings: parsed.mappings)
-		let vidpid = Input.VidPid(vendor: 0x054c, product: 0x0ce6).string
-		try expectEqual(vidpid, "0x054c:0x0ce6")
-
-		try withScratchStore { store in
-			store.controllerMappings = Input.upsertMapping(store.controllerMappings, vidpid: vidpid, mapping: stored)
-			let reloaded = SettingsStore(suiteName: TestEnvironment.scratchSuite)
-			guard let loaded = reloaded.controllerMappings.first(where: { $0.vidpid == vidpid }) else {
-				throw TestFailure(description: "mapping not stored")
-			}
-			try expectEqual(loaded.mapping, stored)
-
-			// Apply: SDL gets "<guid>,<stored>"; a test GUID keeps real pads out of it
-			let guid = "0300feed4c050000e60c000000010000"
-			try expect(Input.addSDLMapping("\(guid),\(loaded.mapping)", guid: guid), "SDL_GameControllerAddMapping")
-			guard let raw = SDL_GameControllerMappingForGUID(SDL_JoystickGetGUIDFromString(guid)) else {
-				throw TestFailure(description: "SDL has no mapping: \(String(cString: SDL_GetError()))")
-			}
-			defer { SDL_free(raw) }
-			guard let applied = Input.SDLMapping(String(cString: raw)) else { throw TestFailure(description: "SDL mapping does not parse") }
-			try expectEqual(applied.guid, guid)
-			try expectEqual(applied.mappings["a"], ["b2"])
-			try expectEqual(applied.mappings["b"], ["b1"])
-			try expectEqual(applied.mappings["dpup"], ["h0.1"])
-		}
-		#else
-		throw TestSkipped(reason: "SDL controller mappings (macOS only)")
 		#endif
 	}
 

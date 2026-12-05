@@ -1,7 +1,9 @@
 // The "Controllers" tab of SettingsDialog.qml.
 //
-// Input (task I) builds ConnectedControllersView and ControllerMappingView (contract C5);
-// they replace the Qt "Change Controller Mapping" and "Reset Controller Mapping" buttons.
+// The connected controllers come from GameController (ConnectedControllersView). The Qt
+// "Change Controller Mapping" and "Reset Controller Mapping" buttons are gone (D6): apps
+// cannot remap GameController buttons; macOS System Settings > Game Controllers can. The
+// stored `controller_mappings.*` keys stay, unread.
 
 import SwiftUI
 
@@ -15,7 +17,8 @@ extension SettingsUI {
 					ConnectedControllersView()
 				}
 				Section("Controller Mapping") {
-					ControllerMappingView()
+					Text("To remap the buttons, use System Settings > Game Controllers.")
+						.foregroundStyle(.secondary)
 				}
 				Section {
 					Row("Background Controller Events:", default: "(Checked)") {
