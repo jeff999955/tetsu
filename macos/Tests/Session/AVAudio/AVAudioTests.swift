@@ -17,6 +17,8 @@ enum AVAudioTests {
 		TestCase("AVAudio mic: 44.1 kHz stereo to 48 kHz mono blocks", micResample),
 		TestCase("AVAudio out: open and close do not crash", outputOpenClose),
 		TestCase("AVAudio mic: open and close do not crash", micOpenClose),
+		TestCase("AVAudio haptic sound: route rule (DualSense, 4 channels, 48 kHz)", hapticSoundRoute),
+		TestCase("AVAudio haptic sound: probe tone, quiet, 0.5 s, channels 3 and 4", hapticProbeTone),
 	] + macDeviceTests
 
 	// MARK: Helpers
@@ -246,5 +248,62 @@ enum AVAudioTests {
 		mic.close()
 		try expect(!mic.isOpen)
 		mic.close()
+	}
+
+	// MARK: Haptic sound (task HP)
+
+	static func hapticSoundRoute() throws {
+		typealias R = Session.HapticSoundRoute
+		let ds = ["DualSense Wireless Controller"]
+		try expect(R.wantsHapticSound(portNames: ds, maximumOutputChannels: 4))
+		try expect(!R.wantsHapticSound(portNames: ds, maximumOutputChannels: 2), "2 channels")
+		try expect(!R.wantsHapticSound(portNames: ["Speaker"], maximumOutputChannels: 4), "not the DualSense")
+		try expect(!R.wantsHapticSound(portNames: [], maximumOutputChannels: 8))
+		try expect(R.usesHapticSound(portNames: ds, maximumOutputChannels: 4, hardwareChannels: 4, streamRate: 48000))
+		try expect(!R.usesHapticSound(portNames: ds, maximumOutputChannels: 4, hardwareChannels: 2, streamRate: 48000),
+			"the hardware format kept 2 channels")
+		try expect(!R.usesHapticSound(portNames: ds, maximumOutputChannels: 4, hardwareChannels: 4, streamRate: 44100),
+			"the converter gives 48 kHz only")
+	}
+
+	static func hapticProbeTone() throws {
+		// Silence in, the tone out; channels 1 and 2 stay as the ring gives them
+		let stream = Session.AVAudioOutput.Stream(channels: 2, bufferSize: 64)
+		let frames = 1024
+		let ch3 = UnsafeMutablePointer<Float>.allocate(capacity: frames)
+		let ch4 = UnsafeMutablePointer<Float>.allocate(capacity: frames)
+		defer { ch3.deallocate(); ch4.deallocate() }
+		ch3.initialize(repeating: 99, count: frames)
+		ch4.initialize(repeating: 99, count: frames)
+		// Without a tone: channels 3 and 4 are cleared and silent
+		try expect(!stream.renderHaptics(frames: frames, ch3: ch3, ch4: ch4))
+		try expect((0..<frames).allSatisfy { ch3[$0] == 0 && ch4[$0] == 0 }, "cleared")
+		stream.probeTone = Session.HapticProbeTone(rate: 48000)
+		var total = 0
+		var peak: Float = 0
+		var calls = 0
+		while stream.renderHaptics(frames: frames, ch3: ch3, ch4: ch4) {
+			calls += 1
+			for i in 0..<frames {
+				peak = max(peak, abs(ch3[i]))
+				try expectEqual(ch3[i], ch4[i])
+				if ch3[i] != 0 { total = calls * frames - frames + i + 1 }
+			}
+			try expect(calls < 100, "the tone ends")
+		}
+		try expectEqual(calls, (24000 + frames - 1) / frames, "0.5 s at 48 kHz")
+		try expect(total > 23900 && total <= 24000, "last tone frame \(total)")
+		try expect(peak <= 0.1 && peak > 0.099, "peak \(peak)")
+		try expect(stream.probeTone?.isDone == true)
+		// Over: silence, and it does not play again in this stream
+		try expect(!stream.renderHaptics(frames: frames, ch3: ch3, ch4: ch4))
+		try expect((0..<frames).allSatisfy { ch3[$0] == 0 }, "silent after the tone")
+		// 150 Hz: 320 frames per period at 48 kHz, so 3 rising zero crossings in 1024 frames
+		var tone = Session.HapticProbeTone(rate: 48000)
+		ch3.update(repeating: 0, count: frames)
+		ch4.update(repeating: 0, count: frames)
+		try expectEqual(tone.add(to: ch3, ch4, frames: frames), frames)
+		let rising = (1..<frames).filter { ch3[$0 - 1] < 0 && ch3[$0] >= 0 }.count
+		try expectEqual(rising, 3)
 	}
 }
