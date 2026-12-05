@@ -8,7 +8,7 @@ D7, D8), [WI-report.md](WI-report.md) and [WA-report.md](WA-report.md) first.
 | Branch | `ipados/mac-switch`, from `plan/ipados` after WI and WA are merged |
 | Worktree | `../chiaki-ng-wsWZ` |
 | Owns (edit only these) | `macos/Sources/Core/Contracts.swift`, `macos/Sources/App/**`, `macos/Sources/Platform/macOS/**` (all files), `macos/Sources/SettingsUI/AudioWifiTab.swift`, `macos/Sources/SettingsUI/SettingsRootView.swift`, `macos/Sources/Input/Input.swift` (comments), `macos/Sources/Session/AudioOutput.swift` and `Microphone.swift` (comments only), `macos/Bridge/CChiaki.h`, `macos/CMakeLists.txt`, `scripts/build-macos.sh`, `scripts/build-sdl2-compat.sh` (delete), `macos/Tests/**` except the runner's `main.swift`, `docs/ipados/README.md` §5 (contract text only), `docs/ipados/CHECKLIST.md` §5, `docs/ipados/WZ-report.md` (new) |
-| Must not edit | `lib/**`, `macos/RenderMetal/**`, `macos/Sources/Input/GameController/**` and `macos/Sources/Session/AVAudio/**` (WI's and WA's code: report a needed change), the settings key names |
+| Must not edit | `lib/**`, `macos/RenderMetal/**`, `macos/Sources/Session/AVAudio/**` (WA's code: report a needed change), `macos/Sources/Input/GameController/**` except the D-pad touch change of step 2 (iPad behaviour must not change), the settings key names |
 | Runs in parallel with | Nothing |
 
 ## 1. Why: the problem
@@ -30,6 +30,14 @@ the mapping screen removed (D6), and no Mac feature lost otherwise.
    Command+O key monitor) and takes the controllers from WI's factory instead of
    `ControllerManager`. Same merge of controller and keyboard states, same
    `streamMenuRequested`, `setStreaming`, D-pad touch shortcuts, buttons by position.
+   WI's factory is `Input.makeMacControllerSource(settings:) -> GameControllerSource`
+   (`@MainActor`, macOS only); its sink is `Input.MacControllerFeedback`. Its source runs the
+   D-pad touch mode on the controller state only (`DpadTouchFilter.swift`). On the Mac,
+   the D-pad touch mode must run once, after the keyboard and controller states are merged,
+   as `Input.Manager` does today (keyboard D-pad keys move the touch). Make the source's own
+   filter optional (on for the iPad, off when `Input.Manager` wraps it). Known limit,
+   accepted: the source uses one controller (the first DualSense, else the first gamepad);
+   SDL merged all. Write it in the report.
    `Backends.makeAudioOutput` and `makeMicrophoneCapture` (macOS): WA's `AVAudioOutput` and
    `AVAudioMicrophoneCapture`. `AppModel` calls `Backends.makeInput(settings:)` and no
    longer starts or stops SDL. The DualSense audio device watch uses
@@ -44,7 +52,10 @@ the mapping screen removed (D6), and no Mac feature lost otherwise.
    `ControllerFeedback.swift`, `scripts/build-sdl2-compat.sh`; the `SDL.h` include in
    `Bridge/CChiaki.h`; `chiaki-mac-sdl2` and the SDL2 lookup in `macos/CMakeLists.txt`; `sdl2`
    in the Homebrew list of `scripts/build-macos.sh`. Remove or rewrite the tests that use SDL.
-   Comments that name SDL as the current backend: update them.
+   Comments that name SDL as the current backend: update them. Keep the helpers of step 1
+   that WI uses (WI-report §5: `Input.hapticRumbleStrength`, `Input.scaleHapticRumble`,
+   `Input.hapticRumbleMinStrength`, `Input.DualSenseEffect`, `Feedback.dualSenseAudioNeedle`,
+   `Feedback.retryDelaysMs`, `Feedback.rumblePacketsPerRumble`).
 5. **Contract and checklist.** README §5: the macOS backends are now WI's and WA's; SDL is
    gone. CHECKLIST §5: replace 5.6 with "Settings > Controllers lists the DualSense (no
    mapping screen)"; add "5.7 Sound plays on the chosen output device; the microphone works"
@@ -59,6 +70,8 @@ the mapping screen removed (D6), and no Mac feature lost otherwise.
   nothing. `git grep -n -i 'SDL_\|SDLRuntime\|#include <SDL' -- macos scripts` prints nothing.
 - Device (unsigned): `scripts/build-ipados.sh -b build-wsWZ-ios` builds. **No Simulator
   tests (D8).**
+- macOS may ask for Input Monitoring at the app's first HID open. Report what the log shows;
+  do not answer a prompt.
 - Mac app with `CHIAKI_MAC_SETTINGS_SUITE=com.chiaki.ChiakiMac.test-WZ` for 5 s: no new error;
   the log names the controller source and no SDL line. Delete the test domain after.
 
