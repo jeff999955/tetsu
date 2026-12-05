@@ -470,13 +470,13 @@ extension Session {
 
 		/// The route is the DualSense with 4 channels: ask for them.
 		static func wantsQuad(ports: [String], session: AVAudioSession) -> Bool {
-			HapticSoundRoute.wantsHapticSound(portNames: ports,
+			HapticSoundRoute.enabled && HapticSoundRoute.wantsHapticSound(portNames: ports,
 				maximumOutputChannels: session.maximumOutputNumberOfChannels)
 		}
 
 		/// The output opens with 4 channels and plays the haptic sound.
 		static func usesQuad(ports: [String], session: AVAudioSession, hardware: AVAudioFormat, format: AVAudioFormat) -> Bool {
-			HapticSoundRoute.usesHapticSound(portNames: ports,
+			HapticSoundRoute.enabled && HapticSoundRoute.usesHapticSound(portNames: ports,
 				maximumOutputChannels: session.maximumOutputNumberOfChannels,
 				hardwareChannels: Int(hardware.channelCount), streamRate: format.sampleRate)
 		}

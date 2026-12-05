@@ -7,7 +7,7 @@ passes. Write a problem in `feedback.md` (not committed).
 - [x] 0.1 `ChiakiSpike.app` decodes 1920x1080 HEVC at about 60 fps, lost 0. (2026-12-04,
   iPad Pro 11-inch M4.)
 
-Owner result (2026-12-05, iPad Pro 11-inch M4, iPadOS 27.2): all lines pass except 3.4 (blocked, D5; task HP adds haptic sound on USB, owner test open). 3.6 is dropped (D2).
+Owner result (2026-12-05, iPad Pro 11-inch M4, iPadOS 27.2): all lines pass except 3.4 (blocked, D5; HP haptic sound on USB tested: not felt, now off). 3.6 is dropped (D2).
 
 ## 1. Setup
 - [x] 1.1 Import the Mac's exported profile (Files, or drop it in with Finder). The PS5 shows in the list.
@@ -25,8 +25,9 @@ Owner result (2026-12-05, iPad Pro 11-inch M4, iPadOS 27.2): all lines pass exce
 - [x] 3.1 Every button, both sticks, analog triggers, D-pad, PS button.
 - [x] 3.2 Touchpad: touch and click.
 - [x] 3.3 Motion (a game with gyro aiming).
-- [ ] 3.4 Rumble and haptics. USB: haptics felt (haptic sound on channels 3 and 4).
-  Bluetooth: none (iPadOS 27, D5).
+- [ ] 3.4 Rumble and haptics. **Blocked by iPadOS 27** (D5): Core Haptics fails on USB and
+  Bluetooth. HP's haptic sound on USB channels 3 and 4 was written (peaks 0.5 to 0.8) but not
+  felt (owner, 2026-12-05); it is off unless `CHIAKI_HAPTIC_AUDIO=1`.
 - [x] 3.5 Adaptive triggers in a game that uses them.
 - ~~3.6 The stream menu opens with the controller combination.~~ Dropped: the controller has
   no interaction with the stream menu (D2).

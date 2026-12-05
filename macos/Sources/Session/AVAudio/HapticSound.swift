@@ -17,6 +17,11 @@ extension Session {
 		static let channels = 4
 		/// `Input.HapticAudioConverter` gives 48 kHz.
 		static let rate: Double = 48000
+		/// Off by default (owner test 2026-12-05, iPadOS 27.2, DualSense on USB): the output
+		/// wrote the haptics to channels 3 and 4 (peaks 0.5 to 0.8, identity channel map) and
+		/// the owner felt nothing. iPadOS does not pass these channels to the actuators.
+		/// `CHIAKI_HAPTIC_AUDIO=1` turns it on again, to test a later iPadOS.
+		static let enabled = ProcessInfo.processInfo.environment["CHIAKI_HAPTIC_AUDIO"] == "1"
 
 		/// True if an output port is the DualSense and the session can give 4 or more
 		/// output channels: then ask the session for 4 channels.

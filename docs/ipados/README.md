@@ -170,7 +170,8 @@ this version only. A change to a name here is a contract change: stop and report
   - `ControllerFeedbackSink`: unchanged. G implements both protocols in
     `Input/GameController/`: `Input.GameControllerSource` (`init(settings:)`) and
     `Input.GameControllerFeedback` (`init()`). K's stubs log "not implemented".
-  - **Haptic sound on iOS (task HP).** When the route out is the DualSense on USB (port name
+  - **Haptic sound on iOS (task HP).** Off unless `CHIAKI_HAPTIC_AUDIO=1` (not felt on
+    iPadOS 27.2, owner 2026-12-05). When it is on and the route out is the DualSense on USB (port name
     contains "Wireless Controller", 4 or more channels, 48 kHz), `Session.AVAudioOutput`
     opens 4 channels: the stream sound on 1 and 2, the haptics on 3 and 4. It marks
     `Input.HapticAudioBus.shared` active, and inactive on close or on a route change.
