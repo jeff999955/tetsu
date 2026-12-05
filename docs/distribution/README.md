@@ -3,7 +3,7 @@
 Written 2026-12-05. Owner decisions: PLAN §4 "Distribution" and PLAN Step 7 (DEC-701 to DEC-705).
 Plan number 7.
 
-Status: **reviewed** (2026-12-05). DEC-706 to DEC-709 given. Open: the copyright name (DEC-709). No task has started.
+Status: **reviewed** (2026-12-05). DEC-705 to DEC-709 given. Ready for wave 1.
 
 The goal: anyone can download **Tetsu** for the Mac (a notarized DMG) and the iPad (an `.ipa`),
 and get its full source. The app is open source under AGPL-3.0.
@@ -124,17 +124,17 @@ docs/RELEASING.md          the owner's release steps (TSK-704)
 | DEC-705 | The bundle ID is `com.yangchetseng.tetsu`, one ID for the Mac and the iPad (2026-12-05). The iPad app is a new app: the owner pairs the PS5 again once. |
 | DEC-706 | Mac settings: the new domain is `com.yangchetseng.tetsu`. Copy `com.chiaki.ChiakiMac` once; never change the old domain (2026-12-05). |
 | DEC-707 | Tetsu **1.0.0**. `lib/` keeps `CHIAKI_VERSION` 1.10.1, shown in the About screen (2026-12-05). |
-| DEC-708 | The owner gives a 1024x1024 PNG. Until then TSK-701 ships the fallback (鉄 on a dark square) from a script; the PNG replaces one source file later (2026-12-05). |
-| DEC-709 | Rename the GitHub repo to `tetsu` first. Source URL: `https://github.com/jeff999955/tetsu`. Copyright name: **open** (2026-12-05). |
+| DEC-708 | Icon: a metal ingot that people see as metal at once (polished iron or steel, warm light edge, dark ground). TSK-701 draws it from a committed script as a 1024x1024 PNG. The owner may replace that PNG later (2026-12-05). |
+| DEC-709 | Rename the GitHub repo to `tetsu` first. Source URL: `https://github.com/jeff999955/tetsu`. Copyright name: **Yang-Che Tseng**. The owner renames the repo before the release (2026-12-05). |
 
 ## 8. Open points for the review
 
 | ID | Question | Recommendation |
 |---|---|---|
-| OPN-705 | Mac settings domain. (a) keep `com.chiaki.ChiakiMac`; (b) new domain `com.yangchetseng.tetsu` and copy the old one once, keep the old one. | (b). Users see a clean name. The copy keeps your paired PS5. The old domain stays as a backup. |
-| OPN-706 | App version. | Tetsu **1.0.0**. The About screen also shows "chiaki-ng 1.10.1" for `lib/`. |
-| OPN-707 | App icon. The app has no icon now. `assets/` holds upstream chiaki-ng art. | You give a 1024x1024 PNG. Fallback: a plain icon that TSK-701 draws (the kanji 鉄 "tetsu" on a dark square). |
-| OPN-708 | Source URL and the name in "Copyright © 2026 <name>". AGPL §13 needs the URL in the app. | URL: `https://github.com/jeff999955/chiaki-apple`, or rename the repo to `tetsu` first. Name: the one you want public. |
+| OPN-705 | Closed by DEC-706. Was: Mac settings domain. (a) keep `com.chiaki.ChiakiMac`; (b) new domain `com.yangchetseng.tetsu` and copy the old one once, keep the old one. | (b). Users see a clean name. The copy keeps your paired PS5. The old domain stays as a backup. |
+| OPN-706 | Closed by DEC-707. Was: App version. | Tetsu **1.0.0**. The About screen also shows "chiaki-ng 1.10.1" for `lib/`. |
+| OPN-707 | Closed by DEC-708. Was: app icon. |
+| OPN-708 | Closed by DEC-709. Was: Source URL and the name in "Copyright © 2026 <name>". AGPL §13 needs the URL in the app. | URL: `https://github.com/jeff999955/chiaki-apple`, or rename the repo to `tetsu` first. Name: the one you want public. |
 
 ## 9. Risks
 

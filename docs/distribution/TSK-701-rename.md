@@ -11,8 +11,7 @@ One agent does this whole task. Read `AGENTS.md` and [README.md](README.md) firs
 | Runs in parallel with | Nothing (wave 1) |
 | Base test counts | `121 of 121 (100%) tests successful`, `131 of 131 macOS tests passed` |
 
-Before you start, read README §7 and §8. Use the decisions DEC-706 to DEC-709 as the owner gave
-them. If one is still "Open", stop and report.
+Before you start, read README §7. Use the decisions DEC-705 to DEC-709 as the owner gave them.
 
 ## 1. Why: the problem
 
@@ -50,17 +49,20 @@ List every replaced string in the report.
 - `CHIAKI_MAC_SETTINGS_SUITE` still overrides the domain.
 
 **Step 5. About screen (CON-704).** Rewrite `AboutView` in `macos/Sources/SettingsUI/ConfigTab.swift`.
-Show, in this order: "Tetsu", `LibInfo.appVersion`, "Copyright © 2026 <name from DEC-709>",
+Show, in this order: "Tetsu", `LibInfo.appVersion`, "Copyright © 2026 Yang-Che Tseng",
 "Based on chiaki-ng (Street Pea, version `LibInfo.version`) and Chiaki (Florian Märkl)", the
 AGPL-3.0 notice, the no-warranty text (keep the present wording, fix "GNU General Public License"
 to "GNU Affero General Public License"), and the source URL (DEC-709) as a link. Make the same
 screen reachable on the iPad. The button label "About chiaki-ng" becomes "About Tetsu".
 
-**Step 6. Icon (DEC-708).** Add the icon to both apps: an `.icns` (Mac, `CFBundleIconFile`) and
-an iOS app icon, made from the 1024x1024 source with `sips` and `iconutil`. Put the source and
-the outputs in `macos/Resources/AppIcon/`. Add the CMake lines that copy them into each bundle.
-If DEC-708 is the fallback, draw it with a small Swift or `sips` script in that folder and
-commit the script too.
+**Step 6. Icon (DEC-708).** Draw a metal ingot that people see as metal at once: a trapezoid
+bar of polished iron or steel, seen from slightly above, with a bright edge light, a darker
+side face and a soft shadow, on a dark rounded-square ground. No text, no Sony shapes. Write it
+as a script in `macos/Resources/AppIcon/` (Swift with Core Graphics, or an SVG plus a converter
+that exists on this Mac) that writes `AppIcon-1024.png`. Commit the script and the PNG. Make
+the Mac `.icns` (`sips`, `iconutil`, `CFBundleIconFile`) and the iOS app icon from that PNG.
+Add the CMake lines that copy them into each bundle. The owner may replace the PNG later: the
+build must use only that one source file. Add the PNG path to the report so the owner can look at it.
 
 ## 3. Expected result
 
