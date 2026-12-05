@@ -297,6 +297,7 @@ extension Session {
 					// task HP step 5). The mixer applied no volume: `push` scales the sound.
 					// Do not touch `mainMixerNode` here: that connects it to the output.
 					try engine.connectNode(source, to: engine.outputNode, format: sourceFormat)
+					Self.setIdentityChannelMap(engine.outputNode)
 				} else {
 					try engine.connectNode(source, to: engine.mainMixerNode, format: format)
 				}
@@ -467,6 +468,17 @@ extension Session {
 			return true
 		}
 
+		/// Sets the output unit's channel map to 0, 1, 2, 3 (client channel n to device channel
+		/// n) and logs what the unit keeps (task HP step 5).
+		static func setIdentityChannelMap(_ node: AVAudioOutputNode) {
+			let (before, after) = node.withAUAudioUnit { unit -> (String, String) in
+				let before = unit.channelMap?.map(\.intValue).description ?? "nil"
+				unit.channelMap = (0..<HapticSoundRoute.channels).map { NSNumber(value: $0) }
+				return (before, unit.channelMap?.map(\.intValue).description ?? "nil")
+			}
+			AppLog.app.info("Haptic sound: output channel map \(before, privacy: .public) -> \(after, privacy: .public)")
+		}
+
 		/// 4 non-interleaved float channels with a discrete layout (no up-mix).
 		static func quadFormat(rate: Double) -> AVAudioFormat {
 			let layout = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | UInt32(HapticSoundRoute.channels))!
@@ -476,7 +488,12 @@ extension Session {
 		/// One line per engine start: what the route gives (task HP, the owner's probe).
 		static func logRoute(_ session: AVAudioSession, hardware: AVAudioFormat, quad: Bool) {
 			let outputs = session.currentRoute.outputs.map { "\($0.portType.rawValue) '\($0.portName)'" }.joined(separator: ", ")
-			AppLog.app.info("Audio route: out [\(outputs, privacy: .public)], outputNumberOfChannels \(session.outputNumberOfChannels), maximumOutputNumberOfChannels \(session.maximumOutputNumberOfChannels), ioBufferDuration \(Int((session.ioBufferDuration * 1000).rounded())) ms, hardware \(hardware.channelCount) channels @ \(hardware.sampleRate) Hz, haptic sound \(quad ? "on (channels 3 and 4)" : "off", privacy: .public)")
+			AppLog.app.info("Audio route: out [\(outputs, privacy: .public)], outputNumberOfChannels \(session.outputNumberOfChannels), maximumOutputNumberOfChannels \(session.maximumOutputNumberOfChannels), ioBufferDuration \(Int((session.ioBufferDuration * 1000).rounded())) ms, hardware \(hardware.channelCount) channels @ \(hardware.sampleRate) Hz, outputVolume \(session.outputVolume), haptic sound \(quad ? "on (channels 3 and 4)" : "off", privacy: .public)")
+			// The channels of each output port: number, name, label (task HP step 5)
+			for port in session.currentRoute.outputs {
+				let channels = (port.channels ?? []).map { "\($0.channelNumber) '\($0.channelName)' label \($0.channelLabel)" }
+				AppLog.app.info("Audio route channels: '\(port.portName, privacy: .public)': \(channels.isEmpty ? "none listed" : channels.joined(separator: ", "), privacy: .public)")
+			}
 			if hapticProbe {
 				AppLog.app.info("Haptic audio probe: \(quad ? "0.5 s tone, 150 Hz, amplitude 0.1, on channels 3 and 4" : "no tone: the route has no DualSense with 4 channels at 48 kHz", privacy: .public)")
 			}
