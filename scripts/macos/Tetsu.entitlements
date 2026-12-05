@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements of the release Tetsu.app (scripts/release-macos.sh, TSK-702).
+  The hardened runtime that notarization needs blocks the microphone unless the app has
+  com.apple.security.device.audio-input (RSK-701). The app sends the Mac microphone to the
+  PS5. Nothing else is needed: the app is not sandboxed (so no network entitlements), it
+  loads no unsigned library (static linking), and it uses no JIT.
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+</dict>
+</plist>
