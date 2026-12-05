@@ -221,6 +221,19 @@ extension Session {
 			if !send(event) { super.keyDown(with: event) }
 		}
 
+		/// AppKit gives Command keys to performKeyEquivalent first, on every view of the key
+		/// window, also when this view is not the first responder (for example after focus moved
+		/// to a SwiftUI overlay). Command+O (the stream menu) must work then too.
+		override func performKeyEquivalent(with event: NSEvent) -> Bool {
+			if event.type == .keyDown,
+			   event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command),
+			   event.charactersIgnoringModifiers?.lowercased() == "o",
+			   send(event) {
+				return true
+			}
+			return super.performKeyEquivalent(with: event)
+		}
+
 		override func keyUp(with event: NSEvent) {
 			if !send(event) { super.keyUp(with: event) }
 		}
