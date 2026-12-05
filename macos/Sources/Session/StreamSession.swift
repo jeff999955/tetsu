@@ -585,7 +585,7 @@ extension Session {
 			// terminal, so the line also goes to stderr.
 			let pipelineLine = Session.videoPipelineLogLine
 			AppLog.app.notice("\(pipelineLine, privacy: .public)")
-			FileHandle.standardError.write(Data("[ChiakiMac] [I] \(pipelineLine)\n".utf8))
+			FileHandle.standardError.write(Data("[Tetsu] [I] \(pipelineLine)\n".utf8))
 
 			let err = chiaki_session_init(session, &ci, log.pointer)
 			guard err == CHIAKI_ERR_SUCCESS else {

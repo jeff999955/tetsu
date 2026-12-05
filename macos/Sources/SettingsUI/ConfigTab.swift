@@ -69,7 +69,7 @@ extension SettingsUI {
 				}
 			}
 			.fileExporter(isPresented: $showExporter, document: exportDocument, contentType: .propertyList,
-				defaultFilename: "chiaki-ng-\(settings.currentProfile.isEmpty ? "Default" : settings.currentProfile).plist") { result in
+				defaultFilename: "Tetsu-\(settings.currentProfile.isEmpty ? "Default" : settings.currentProfile).plist") { result in
 				exportDocument = nil
 				if case .failure(let error) = result {
 					transferError = "Export failed: \(error.localizedDescription)"
@@ -85,7 +85,7 @@ extension SettingsUI {
 			let panel = NSSavePanel()
 			panel.title = "Export \(profile) Profile To File"
 			panel.allowedContentTypes = [.propertyList]
-			panel.nameFieldStringValue = "chiaki-ng-\(profile).plist"
+			panel.nameFieldStringValue = "Tetsu-\(profile).plist"
 			panel.directoryURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
 			guard panel.runModal() == .OK, let url = panel.url else { return }
 			do {

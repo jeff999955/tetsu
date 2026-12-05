@@ -8,7 +8,7 @@ struct ChiakiMacApp: App {
 	@State private var model = AppModel()
 
 	var body: some Scene {
-		WindowGroup("ChiakiMac") {
+		WindowGroup("Tetsu") {
 			RootView(model: model)
 				.environment(\.appNavigator, model)
 				.onAppear {

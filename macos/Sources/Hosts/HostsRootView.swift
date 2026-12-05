@@ -160,10 +160,10 @@ extension Hosts {
 				Image(systemName: "exclamationmark.triangle.fill")
 					.foregroundStyle(.yellow)
 				#if os(macOS)
-				Text("ChiakiMac cannot reach the local network. Allow ChiakiMac in System Settings > Privacy & Security > Local Network.")
+				Text("Tetsu cannot reach the local network. Allow Tetsu in System Settings > Privacy & Security > Local Network.")
 					.font(.callout)
 				#else
-				Text("ChiakiPad cannot reach the local network. Allow ChiakiPad in Settings > Privacy & Security > Local Network.")
+				Text("Tetsu cannot reach the local network. Allow Tetsu in Settings > Privacy & Security > Local Network.")
 					.font(.callout)
 				#endif
 				Spacer()

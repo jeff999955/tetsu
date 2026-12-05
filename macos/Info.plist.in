@@ -29,8 +29,8 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>ChiakiMac finds and connects to your PlayStation on the local network.</string>
+	<string>Tetsu finds and connects to your PlayStation on the local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>For mic support, chiaki-ng requires access to your microphone.</string>
+	<string>For mic support, Tetsu requires access to your microphone.</string>
 </dict>
 </plist>

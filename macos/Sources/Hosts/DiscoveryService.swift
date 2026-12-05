@@ -154,8 +154,8 @@ extension Hosts {
 			localNetworkProblem = true
 			guard !localNetworkMessageLogged else { return }
 			localNetworkMessageLogged = true
-			AppLog.app.error("Discovery cannot send on the local network (\"Host is down\"). ChiakiMac has no local network permission. Allow ChiakiMac in System Settings > Privacy & Security > Local Network, then restart discovery.")
-			FileHandle.standardError.write(Data("[ChiakiMac] Discovery cannot send on the local network. Allow ChiakiMac in System Settings > Privacy & Security > Local Network.\n".utf8))
+			AppLog.app.error("Discovery cannot send on the local network (\"Host is down\"). Tetsu has no local network permission. Allow Tetsu in System Settings > Privacy & Security > Local Network, then restart discovery.")
+			FileHandle.standardError.write(Data("[Tetsu] Discovery cannot send on the local network. Allow Tetsu in System Settings > Privacy & Security > Local Network.\n".utf8))
 		}
 
 		// MARK: On and off

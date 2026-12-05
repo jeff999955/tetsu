@@ -222,7 +222,7 @@ extension Hosts {
 			let hosts = discovery.hosts
 			for host in hosts where loggedHostIds.insert(host.hostId + host.address).inserted {
 				AppLog.app.info("Discovered \(host.isPS5 ? "PS5" : "PS4", privacy: .public) \(host.name, privacy: .private) at \(host.address, privacy: .private), state \(String(describing: host.state), privacy: .public)")
-				FileHandle.standardError.write(Data("[ChiakiMac] Discovered \(host.isPS5 ? "PS5" : "PS4") (\(host.state))\n".utf8))
+				FileHandle.standardError.write(Data("[Tetsu] Discovered \(host.isPS5 ? "PS5" : "PS4") (\(host.state))\n".utf8))
 			}
 			if let hidden = Hosts.updatedHiddenHosts(discovered: hosts, registered: settings.registeredHosts,
 				hidden: settings.hiddenHosts) {

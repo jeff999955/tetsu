@@ -51,7 +51,7 @@ public final class SettingsStore {
 
 	// MARK: Folders
 
-	/// The folder of the session log files: `~/Library/Application Support/ChiakiMac/log`.
+	/// The folder of the session log files: `~/Library/Application Support/Tetsu/log`.
 	///
 	/// The old app (`com.chiaki.Chiaki`) uses `<AppDataLocation>/log` (sessionlog.cpp `GetLogBaseDir`). This is the
 	/// same layout under the app's own name. It is computed, not stored, and does not make
@@ -59,7 +59,7 @@ public final class SettingsStore {
 	public nonisolated static var logDirectory: URL {
 		let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
 			?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-		return base.appendingPathComponent("ChiakiMac", isDirectory: true)
+		return base.appendingPathComponent("Tetsu", isDirectory: true)
 			.appendingPathComponent("log", isDirectory: true)
 	}
 

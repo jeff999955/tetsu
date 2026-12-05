@@ -20,7 +20,7 @@ enum CoreTests {
 		TestCase("versions: Tetsu 1.0.0, lib/ 1.10.1 (CON-703)", versions),
 		TestCase("key names: each captured name maps back to its key", keyNamesRoundTrip),
 		TestCase("key names: each default key maps to its button", keyNamesDefaults),
-		TestCase("log folder: Application Support/ChiakiMac/log", logDirectoryPath),
+		TestCase("log folder: Application Support/Tetsu/log", logDirectoryPath),
 	]
 
 	// MARK: Helpers
@@ -341,7 +341,7 @@ enum CoreTests {
 
 	static func logDirectoryPath() throws {
 		let url = SettingsStore.logDirectory
-		try expect(url.path.hasSuffix("Library/Application Support/ChiakiMac/log"), url.path)
+		try expect(url.path.hasSuffix("Library/Application Support/Tetsu/log"), url.path)
 		try expect(url.hasDirectoryPath, "a folder URL")
 	}
 }
