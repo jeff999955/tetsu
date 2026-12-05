@@ -11,8 +11,8 @@ Upstream pin: `streetpea/chiaki-ng` at commit `43728af`, 2026-11-03, version 1.1
 The owner plays on a PS5. The owner uses a MacBook, an iPhone and an iPad. The owner wants
 one Remote Play client that works on these three devices.
 
-Changed 2026-12-05 (DEC-701): the owner wants to give the app to other people through
-TestFlight and the App Store, and maybe sell it. Step 7 holds the open points.
+Changed 2026-12-05 (DEC-702): the owner gives the app to other people as open source,
+by sideloading. No App Store. Step 7 holds the open points.
 
 ## 2. What the fork holds
 
@@ -36,7 +36,7 @@ authors.
 Since DEC-701 the owner distributes binaries. Then the licence applies in full:
 every person who gets the app must also get the complete source, under the AGPL.
 AGPL allows a price. It does not allow extra restrictions on the users (AGPL §10).
-OPN-701 and OPN-702 record the conflicts with the App Store.
+Sideloading (DEC-702) avoids the conflict between Apple's App Store terms and AGPL §10.
 
 ## 4. Settled decisions
 
@@ -45,7 +45,7 @@ The agent must not reopen these.
 | Topic | Decision |
 |---|---|
 | Targets | macOS, iOS and iPadOS. No tvOS. No visionOS. |
-| Distribution | **TestFlight and the App Store**, iPad and Mac. A paid app is possible. (DEC-701, 2026-12-05; replaces "None. Personal builds only. No App Store.") Open: OPN-701, OPN-702, OPN-703. |
+| Distribution | **Open source, by sideloading.** Mac: a download from GitHub Releases. iPad: an `.ipa` that users sign and install themselves (for example with AltStore or SideStore). No App Store, no TestFlight. Sponsors are allowed. (DEC-702, 2026-12-05; replaces DEC-701 "TestFlight and the App Store", which replaced "None".) Open: OPN-702, OPN-703, OPN-704. |
 | Order | macOS ships first. The handheld work starts after that. **iPadOS is the second target.** (2026-12-04) No iPhone app: the owner does not want one (2026-12-05). |
 | iPadOS frontend | **SwiftUI, shared with the macOS app.** Reuse the existing views. Do not spend time on new UI design. (2026-12-04; replaces "iOS frontend: deferred".) |
 | iPad hardware | M-series iPads only (iPad Pro and iPad Air with M1 or later). Minimum iPadOS 27.0. (2026-12-04) |
@@ -89,21 +89,21 @@ Dropped (owner, 2026-12-05): no iPhone app.
 
 ### Step 7. Distribution
 
-Owner decision DEC-701, 2026-12-05: distribute through TestFlight and the App Store. Plan
-number 7. No plan folder yet. Resolve these open points before any work:
+Owner decision DEC-702, 2026-12-05: open source, by sideloading (see §4). It replaces DEC-701
+(TestFlight and the App Store). Plan number 7. No plan folder yet. Resolve these open points before any work:
 
 | ID | Open point |
 |---|---|
-| OPN-701 | **Licence and App Store.** Apple's terms add use restrictions; AGPL §10 forbids them. Any chiaki-ng copyright holder can ask Apple to remove the app (VLC 2011). The owner cannot relicense. Ways out: written permission from all upstream copyright holders, or a direct notarized Mac download instead. TestFlight has the same terms. |
-| OPN-702 | **Trademarks.** The name, icon and store text must not use "PlayStation", "PS5", "DualSense" or "Remote Play" as a brand. Apple review and Sony can reject or remove the app. |
+| OPN-701 | **Closed by DEC-702 (no App Store).** Was: **Licence and App Store.** Apple's terms add use restrictions; AGPL §10 forbids them. Any chiaki-ng copyright holder can ask Apple to remove the app (VLC 2011). The owner cannot relicense. Ways out: written permission from all upstream copyright holders, or a direct notarized Mac download instead. TestFlight has the same terms. |
+| OPN-702 | **Name and trademarks.** The name, icon and README must not use "PlayStation", "PS5", "DualSense" or "Remote Play" as a brand. Pick a new app name. |
 | OPN-703 | **Source for users.** Each release needs public source of that exact build: a public repo or a public mirror with release tags. Check the git history for secrets and personal data first. |
-| OPN-704 | **Paid Apple Developer account** ($99 a year). It replaces the free Apple ID of §6. |
+| OPN-704 | **Mac signing.** Unsigned: users must allow the app in System Settings > Privacy & Security. Notarized: needs a paid Apple Developer account ($99 a year). The iPad `.ipa` needs no account from the owner; each user signs it. |
 
 ## 6. Notes to verify
 
 | Item | Why it matters |
 |---|---|
-| Code signing for the owner's own iPhone and iPad. | Decided 2026-12-04: free Apple ID for now (7-day installs). Superseded by DEC-701: distribution needs a paid account (OPN-704). |
+| Code signing for the owner's own iPhone and iPad. | Decided 2026-12-04: free Apple ID for now (7-day installs). For Mac releases, see OPN-704. |
 
 ## 7. Consequences of the hard fork
 
