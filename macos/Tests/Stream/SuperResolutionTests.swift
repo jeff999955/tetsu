@@ -71,7 +71,7 @@ private let srLogCaptureCallback: ChiakiLogCb = { _, msg, user in
 
 enum SuperResolutionTests {
 	static let all: [TestCase] = [
-		TestCase("super resolution: 1280x720 (factor 1.5) and 640x352 (factor 2) in a 1080p view, size and median time",
+		TestCase("super resolution: 1280x720 stays on MetalFX (no 1.5x); 640x352 (factor 2) in a 1080p view, size and median time",
 			upscale),
 		TestCase("super resolution: 960x540 and 640x360 through a padded copy, cropped; size, crop and median time",
 			paddedSources),
@@ -169,21 +169,29 @@ enum SuperResolutionTests {
 		return d
 	}
 
-	/// Sources that the scaler takes, in the 1080p view: 1280x720 at factor 1.5 fills it;
-	/// 640x352 needs 3, so it gets the largest factor (2, 1280x704) and MetalFX does the rest.
-	/// 30 frames each; prints the median time.
+	/// In the 1080p view: 1280x720 has only factor 1.5, which the renderer does not use (softer
+	/// than MetalFX, owner test 2026-12-05): MetalFX, one log line. 640x352 needs 3, so it gets
+	/// the largest factor (2, 1280x704) and MetalFX does the rest. 30 frames; prints the median.
 	@MainActor
 	static func upscale() throws {
 		try requireSupport()
 		let log = SRLogCapture()
 		let r = try makeRenderer(log)
 		defer { chiaki_mtl_renderer_destroy(r) }
-		for (w, h, factor, ow, oh) in [(1280, 720, "1.5", viewW, viewH), (640, 352, "2", UInt32(1280), UInt32(704))] {
+		for _ in 0..<3 {
+			let d = try draw(r, width: 1280, height: 720)
+			try expect(!d.applied && d.w == 1280 && d.h == 720, "720p: \(d)")
+		}
+		let no15 = "super resolution off: no whole-number factor for 1280x720"
+		try expectEqual(log.count(no15), 1, "\(log.all)")
+		print("      \(log.all.first { $0.contains(no15) } ?? "")")
+		for (w, h, factor, ow, oh) in [(640, 352, "2", UInt32(1280), UInt32(704))] {
 			// The session starts on its queue (the model can take 500 ms): MetalFX until then
 			let end = Date().addingTimeInterval(10)
+			let offBefore = log.count("super resolution off")
 			var first = try draw(r, width: w, height: h)
 			while !first.applied && Date() < end {
-				if log.count("super resolution off") > 0 { break }
+				if log.count("super resolution off") > offBefore { break }
 				Thread.sleep(forTimeInterval: 0.02)
 				first = try draw(r, width: w, height: h)
 			}
@@ -209,7 +217,7 @@ enum SuperResolutionTests {
 		let stats = log.all.filter { $0.contains("Metal renderer: stats sr ") }
 		try expectEqual(stats.count, 1, "\(log.all)")
 		print("      \(stats[0])")
-		try expect(log.count("super resolution off") == 0, "\(log.all)")
+		try expect(log.count("super resolution off") == 1, "\(log.all)")
 		withExtendedLifetime(log) {}
 	}
 
@@ -231,8 +239,9 @@ enum SuperResolutionTests {
 		print("      \(log.all.first { $0.contains(size) } ?? "")")
 
 		for _ in 0..<3 {
-			let d = try draw(r, width: 1280, height: 720, tenBit: true)
-			try expect(!d.applied && d.w == 1280 && d.h == 720, "10 bit: \(d)")
+			// 640x352: factor 2, so the format check decides (1280x720 stops at the factor rule)
+			let d = try draw(r, width: 640, height: 352, tenBit: true)
+			try expect(!d.applied && d.w == 640 && d.h == 352, "10 bit: \(d)")
 		}
 		let format = "super resolution off: pixel format x420 (10 bit 4:2:0 video range) is not supported"
 		try expectEqual(log.count(format), 1, "\(log.all)")
@@ -311,6 +320,10 @@ enum SuperResolutionTests {
 		#if targetEnvironment(simulator)
 		throw TestSkipped(reason: "the iOS Simulator SDK has no VideoToolbox super resolution")
 		#else
+		// About 20 s and the result is known (174 ms a frame at 1080p): run it on request only
+		guard ProcessInfo.processInfo.environment["CHIAKI_SR_MEASURE_FULL_SCALER"] == "1" else {
+			throw TestSkipped(reason: "set CHIAKI_SR_MEASURE_FULL_SCALER=1 to measure the full scaler")
+		}
 		guard VTSuperResolutionScalerConfiguration.isSupported else {
 			throw TestSkipped(reason: "VTSuperResolutionScalerConfiguration is not supported here")
 		}

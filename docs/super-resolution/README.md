@@ -8,12 +8,16 @@ what it can do. Measured on 2026-12-05: MacBook Pro, Apple M5 Max, macOS 27.2.1.
 | PS5 stream | What runs | Output | Time per frame (median) |
 |---|---|---|---|
 | 1920x1080 | MetalFX only (no super resolution) | - | - |
-| 1280x720 | Low-latency scaler, factor 1.5 | 1920x1080 | 2.9 ms |
+| 1280x720 | MetalFX only (factor 1.5 not used, see below) | - | - |
 | 960x540 | Low-latency scaler, padded to 960x544, factor 2 | 1920x1080 | 1.9 ms |
 | 640x360 | Low-latency scaler, padded to 640x368, factor 2 | 1280x720 | 0.5 ms |
 | HDR (10 bit), any size | MetalFX only | - | - |
 
 On a view that is larger than the output, MetalFX does the rest of the upscale.
+
+**Owner test (2026-12-05):** at 540p (factor 2) super resolution is much sharper than
+MetalFX. At 720p (factor 1.5) it is blurrier than MetalFX. So the renderer uses whole-number
+factors only. You can keep the setting on: 720p and 1080p streams use MetalFX.
 
 ## 1. Turn it on
 
@@ -28,7 +32,7 @@ the default.
 
 - The scaler works on the decoded frame, before the YUV shader. Deband, colour and HDR then
   work on the larger frame.
-- The renderer uses the smallest scale factor that fills the view. If no factor is large
+- The renderer uses the smallest whole-number scale factor that fills the view. If no factor is large
   enough, it uses the largest factor. MetalFX then does the remaining upscale.
 - If the view is not larger than the frame, the renderer does not use super resolution.
 - The ML model loads in the background. The first frames (about 0.2 s to 0.5 s) use MetalFX.
@@ -38,10 +42,10 @@ the default.
 
 | Line | Meaning |
 |---|---|
-| `Metal renderer: super resolution 1280x720 to 1920x1080 factor 1.5, 420v (8 bit 4:2:0 video range) (session start 32 ms)` | Super resolution is on. |
 | `Metal renderer: super resolution 960x540 to 1920x1080 factor 2, 420v (8 bit 4:2:0 video range), padded to 960x544 and cropped from 1920x1088 (session start …)` | Super resolution is on, with the padded copy. |
 | `Metal renderer: stats sr 1.9 ms (mean of 63 frames, max 4.8 ms)` | Time per frame. The line comes every 5 s. |
 | `Metal renderer: super resolution off: <reason>; using MetalFX` | Super resolution is off. The stream uses MetalFX. |
+| `Metal renderer: super resolution off: no whole-number factor for 1280x720 (1.5x is softer than MetalFX); using MetalFX` | A 720p stream: MetalFX, as intended. |
 
 Each reason is in the log one time.
 
@@ -51,12 +55,13 @@ Low-latency scaler (`VTLowLatencySuperResolutionScaler`), in the renderer:
 
 | Source | Output | Median of 30 frames |
 |---|---|---|
-| 1280x720, 8 bit | 1920x1080 (factor 1.5) | 2.9 ms (2.3 ms to 4.1 ms) |
+| 1280x720, 8 bit | 1920x1080 (factor 1.5, no longer used) | 2.9 ms (2.3 ms to 4.1 ms) |
 | 960x540, 8 bit, padded | 1920x1080 (factor 2) | 1.9 ms (1.4 ms to 2.5 ms); the copy 0.03 ms |
 | 640x360, 8 bit, padded | 1280x720 (factor 2) | 0.5 ms (0.4 ms to 0.7 ms); the copy 0.01 ms |
 | 640x352, 8 bit | 1280x704 (factor 2) | 0.6 ms |
 
-Full scaler (`VTSuperResolutionScaler`), measured only (task SR2), 60 frames:
+Full scaler (`VTSuperResolutionScaler`), measured only (task SR2), 60 frames. The test runs
+only with `CHIAKI_SR_MEASURE_FULL_SCALER=1` (about 20 s):
 
 | Source | Output | Session start | Median | Min | Max |
 |---|---|---|---|---|---|

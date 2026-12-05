@@ -35,8 +35,10 @@
  * - use_frame runs VideoToolbox's VTLowLatencySuperResolutionScaler on the decoded pixel
  *   buffer, before map_frame. The larger pixel buffer then takes the path above as if the PS5
  *   had sent it; MetalFX scales the rest up, the downscaler scales it down.
- * - The factor is the smallest supported one whose output fills the frame's place in the view
- *   (chiaki_mtl_sr_pick_factor), else the largest. None if the view is not larger.
+ * - The factor is the smallest supported whole-number one whose output fills the frame's place
+ *   in the view (chiaki_mtl_sr_pick_factor), else the largest. None if the view is not larger.
+ *   1.5x is not used: softer than MetalFX Spatial (owner test). So 720p and 1080p use MetalFX;
+ *   540p and 360p use 2x.
  * - The session starts on a serial dispatch queue (sr_queue): the ML model can take more than
  *   500 ms to load. Until it is ready the frames take the MetalFX path. A change of the source
  *   size or of the factor starts a new session; the old one ends on the same queue.
@@ -830,8 +832,12 @@ static void super_resolve(ChiakiMtlRendererObj *o, ChiakiVideoFrame *frame, uint
 	if(factor == 0.0f)
 	{
 		sr_end(o);
-		sr_note(o, false, "off: the view (%.0fx%.0f) is not larger than the source %ux%u",
-			dest.w, dest.h, in_w, in_h);
+		if(dest.w > in_w + 1.0 || dest.h > in_h + 1.0)
+			sr_note(o, false, "off: no whole-number factor for %ux%u (1.5x is softer than MetalFX); using MetalFX",
+				in_w, in_h);
+		else
+			sr_note(o, false, "off: the view (%.0fx%.0f) is not larger than the source %ux%u",
+				dest.w, dest.h, in_w, in_h);
 		return;
 	}
 	if(!o->sr || o->sr->in_w != pad_w || o->sr->in_h != pad_h || o->sr->factor != factor || o->sr->padded != padded)

@@ -183,9 +183,10 @@ ChiakiMtlScalePath chiaki_mtl_scale_path(const ChiakiMtlRenderParams *p, double 
 
 /* The scale factor of the VideoToolbox super resolution (docs/super-resolution/) for a
  * src_w x src_h frame that fills dest_w x dest_h view pixels, out of the count factors that
- * VTLowLatencySuperResolutionScalerConfiguration supports for that source size: the smallest
+ * VTLowLatencySuperResolutionScalerConfiguration supports for that source size. Only
+ * whole-number factors count (1.5x is softer than MetalFX, owner test): the smallest
  * factor whose output is at least dest (within one pixel), else the largest. 0 (no super
- * resolution) if dest is not larger than the source or no factor is above 1. */
+ * resolution) if dest is not larger than the source or no whole-number factor is above 1. */
 float chiaki_mtl_sr_pick_factor(const float *factors, size_t count, uint32_t src_w, uint32_t src_h,
 	double dest_w, double dest_h);
 

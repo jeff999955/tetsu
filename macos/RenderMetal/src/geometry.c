@@ -142,7 +142,9 @@ float chiaki_mtl_sr_pick_factor(const float *factors, size_t count, uint32_t src
 	for(size_t i = 0; i < count; i++)
 	{
 		const float f = factors[i];
-		if(f <= 1.0f)
+		/* whole-number factors only: at 1.5x (720p to 1080p) the picture is softer than with
+		 * MetalFX Spatial; at 2x (540p) it is sharper (owner test, 2026-12-05) */
+		if(f <= 1.0f || f != floorf(f))
 			continue;
 		if(f > largest)
 			largest = f;
