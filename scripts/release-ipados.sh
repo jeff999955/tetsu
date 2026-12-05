@@ -83,7 +83,9 @@ make_ipa() {
 	mkdir -p "$stage/Payload"
 	ditto "$app" "$stage/Payload/Tetsu.app"
 	add_notices "$stage/Payload/Tetsu.app"
-	(cd "$stage" && ditto -c -k --sequesterRsrc --keepParent Payload "$out/$name")
+	# --norsrc --noextattr, not --sequesterRsrc: macOS keeps com.apple.provenance on every file
+	# (xattr -c cannot remove it), and --sequesterRsrc would add a __MACOSX/ folder of ._ files.
+	(cd "$stage" && ditto -c -k --norsrc --noextattr --keepParent Payload "$out/$name")
 	rm -rf "$stage"
 }
 
