@@ -86,6 +86,11 @@ check 2.2. Still open: O5 (contract record), O6 (Mac takion flakiness), O7, O9 (
   Checks: `121 of 121`, `131 of 131 macOS tests passed` (9 skipped), device build passes.
   Owner test open: probe with `CHIAKI_HAPTIC_AUDIO_PROBE=1`, then CHECKLIST 3.4. Watch: the
   bus queue is 10 ms (Mac: 60 ms): stutter means raise it.
+- HP owner result (2026-12-05): iPadOS accepts the 4-channel DualSense route, but the
+  owner felt nothing (probe tone and game). The owner concludes that iPadOS does not let an
+  app control the DualSense's haptic channels. Step 5 (mixer bypass, channel map, peak log,
+  stronger probe) was stopped unbuilt and unmerged on `ipados/haptics-fix` (`a745603b`).
+  iPad haptics stay blocked (D5). Step 1 (no error flood) is kept.
 - Owner risks to watch: no GameController keys (`GCSupportedGameControllers`) in `Info.plist` (check 3.1);
   no audio prebuffer (crackle on Wi-Fi jitter); sound and mic are two engines in one session;
   motion axes copied from SDL's GameController driver, not checked on hardware; trigger effects
