@@ -51,7 +51,7 @@ enum CoreTests {
 			try expectEqual(s.bitrateLocalPS5, 0)
 			try expectEqual(s.codecLocalPS5, .h265)
 			try expectEqual(s.codecPS4, .h264)
-			try expectEqual(s.audioVolume, 128) // SDL_MIX_MAXVOLUME
+			try expectEqual(s.audioVolume, 128) // full volume (the SDL2 mix maximum)
 			try expectEqual(s.audioBufferSize, 0)
 			try expectEqual(s.hideCursor, true)
 			try expectEqual(s.logSanitize, true)

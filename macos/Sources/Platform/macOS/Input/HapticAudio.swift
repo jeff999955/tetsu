@@ -1,6 +1,6 @@
 // The DualSense haptics as sound (task WI, decision D7): the PS5's haptic stream (stereo
 // S16 at 3 kHz) goes to channels 3 and 4 of the DualSense's USB audio device through Core
-// Audio. It replaces the SDL audio device and SDL_AudioStream of ControllerFeedback.swift
+// Audio. It replaced the SDL audio device and resampler of the SDL sink (task WZ removed it)
 // (streamsession.cpp ConnectHaptics and PushHapticsFrame).
 //
 // macOS only (docs/ipados/README.md, C4).

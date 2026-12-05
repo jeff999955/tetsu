@@ -259,7 +259,7 @@ public protocol ControllerFeedbackSink: AnyObject, Sendable {
 public protocol AudioOutputBackend: AnyObject, Sendable {
 	/// True between a successful `open` and `close`.
 	var isOpen: Bool { get }
-	/// 0 (silent) to 128 (full; SDL_MIX_MAXVOLUME). Thread-safe.
+	/// 0 (silent) to 128 (full; the SDL2 mix maximum that the stored setting uses). Thread-safe.
 	func setVolume(_ volume: Int)
 	/// Opens the output for interleaved signed 16-bit PCM in the stream's format.
 	/// `deviceName` empty means the default device. Returns the name used ("Auto" for the

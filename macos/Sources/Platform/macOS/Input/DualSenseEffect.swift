@@ -1,7 +1,7 @@
 // The DualSense effect report and the haptics-to-rumble rules of the Mac controller
-// feedback (Input.MacControllerFeedback, task WI). They came from ControllerFeedback.swift
-// (the SDL sink) and do not depend on SDL. A port of controllermanager.cpp
-// (SetRumble, SetTriggerEffects, SetDualsenseMic) and streamsession.cpp (PushHapticsFrame).
+// feedback (Input.MacControllerFeedback, task WI). They came from the SDL sink, which task WZ
+// removed. A port of controllermanager.cpp (SetRumble, SetTriggerEffects, SetDualsenseMic)
+// and streamsession.cpp (PushHapticsFrame).
 //
 // macOS only (docs/ipados/README.md, C4).
 
@@ -10,8 +10,8 @@ import Foundation
 extension Input {
 	// MARK: - DualSense output report
 
-	/// The DualSense effects report that SDL_GameControllerSendEffect takes
-	/// (`DS5EffectsState_t`, 47 bytes, from SDL's testgamecontroller.c).
+	/// The DualSense effects report (`DS5EffectsState_t`, 47 bytes, from SDL's
+	/// testgamecontroller.c). The HID output report carries it (DualSenseHID.swift).
 	enum DualSenseEffect {
 		static let size = 47
 		static let enableBits1 = 0
@@ -112,11 +112,14 @@ extension Input {
 	}
 }
 
-extension Input.Feedback {
-	/// The substring of the DualSense audio device name (DUALSENSE_AUDIO_DEVICE_NEEDLE).
-	static let dualSenseAudioNeedle = "Wireless Controller"
-	/// RUMBLE_HAPTICS_PACKETS_PER_RUMBLE.
-	static let rumblePacketsPerRumble = 3
-	/// `StreamSession::RetryHaptics`: the delays between the haptics device retries.
-	static let retryDelaysMs = [500, 1000, 1000, 2000, 2000, 4000, 4000]
+extension Input {
+	/// The constants of the controller feedback (streamsession.cpp).
+	enum Feedback {
+		/// The substring of the DualSense audio device name (DUALSENSE_AUDIO_DEVICE_NEEDLE).
+		static let dualSenseAudioNeedle = "Wireless Controller"
+		/// RUMBLE_HAPTICS_PACKETS_PER_RUMBLE.
+		static let rumblePacketsPerRumble = 3
+		/// `StreamSession::RetryHaptics`: the delays between the haptics device retries.
+		static let retryDelaysMs = [500, 1000, 1000, 2000, 2000, 4000, 4000]
+	}
 }

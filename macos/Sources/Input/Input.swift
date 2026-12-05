@@ -1,7 +1,8 @@
 // The input source of the app (contract C5): controllers, keyboard and mouse. The shared
 // part: the log and the merge of controller states. The source itself is platform code:
-// `Input.Manager` (SDL) in Platform/macOS/Input/InputManager.swift, and
-// `Input.GameControllerSource` in Input/GameController/ (iOS). `Backends.makeInput` picks one.
+// `Input.GameControllerSource` in Input/GameController/ (both platforms), wrapped on macOS by
+// `Input.Manager` (Platform/macOS/Input/InputManager.swift) for the keyboard and mouse.
+// `Backends.makeInput` picks one.
 
 import Foundation
 import Observation

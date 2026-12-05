@@ -357,7 +357,7 @@ enum InputTests {
 		try expectEqual(loud.withUnsafeBufferPointer { Input.hapticRumbleStrength($0, intensity: .weak) }, 3000)
 		try expectEqual(loud.withUnsafeBufferPointer { Input.hapticRumbleStrength($0, intensity: .off) }, nil)
 		#else
-		throw TestSkipped(reason: "the SDL controller feedback (macOS only)")
+		throw TestSkipped(reason: "the Mac controller feedback (macOS only)")
 		#endif
 	}
 
@@ -385,7 +385,7 @@ enum InputTests {
 		try expectEqual(t[21], 0x21, "left trigger type")
 		try expectEqual(Array(t[22...31]), left)
 		#else
-		throw TestSkipped(reason: "the SDL DualSense effect report (macOS only)")
+		throw TestSkipped(reason: "the Mac DualSense effect report (macOS only)")
 		#endif
 	}
 

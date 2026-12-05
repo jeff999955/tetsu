@@ -1,8 +1,7 @@
 // The audio ring buffer of the sound out and the microphone (gui/src/streamsession.cpp).
 //
 // The sound out itself is an `AudioOutputBackend` (Core/Contracts.swift), made by
-// `Backends.makeAudioOutput`: `Session.SDLAudioOutput` on macOS
-// (Platform/macOS/Session/SDLAudioOutput.swift), `Session.AVAudioOutput` on iOS.
+// `Backends.makeAudioOutput`: `Session.AVAudioOutput` (Session/AVAudio/) on both platforms.
 
 import Foundation
 

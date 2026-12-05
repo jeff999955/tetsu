@@ -19,7 +19,7 @@
 #
 # Prerequisites (once):
 #   brew install cmake ninja pkg-config openssl@3 opus \
-#       sdl2 speexdsp protobuf protobuf@29 nasm
+#       speexdsp protobuf protobuf@29 nasm
 #   git submodule update --init --recursive
 # The script creates .venv with Python protobuf matched to protoc (see BASELINE.md §8).
 #
