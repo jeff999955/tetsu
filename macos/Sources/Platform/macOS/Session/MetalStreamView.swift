@@ -239,7 +239,7 @@ extension Session {
 					return event
 				}
 				let used = self.send(event)
-				Input.log.info("Stream menu key: sent to Input, used \(used)")
+				Input.log.info("Stream menu key: sent to Input, used \(used), input \(String(describing: type(of: self.input))), keyboard handler \(self.input is KeyboardMouseEventHandling)")
 				return used ? nil : event
 			}
 		}
