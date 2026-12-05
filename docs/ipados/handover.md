@@ -1,6 +1,6 @@
 # Handover: iPadOS app (PLAN Step 5)
 
-Date: 2026-12-04. Branch: `plan/ipados` (not pushed). Task branches start from it; the
+Date: 2026-12-05. Branch: `plan/ipados` (pushed). Owner decision DEC-611: merge into `apple-fork`. Task branches start from it; the
 coordinator merges back. One PR to `apple-fork` at the end.
 
 ## 1. State
@@ -71,11 +71,13 @@ check 2.2. Still open: OPN-605 (contract record), OPN-606 (Mac takion flakiness)
   `AppLog`, which writes only to the system log) in the key monitor of `MetalStreamView`, in
   `Input.Manager.requestStreamMenu` and on the window key and app active notifications. Ask
   how the owner switches (Command+Tab, click, Dock).
+  Closed (DEC-609): the owner thinks it is a Bluetooth keyboard glitch.
 - OPN-610. Mac, after TSK-612 (owner, 2026-12-05, CHECKLIST 5.5): a key changed in Settings > Keys
   is lost after the app restarts. Not investigated ("note it and solve it later"). Not known
   if TSK-612 caused it. Start at `SettingsStore.keyMapping` (`Core/SettingsStore.swift`): it reads
   `defaults.persistentDomain(forName: suiteName)` but writes with `defaults.set`, and
   `KeysTab.KeyNames.set`. Test with a test settings domain, never the owner's.
+  Deferred (DEC-610): not part of the Step 5 merge.
 - OPN-611. iPad, sound (owner log, 2026-12-05, DualSense on USB, route out = DualSense): repeated
   "Audio queue exceeded latency threshold, clearing queued audio" and "Audio output ring
   overflow, dropping new audio"; also an AVAudioSession warning that activation runs on the

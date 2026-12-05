@@ -46,7 +46,7 @@ Start the merged Mac build, then check:
 - [x] 5.2 Settings > Keys: turn on "Keyboard as controller". A mapped key moves the game. (after TSK-612, 2026-12-05)
 - [ ] 5.3 Settings > Keys: turn on "Enable Mouse Touchpad". A drag moves on the touchpad. (skipped by the owner, 2026-12-05)
 - [x] 5.4 DualSense: buttons, rumble and adaptive triggers in a game. (after TSK-612, 2026-12-05)
-- [ ] 5.5 Settings > Keys: change one key; the change stays after the app restarts. FAILS after TSK-612 (2026-12-05): the changed key is lost after a restart. Handover OPN-610.
+- [ ] 5.5 Settings > Keys: change one key; the change stays after the app restarts. FAILS after TSK-612 (2026-12-05): the changed key is lost after a restart. Handover OPN-610. Deferred (DEC-610).
 - [x] 5.6 Settings > Controllers lists the DualSense (no mapping screen). (after TSK-612, 2026-12-05)
 - [ ] 5.7 Sound plays on the chosen output device; the microphone works. (skipped by the owner, 2026-12-05)
 - [x] 5.8 DualSense on USB: haptics felt; on Bluetooth: rumble felt. (USB haptics: pass after TSK-612, 2026-12-05)

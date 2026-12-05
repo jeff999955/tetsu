@@ -46,7 +46,7 @@ The agent must not reopen these.
 |---|---|
 | Targets | macOS, iOS and iPadOS. No tvOS. No visionOS. |
 | Distribution | None. Personal builds on the owner's own devices only. No App Store. |
-| Order | macOS ships first. The handheld work starts after that. **iPadOS is the second target. iPhone comes last.** (2026-12-04) |
+| Order | macOS ships first. The handheld work starts after that. **iPadOS is the second target.** (2026-12-04) No iPhone app: the owner does not want one (2026-12-05). |
 | iPadOS frontend | **SwiftUI, shared with the macOS app.** Reuse the existing views. Do not spend time on new UI design. (2026-12-04; replaces "iOS frontend: deferred".) |
 | iPad hardware | M-series iPads only (iPad Pro and iPad Air with M1 or later). Minimum iPadOS 27.0. (2026-12-04) |
 | iPad input | DualSense only. No on-screen controls. (2026-12-04) |
@@ -85,7 +85,7 @@ plan's checklist.
 
 ### Step 6. iPhone
 
-Start after Step 5. Mostly a layout change of the iPadOS app.
+Dropped (owner, 2026-12-05): no iPhone app.
 
 ## 6. Notes to verify
 

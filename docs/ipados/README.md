@@ -281,6 +281,12 @@ Wave 2 test suites exist empty (`7d002cd8`): each task fills its own file, nobod
 - DEC-608. **No iOS Simulator tests** (2026-12-05). After each merge: the Mac build and tests, and
   the unsigned iPad device build. Device behaviour is the owner's check on the iPad. Task
   files that still list a Simulator check: skip it.
+- DEC-609. OPN-609 (Mac Command+O fails after a window switch) is **probably a Bluetooth keyboard
+  glitch**, not an app bug (2026-12-05). No task.
+- DEC-610. OPN-610 (a changed key is lost after a restart, CHECKLIST 5.5) is **deferred** (2026-12-05).
+  It does not block the merge.
+- DEC-611. **Step 5 is accepted; merge `plan/ipados` into `apple-fork`** (2026-12-05). Open:
+  CHECKLIST 3.4 (DEC-605), 5.5 (DEC-610); 5.3 and 5.7 were skipped by the owner.
 - Haptics fixes (task TSK-613) come after wave 3, on both platforms; TSK-613 starts from the current code,
   not from TSK-608 (TSK-608 commits only with the owner's yes).
 
@@ -316,6 +322,9 @@ use the old IDs.
 | TSK-612 | WZ | the Mac switches to GameController and AVAudioEngine; SDL2 leaves |
 | TSK-613 | HP | haptics fixes (stop the iPad error flood; iPad haptics as sound on USB) |
 | TSK-614 | FI | Mac frame interpolation |
+| DEC-609 | — | OPN-609 is probably a Bluetooth keyboard glitch |
+| DEC-610 | — | OPN-610 deferred |
+| DEC-611 | — | Step 5 accepted; merge into `apple-fork` |
 | — | W | wave 3, split into TSK-610, TSK-611 and TSK-612 |
 | CON-601 | C1 | Build. |
 | CON-602 | C2 | Libraries for iOS. |
