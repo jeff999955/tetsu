@@ -125,7 +125,9 @@ this version only. A change to a name here is a contract change: stop and report
   - speexdsp: pinned, through CPM (`cmake/Dependencies.cmake`), compiled from its sources.
     `ChiakiMacCore` links `SpeexDSP::SpeexDSP` on iOS and `PkgConfig::SpeexDSP` on macOS.
   - opus: CPM, as today. jerasure, gf-complete, nanopb: `third-party/`, as today.
-  - SDL2: macOS only. `Bridge/CChiaki.h` includes `<SDL.h>` only when `TARGET_OS_OSX`.
+  - SDL2: gone (task WZ). `Bridge/CChiaki.h` includes no SDL header; `macos/CMakeLists.txt`
+    links no SDL. Open: the root `CMakeLists.txt` still calls `find_package(SDL2 MODULE
+    REQUIRED)` for the macOS app (outside WZ's files; see WZ-report.md).
   - The Mac keeps Homebrew's OpenSSL and speexdsp. No vcpkg (PLAN §4).
 - **C3. Identity.** `ChiakiPad.app`, bundle id `com.chiaki.ChiakiPad` (CMake cache variable
   `CHIAKI_PAD_BUNDLE_ID`), iPad only (`XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY 2`; no
@@ -137,11 +139,12 @@ this version only. A change to a name here is a contract change: stop and report
   and `Session/AVAudio/` are shared folders: they build on both (wave 3 uses them on the Mac).
   Shared folders use `#if os(macOS)` only for a few lines; a whole file that differs goes to
   `Platform/`.
-  - Moved to `Platform/macOS/`: `Core/SDLRuntime.swift`; `Input/{InputManager,
-    KeyboardMouseEvents,ControllerManager,ControllerFeedback,ConnectedControllersView,
-    ControllerMappingModel,ControllerMappingView}.swift`; `Session/{MetalStreamView,SleepWake,
-    SDLAudioOutput,SDLMicrophoneCapture}.swift`; `Hosts/PSNLoginView.swift`;
-    `SettingsUI/{KeysTab,ControllersTab}.swift`.
+  - Moved to `Platform/macOS/`: `Input/{InputManager,KeyboardMouseEvents,
+    ConnectedControllersView}.swift`; `Session/{MetalStreamView,SleepWake}.swift`;
+    `Hosts/PSNLoginView.swift`; `SettingsUI/{KeysTab,ControllersTab}.swift`. Task WZ deleted
+    the SDL files `Core/SDLRuntime.swift`, `Input/{ControllerManager,ControllerFeedback,
+    ControllerMappingModel,ControllerMappingView}.swift` and
+    `Session/{SDLAudioOutput,SDLMicrophoneCapture}.swift`.
   - Shared parts that stayed: `Input.Log`, `Input.merge`, `Input.idleState`,
     `Input.controllerTouchpadMaxX/Y` (`Input/Input.swift`); `Input.KeyMap`,
     `KeyboardMouseState`, `TouchScreenState`, `DpadTouch` (`Input/KeyboardMouse.swift`);
@@ -153,7 +156,12 @@ this version only. A change to a name here is a contract change: stop and report
     iPadOS". The Audio/Wifi device pickers show only "Auto".
 - **C5. Protocols** (`Sources/Core/Contracts.swift`).
   - `ControllerStateSource` (both): `onStateChanged`, `feedback`, `streamMenuRequested`,
-    `setStreaming(_:isPS5:)`.
+    `setStreaming(_:isPS5:)`. macOS: `Input.Manager(settings:controllers:)` wraps
+    `Input.makeMacControllerSource(settings:runsDpadTouch: false)` (task WI's
+    `Input.GameControllerSource` with `Input.MacControllerFeedback`) and adds the keyboard,
+    mouse and trackpad. The Manager runs the D-pad touch mode once, after the merge; the
+    source's own filter (`runsDpadTouch`) stays on for other callers. The source uses one
+    controller: the first DualSense, else the first gamepad.
   - `KeyboardMouseEventHandling` (macOS only): `handle(_ event: NSEvent, in viewSize: CGSize)
     -> Bool`. `Input.Manager` conforms. The macOS stream view casts `input` to
     `Input.Manager` (not `as? KeyboardMouseEventHandling`: that run-time cast failed in the
@@ -166,24 +174,24 @@ this version only. A change to a name here is a contract change: stop and report
     128), `open(channels: UInt32, rate: UInt32, deviceName: String) -> String?`,
     `push(_ samples: UnsafePointer<Int16>, frames: Int, echo: (UnsafeRawBufferPointer) ->
     Void)` (on the opus thread; call `echo` with the volume-adjusted bytes), `close()`.
-    macOS: `Session.SDLAudioOutput`. iOS: `Session.AVAudioOutput(bufferSize:volume:)` in
-    `Session/AVAudio/` (A; K's stub).
+    Both platforms: `Session.AVAudioOutput(bufferSize:volume:)` in `Session/AVAudio/` (A; WA
+    adds the Mac device choice through `AudioDevices`).
   - `MicrophoneCaptureBackend: AnyObject, Sendable`: `isOpen`, `open(rate: UInt32, channels:
     Int, bufferSize: Int, deviceName: String, capture: @escaping @Sendable
     (UnsafeRawBufferPointer) -> Void) -> Bool` (starts paused; S16 interleaved PCM on the
     backend's thread), `setMuted(_:)`, `close()` (drops `capture`). It only captures:
-    `Session.Microphone` keeps speex and opus on both platforms. macOS:
-    `Session.SDLMicrophoneCapture`. iOS: `Session.AVAudioMicrophoneCapture()` in
-    `Session/AVAudio/` (A; K's stub). Both deliver blocks of `bufferSize/4` frames (as SDL).
+    `Session.Microphone` keeps speex and opus on both platforms. Both platforms:
+    `Session.AVAudioMicrophoneCapture()` in `Session/AVAudio/` (A; WA adds the Mac device
+    choice). Both deliver blocks of `bufferSize/4` frames (as SDL).
     `AVAudioOutput` writes nothing and calls no `echo` at volume 0 (as SDL).
   - H's iOS helpers `PadLifecycle.swift`, `ProfileFiles.swift`, `UnicastDiscovery.swift` are in
     `Platform/iOS/Hosts/`. ChiakiPad keeps landscape with `UIRequiresFullScreen` (deprecated,
     handover O7).
   - **The one place that picks a backend: `enum Backends`** in `Contracts.swift`:
     `Backends.makeInput(settings:)` (`@MainActor`), `Backends.makeAudioOutput(bufferSize:
-    volume:)`, `Backends.makeMicrophoneCapture()`. Each has one `#if os(macOS)` branch.
-    Wave 3 (W) flips the macOS branches. ChiakiMac.app's `AppModel` still calls
-    `makeInput(settings:sdl:)` (macOS only) after it starts SDL; W moves it to `Backends`.
+    volume:)`, `Backends.makeMicrophoneCapture()`. Only `makeInput` has a `#if os(macOS)`
+    branch (the `Input.Manager` wrapper). ChiakiMac.app's `AppModel` calls
+    `Backends.makeInput(settings:)` and touches `AudioDevices.shared` at start. No SDL (WZ).
   - Stream view: `Session.MetalStreamView` with the same memberwise initializer on both
     platforms (`slot`, `input`, `metalParams`, `mode`, `hideCursor`, `fullscreenDoubleClick`,
     `startFullscreen`). macOS: `Platform/macOS/Session/MetalStreamView.swift`. iOS:

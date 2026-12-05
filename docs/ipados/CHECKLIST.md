@@ -46,4 +46,6 @@ Start the merged Mac build, then check:
 - [ ] 5.3 Settings > Keys: turn on "Enable Mouse Touchpad". A drag moves on the touchpad.
 - [ ] 5.4 DualSense: buttons, rumble and adaptive triggers in a game.
 - [ ] 5.5 Settings > Keys: change one key; the change stays after the app restarts.
-- [ ] 5.6 Settings > Controllers: the DualSense shows in the list.
+- [ ] 5.6 Settings > Controllers lists the DualSense (no mapping screen).
+- [ ] 5.7 Sound plays on the chosen output device; the microphone works.
+- [ ] 5.8 DualSense on USB: haptics felt; on Bluetooth: rumble felt.
