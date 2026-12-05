@@ -9,6 +9,9 @@
 // (Audio/Wi-Fi tab).
 
 import SwiftUI
+#if !targetEnvironment(simulator)
+import VideoToolbox
+#endif
 
 extension SettingsUI {
 	struct MetalSettingsView: View {
@@ -16,11 +19,13 @@ extension SettingsUI {
 
 		var body: some View {
 			Form {
-				Section("Scaling") {
+				Section {
 					Row("Upscaler:", default: "(MetalFX)") {
 						Picker("", selection: $settings.metalUpscaler) {
-							ForEach(MetalValues.upscalers, id: \.value) { choice in
+							ForEach(MetalValues.shownUpscalers(selected: settings.metalUpscaler), id: \.value) { choice in
 								Text(choice.label).tag(choice.value)
+									.disabled(choice.value == .vtSuperResolution
+										&& MetalValues.superResolutionPlaces(settings).isEmpty)
 							}
 						}
 					}
@@ -30,6 +35,14 @@ extension SettingsUI {
 								Text(choice.label).tag(choice.value)
 							}
 						}
+					}
+				} header: {
+					Text("Scaling")
+				} footer: {
+					if let note = MetalValues.superResolutionNote(settings) {
+						Text(note)
+							.font(.caption)
+							.foregroundStyle(.secondary)
 					}
 				}
 				Section("Debanding") {
@@ -197,6 +210,56 @@ extension SettingsUI {
 			Choice(value: .bilinear, label: "Bilinear"),
 			Choice(value: .vtSuperResolution, label: "VideoToolbox Super Resolution"),
 		]
+		/// True if this device runs VideoToolbox's low-latency super resolution at all.
+		static let superResolutionSupported: Bool = {
+			#if targetEnvironment(simulator)
+			return false
+			#else
+			return VTLowLatencySuperResolutionScalerConfiguration.isSupported
+			#endif
+		}()
+
+		/// The upscaler choices to show: without super resolution on a device that has none,
+		/// unless it is the stored choice (then the user sees it and the note says why).
+		static func shownUpscalers(selected: SettingsStore.MetalUpscaler,
+			supported: Bool = superResolutionSupported) -> [Choice<SettingsStore.MetalUpscaler>] {
+			upscalers.filter { $0.value != .vtSuperResolution || supported || selected == .vtSuperResolution }
+		}
+
+		/// The rule of the renderer (docs/super-resolution/): an 8-bit stream (not H265 HDR) at
+		/// 540p or 360p. 720p (factor 1.5 only, blurrier) and 1080p (too large) use MetalFX.
+		static func superResolutionRuns(codec: SettingsStore.Codec, resolution: SettingsStore.Resolution) -> Bool {
+			codec != .h265HDR && (resolution == .p540 || resolution == .p360)
+		}
+
+		/// The stream settings where super resolution runs, by name. Empty: it runs nowhere, so
+		/// the choice is disabled.
+		@MainActor static func superResolutionPlaces(_ s: SettingsStore) -> [String] {
+			let places: [(String, SettingsStore.Codec, SettingsStore.Resolution)] = [
+				("PS5 home network", s.codecLocalPS5, s.resolutionLocalPS5),
+				("PS5 remote", s.codecRemotePS5, s.resolutionRemotePS5),
+				("PS4 home network", s.codecPS4, s.resolutionLocalPS4),
+				("PS4 remote", s.codecPS4, s.resolutionRemotePS4),
+			]
+			return places.filter { superResolutionRuns(codec: $0.1, resolution: $0.2) }.map(\.0)
+		}
+
+		/// The note under the scaling section: when super resolution runs, or why it cannot.
+		@MainActor static func superResolutionNote(_ s: SettingsStore, supported: Bool = superResolutionSupported) -> String? {
+			let rule = "VideoToolbox Super Resolution needs the stream at 540p or 360p and the codec H264 or H265 (not H265 HDR)."
+			if !supported {
+				return s.metalUpscaler == .vtSuperResolution
+					? "This device has no VideoToolbox Super Resolution. The stream uses MetalFX." : nil
+			}
+			let places = superResolutionPlaces(s)
+			if places.isEmpty {
+				return rule + " No stream setting fits now, so the choice is off. Change the Stream tab first."
+					+ (s.metalUpscaler == .vtSuperResolution ? " Until then the stream uses MetalFX." : "")
+			}
+			guard s.metalUpscaler == .vtSuperResolution else { return rule }
+			return rule + " It runs for: " + places.joined(separator: ", ") + ". Other streams use MetalFX."
+		}
+
 		static let downscalers: [Choice<SettingsStore.MetalDownscaler>] = [
 			Choice(value: .lanczos, label: "Lanczos"),
 			Choice(value: .bilinear, label: "Bilinear"),
