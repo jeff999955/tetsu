@@ -41,10 +41,10 @@ The Mac-only code (`macos/Sources/Platform/macOS/`) has no iPad test. A bug ther
 Command+O and all keyboard and mouse input from task K to 287b5347 (handover O5).
 Start the merged Mac build, then check:
 
-- [x] 5.1 Command+O during a stream opens the stream menu. Command+O again closes it. (2026-12-05)
-- [ ] 5.2 Settings > Keys: turn on "Keyboard as controller". A mapped key moves the game.
+- [x] 5.1 Command+O during a stream opens the stream menu. Command+O again closes it. (2026-12-05; again after WZ, 2026-12-05)
+- [x] 5.2 Settings > Keys: turn on "Keyboard as controller". A mapped key moves the game. (after WZ, 2026-12-05)
 - [ ] 5.3 Settings > Keys: turn on "Enable Mouse Touchpad". A drag moves on the touchpad.
-- [ ] 5.4 DualSense: buttons, rumble and adaptive triggers in a game.
+- [ ] 5.4 DualSense: buttons, rumble and adaptive triggers in a game. (buttons pass after WZ, 2026-12-05; rumble and triggers open)
 - [ ] 5.5 Settings > Keys: change one key; the change stays after the app restarts.
 - [ ] 5.6 Settings > Controllers lists the DualSense (no mapping screen).
 - [ ] 5.7 Sound plays on the chosen output device; the microphone works.
