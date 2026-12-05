@@ -228,9 +228,9 @@ public protocol ControllerFeedbackSink: AnyObject, Sendable {
 	nonisolated func haptics(_ samples: UnsafeBufferPointer<Int16>)
 }
 
-/// Controllers, keyboard and mouse (task I implements it; `Backends.makeInput` makes it).
-/// On macOS: `Input.Manager` (SDL), which also conforms to `KeyboardMouseEventHandling`.
-/// On iOS: `Input.GameControllerSource` (task G).
+/// Controllers, keyboard and mouse (`Backends.makeInput` makes it).
+/// On macOS: `Input.Manager`, which wraps the GameController source of task WI and also
+/// conforms to `KeyboardMouseEventHandling`. On iOS: `Input.GameControllerSource` (task G).
 @MainActor public protocol ControllerStateSource: AnyObject {
 	var onStateChanged: ((ChiakiControllerState) -> Void)? { get set }
 	var feedback: ControllerFeedbackSink { get }
@@ -241,8 +241,9 @@ public protocol ControllerFeedbackSink: AnyObject, Sendable {
 
 #if os(macOS)
 /// The keys and the mouse of the stream view (macOS only: the iPad has no keyboard or mouse
-/// input, docs/ipados/README.md §2). The stream view asks the input source for it with
-/// `as? KeyboardMouseEventHandling`.
+/// input, docs/ipados/README.md §2). `Input.Manager` conforms. The stream view casts the
+/// input source to `Input.Manager`, not `as? KeyboardMouseEventHandling` (that run-time cast
+/// failed in the app; README §5 C5).
 @MainActor public protocol KeyboardMouseEventHandling: AnyObject {
 	/// Keys and mouse of the stream view. Returns true if the event was used.
 	func handle(_ event: NSEvent, in viewSize: CGSize) -> Bool
@@ -252,13 +253,13 @@ public protocol ControllerFeedbackSink: AnyObject, Sendable {
 // MARK: - Sound out and microphone (docs/ipados/README.md, C5)
 
 /// The sound out of one stream run. The shape of the SDL output of task S.
-/// On macOS: `Session.SDLAudioOutput`. On iOS: `Session.AVAudioOutput` (task A).
+/// `Session.AVAudioOutput` (tasks A and WA) on both platforms.
 /// `Backends.makeAudioOutput` makes it. The session calls `open` and `close` on the main
 /// actor and `push` on lib/'s opus decoder thread, so an implementation is thread-safe.
 public protocol AudioOutputBackend: AnyObject, Sendable {
 	/// True between a successful `open` and `close`.
 	var isOpen: Bool { get }
-	/// 0 (silent) to 128 (full; SDL_MIX_MAXVOLUME). Thread-safe.
+	/// 0 (silent) to 128 (full; the SDL2 mix maximum that the stored setting uses). Thread-safe.
 	func setVolume(_ volume: Int)
 	/// Opens the output for interleaved signed 16-bit PCM in the stream's format.
 	/// `deviceName` empty means the default device. Returns the name used ("Auto" for the
@@ -275,7 +276,7 @@ public protocol AudioOutputBackend: AnyObject, Sendable {
 
 /// The capture device of the microphone. It only delivers PCM: `Session.Microphone` does the
 /// speex echo and noise suppression and the opus encoding on both platforms.
-/// On macOS: `Session.SDLMicrophoneCapture`. On iOS: `Session.AVAudioMicrophoneCapture` (task A).
+/// `Session.AVAudioMicrophoneCapture` (tasks A and WA) on both platforms.
 /// `Backends.makeMicrophoneCapture` makes it.
 public protocol MicrophoneCaptureBackend: AnyObject, Sendable {
 	/// True between a successful `open` and `close`.
@@ -320,19 +321,17 @@ extension EnvironmentValues {
 // MARK: - Backends (docs/ipados/README.md, C5)
 
 /// The one place that picks the platform's implementation of the input, the sound out and
-/// the microphone capture. macOS: SDL. iOS: GameController and AVAudioEngine. Wave 3
-/// (task W) flips the macOS branches to the new backends and removes SDL.
-///
-/// ChiakiMac.app still calls `makeInput(settings:sdl:)` itself after it starts SDL
-/// (`AppModel`); task W moves it to `Backends.makeInput`.
+/// the microphone capture. Both platforms: GameController and AVAudioEngine. The Mac adds
+/// the keyboard and mouse (`Input.Manager`), DualSense output over IOKit HID and Core Audio
+/// (task WI) and the device choice of the sound and the microphone (task WA). No SDL (task WZ).
 public enum Backends {
 	/// The controllers (and on macOS the keyboard and mouse).
 	@MainActor
 	public static func makeInput(settings: SettingsStore) -> any ControllerStateSource {
 		#if os(macOS)
-		let sdl = SDLRuntime.shared
-		sdl.start(allowJoystickBackgroundEvents: settings.allowJoystickBackgroundEvents)
-		return Input.Manager(settings: settings, sdl: sdl)
+		// The Manager runs the D-pad touch mode after it merges the keyboard: not the source
+		let controllers = Input.makeMacControllerSource(settings: settings, runsDpadTouch: false)
+		return Input.Manager(settings: settings, controllers: controllers)
 		#else
 		return Input.GameControllerSource(settings: settings)
 		#endif
@@ -341,19 +340,11 @@ public enum Backends {
 	/// The sound out of one stream run. `bufferSize` is the audio buffer setting in bytes;
 	/// `volume` is 0 to 128.
 	public static func makeAudioOutput(bufferSize: Int, volume: Int) -> any AudioOutputBackend {
-		#if os(macOS)
-		Session.SDLAudioOutput(bufferSize: bufferSize, volume: volume)
-		#else
 		Session.AVAudioOutput(bufferSize: bufferSize, volume: volume)
-		#endif
 	}
 
 	/// The capture device of the microphone of one stream run.
 	public static func makeMicrophoneCapture() -> any MicrophoneCaptureBackend {
-		#if os(macOS)
-		Session.SDLMicrophoneCapture()
-		#else
 		Session.AVAudioMicrophoneCapture()
-		#endif
 	}
 }

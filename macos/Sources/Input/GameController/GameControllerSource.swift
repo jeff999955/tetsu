@@ -231,6 +231,9 @@ extension Input {
 		#if os(macOS)
 		/// The Mac's D-pad touch mode (the SDL source has it too).
 		let dpadTouch = DpadTouchFilter()
+		/// False when `Input.Manager` wraps this source: the Manager runs the D-pad touch mode
+		/// once, after it merges the keyboard state (task WZ).
+		var runsDpadTouch = true
 		#endif
 
 		/// The controller in use, or nil.
@@ -273,7 +276,8 @@ extension Input {
 			guard streaming != wasStreaming else { return }
 			lastSentState = nil
 			#if os(macOS)
-			dpadTouch.configure(enabled: streaming && settings.dpadTouchEnabled, increment: settings.dpadTouchIncrement,
+			dpadTouch.configure(enabled: streaming && runsDpadTouch && settings.dpadTouchEnabled,
+				increment: settings.dpadTouchIncrement,
 				shortcuts: [settings.dpadTouchShortcut1, settings.dpadTouchShortcut2,
 					settings.dpadTouchShortcut3, settings.dpadTouchShortcut4])
 			#endif
@@ -365,7 +369,7 @@ extension Input {
 		private func deliver(_ state: ChiakiControllerState, placeholder: Bool = false) {
 			guard isStreaming else { return }
 			#if os(macOS)
-			var state = dpadTouch.apply(state, placeholder: placeholder)
+			var state = runsDpadTouch ? dpadTouch.apply(state, placeholder: placeholder) : state
 			#else
 			var state = state
 			#endif
@@ -382,10 +386,12 @@ extension Input {
 extension Input {
 	/// The Mac's controller source after task WZ: GameController input, and DualSense output
 	/// through IOKit HID and Core Audio (`MacControllerFeedback`). Task WZ calls it from
-	/// `Backends.makeInput`.
+	/// `Backends.makeInput`. `runsDpadTouch` false: the caller runs the D-pad touch mode.
 	@MainActor
-	static func makeMacControllerSource(settings: SettingsStore) -> GameControllerSource {
-		GameControllerSource(settings: settings, feedback: MacControllerFeedback())
+	static func makeMacControllerSource(settings: SettingsStore, runsDpadTouch: Bool = true) -> GameControllerSource {
+		let source = GameControllerSource(settings: settings, feedback: MacControllerFeedback())
+		source.runsDpadTouch = runsDpadTouch
+		return source
 	}
 }
 #endif

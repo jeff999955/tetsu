@@ -1,90 +1,82 @@
-// The list of connected controllers for the settings (task I6).
+// The list of connected controllers for the settings (task I6; GameController since task WZ).
 
+import GameController
 import SwiftUI
-import CChiaki
 
 /// The list of connected controllers. SettingsUI shows it in the "Controllers" tab.
 public struct ConnectedControllersView: View {
-	@Environment(\.appNavigator) private var navigator
+	/// Changes on a connect or disconnect, so the list reads the controllers again.
+	@State private var generation = 0
 
 	public init() {}
 
 	public var body: some View {
-		if let manager = (navigator?.input as? Input.Manager)?.controllerManager {
-			Input.ControllerList(manager: manager)
-		} else {
-			Text("The controller list is not available here.")
-				.foregroundStyle(.secondary)
+		// GameController has no battery event: read the list again every 5 s
+		TimelineView(.periodic(from: .now, by: 5)) { _ in
+			let _ = generation
+			Input.ControllerList(controllers: GCController.controllers())
 		}
+		.onReceive(NotificationCenter.default.publisher(for: .GCControllerDidConnect)) { _ in generation += 1 }
+		.onReceive(NotificationCenter.default.publisher(for: .GCControllerDidDisconnect)) { _ in generation += 1 }
 	}
 }
 
 extension Input {
-	/// A readable name of an SDL controller type.
-	static func typeName(_ type: SDL_GameControllerType) -> String {
-		switch type {
-		case SDL_CONTROLLER_TYPE_PS3: "PlayStation 3"
-		case SDL_CONTROLLER_TYPE_PS4: "PlayStation 4"
-		case SDL_CONTROLLER_TYPE_PS5: "PlayStation 5"
-		case SDL_CONTROLLER_TYPE_XBOX360: "Xbox 360"
-		case SDL_CONTROLLER_TYPE_XBOXONE: "Xbox One"
-		case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO: "Nintendo Switch Pro"
-		case SDL_CONTROLLER_TYPE_VIRTUAL: "Virtual"
-		case SDL_CONTROLLER_TYPE_AMAZON_LUNA: "Amazon Luna"
-		case SDL_CONTROLLER_TYPE_GOOGLE_STADIA: "Google Stadia"
-		case SDL_CONTROLLER_TYPE_NVIDIA_SHIELD: "NVIDIA Shield"
-		case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT, SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT,
-			SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR: "Nintendo Joy-Con"
-		default: "Game controller"
-		}
-	}
-
-	/// The battery text, or nil if SDL does not know it.
-	static func batteryText(_ level: SDL_JoystickPowerLevel) -> String? {
-		switch level {
-		case SDL_JOYSTICK_POWER_EMPTY: "Battery empty"
-		case SDL_JOYSTICK_POWER_LOW: "Battery low"
-		case SDL_JOYSTICK_POWER_MEDIUM: "Battery medium"
-		case SDL_JOYSTICK_POWER_FULL: "Battery full"
-		case SDL_JOYSTICK_POWER_WIRED: "Wired"
-		default: nil
+	/// The text of a GameController battery, or nil if it is not known.
+	static func batteryText(level: Float, state: GCDeviceBattery.State) -> String? {
+		let percent = "\(Int((min(max(level, 0), 1) * 100).rounded())) %"
+		switch state {
+		case .charging: return "Charging, \(percent)"
+		case .full: return "Battery full"
+		case .discharging: return "Battery \(percent)"
+		default: return nil
 		}
 	}
 
 	struct ControllerList: View {
-		var manager: ControllerManager
+		var controllers: [GCController]
 
 		var body: some View {
-			// The battery level has no SDL event; read it again every 5 s
-			TimelineView(.periodic(from: .now, by: 5)) { _ in
-				VStack(alignment: .leading, spacing: 8) {
-					if manager.controllers.isEmpty {
-						Text("No controller is connected.")
-							.foregroundStyle(.secondary)
-					}
-					ForEach(manager.controllers) { controller in
-						row(controller)
-					}
+			// The source uses one controller (Input.GameControllerSource.preferred)
+			let used = Input.GameControllerSource.preferred(controllers)
+			VStack(alignment: .leading, spacing: 8) {
+				if controllers.isEmpty {
+					Text("No controller is connected.")
+						.foregroundStyle(.secondary)
 				}
-			}
-		}
-
-		private func row(_ controller: Controller) -> some View {
-			HStack(spacing: 10) {
-				Image(systemName: "gamecontroller")
-				VStack(alignment: .leading, spacing: 2) {
-					Text(controller.joystickName.isEmpty ? "Controller" : controller.joystickName)
-					Text(details(controller))
+				ForEach(controllers, id: \.self) { controller in
+					row(controller, used: controller === used)
+				}
+				if controllers.count > 1 {
+					Text("The stream uses one controller: the first DualSense, else the first gamepad.")
 						.font(.caption)
 						.foregroundStyle(.secondary)
 				}
 			}
 		}
 
-		private func details(_ controller: Controller) -> String {
-			var parts = [Input.typeName(controller.controllerType), controller.vidPid.string]
-			if let battery = Input.batteryText(controller.powerLevel) {
-				parts.append(battery)
+		private func row(_ controller: GCController, used: Bool) -> some View {
+			HStack(spacing: 10) {
+				Image(systemName: "gamecontroller")
+				VStack(alignment: .leading, spacing: 2) {
+					Text(controller.vendorName ?? "Controller")
+					Text(details(controller, used: used))
+						.font(.caption)
+						.foregroundStyle(.secondary)
+				}
+			}
+		}
+
+		private func details(_ controller: GCController, used: Bool) -> String {
+			var parts = [controller.productCategory]
+			if let battery = controller.battery,
+				let text = Input.batteryText(level: battery.batteryLevel, state: battery.batteryState) {
+				parts.append(text)
+			}
+			if used {
+				parts.append("Used in the stream")
+			} else if controller.extendedGamepad == nil {
+				parts.append("Not a gamepad: not used")
 			}
 			return parts.joined(separator: " · ")
 		}

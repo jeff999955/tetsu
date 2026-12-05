@@ -1,4 +1,5 @@
-// Tests of task I: key map, D-pad touch, merging, rumble scaling and controller mappings.
+// Tests of task I: key map, D-pad touch, merging and rumble scaling. The SDL controller
+// mapping tests left with the mapping screen (D6, task WZ).
 // Task F1 adds the D4 tests: all controller input goes to the PlayStation.
 
 #if os(macOS)
@@ -17,11 +18,10 @@ enum InputTests {
 		TestCase("D-pad touch shortcuts", shortcuts),
 		TestCase("D4: the old stream menu combo goes to the PlayStation and opens no menu", comboGoesToConsole),
 		TestCase("D4: controller input goes on while the stream menu is open", inputWhileMenuOpen),
+		TestCase("Mac input: one D-pad touch mode after the merge; keyboard D-pad keys move the touch", dpadTouchAfterMerge),
 		TestCase("merge: union of buttons, larger sticks", mergeSources),
 		TestCase("rumble: haptics intensity scaling", rumbleScaling),
 		TestCase("DualSense effect report offsets", dualSenseEffect),
-		TestCase("mapping: parse, store and build", mappingParseBuild),
-		TestCase("mapping: save, load and apply round trip", mappingRoundTrip),
 	]
 
 	static let cross = CHIAKI_CONTROLLER_BUTTON_CROSS.rawValue
@@ -159,22 +159,43 @@ enum InputTests {
 	@MainActor
 	static func shortcuts() throws {
 		#if os(macOS)
-		try expectEqual(Input.Manager.shortcutMask(0), 0)
-		try expectEqual(Input.Manager.shortcutMask(9), CHIAKI_CONTROLLER_BUTTON_L1.rawValue)
+		// Input.Manager runs the D-pad touch mode with Input.DpadTouchFilter
+		try expectEqual(Input.DpadTouchFilter.shortcutMask(0), 0)
+		try expectEqual(Input.DpadTouchFilter.shortcutMask(9), CHIAKI_CONTROLLER_BUTTON_L1.rawValue)
 
 		// The default D-pad touch combo: settings 9, 10, 7, 0
-		let dpad = [9, 10, 7, 0].map(Input.Manager.shortcutMask)
-		try expect(Input.Manager.dpadShortcutPressed(dpad[0] | dpad[1] | dpad[2], shortcuts: dpad))
-		try expect(!Input.Manager.dpadShortcutPressed(dpad[0] | dpad[1], shortcuts: dpad))
-		try expect(!Input.Manager.dpadShortcutPressed(UInt32.max, shortcuts: [0, 0, 0, 0]), "all zero never fires")
+		let dpad = [9, 10, 7, 0].map(Input.DpadTouchFilter.shortcutMask)
+		try expect(Input.DpadTouchFilter.shortcutPressed(dpad[0] | dpad[1] | dpad[2], shortcuts: dpad))
+		try expect(!Input.DpadTouchFilter.shortcutPressed(dpad[0] | dpad[1], shortcuts: dpad))
+		try expect(!Input.DpadTouchFilter.shortcutPressed(UInt32.max, shortcuts: [0, 0, 0, 0]), "all zero never fires")
 		#else
-		throw TestSkipped(reason: "Input.Manager is the SDL input (macOS only)")
+		throw TestSkipped(reason: "the Mac's D-pad touch shortcuts (macOS only)")
 		#endif
 	}
 
 	// MARK: Controller and stream menu (D4)
 
 	#if os(macOS)
+	/// A controller source without controllers: the tests set the controller state through
+	/// `Input.Manager.controllerStates`. No real controller gets a report.
+	@MainActor
+	final class FakeControllerSource: ControllerStateSource {
+		final class Sink: ControllerFeedbackSink {
+			func rumble(left: UInt8, right: UInt8) {}
+			func triggerEffects(_ effects: TriggerEffects) {}
+			func haptics(_ samples: UnsafeBufferPointer<Int16>) {}
+		}
+
+		var onStateChanged: ((ChiakiControllerState) -> Void)?
+		var streamMenuRequested: (() -> Void)?
+		let feedback: ControllerFeedbackSink = Sink()
+		private(set) var streaming: [Bool] = []
+
+		func setStreaming(_ streaming: Bool, isPS5: Bool) {
+			self.streaming.append(streaming)
+		}
+	}
+
 	/// A streaming input manager with one fake controller. `body` gets the manager, a setter
 	/// for the controller buttons, the delivered states and the count of menu requests.
 	@MainActor
@@ -182,7 +203,7 @@ enum InputTests {
 		try withScratchStore { store in
 			// The Qt defaults of the old combo: enabled, L1+R1+L3+R3
 			store.streamMenuEnabled = true
-			let manager = Input.Manager(settings: store, sdl: SDLRuntime.shared)
+			let manager = Input.Manager(settings: store, controllers: FakeControllerSource())
 			var controller = Input.idleState()
 			manager.controllerStates = { return [controller] }
 			var delivered: [UInt32] = []
@@ -207,7 +228,7 @@ enum InputTests {
 	static func comboGoesToConsole() throws {
 		#if os(macOS)
 		try withStreamingManager { _, press, delivered, menuRequests in
-			let combo = [9, 10, 11, 12].map(Input.Manager.shortcutMask).reduce(0, |)
+			let combo = [9, 10, 11, 12].map(Input.DpadTouchFilter.shortcutMask).reduce(0, |)
 			try expectEqual(combo, CHIAKI_CONTROLLER_BUTTON_L1.rawValue | CHIAKI_CONTROLLER_BUTTON_R1.rawValue
 				| CHIAKI_CONTROLLER_BUTTON_L3.rawValue | CHIAKI_CONTROLLER_BUTTON_R3.rawValue)
 			press(combo)
@@ -218,7 +239,7 @@ enum InputTests {
 			try expectEqual(menuRequests(), 0, "no controller combo opens the stream menu")
 		}
 		#else
-		throw TestSkipped(reason: "Input.Manager is the SDL input (macOS only)")
+		throw TestSkipped(reason: "Input.Manager is the Mac input (macOS only)")
 		#endif
 	}
 
@@ -240,6 +261,47 @@ enum InputTests {
 		}
 		#else
 		throw TestSkipped(reason: "Input.Manager and NSEvent (macOS only)")
+		#endif
+	}
+
+	@MainActor
+	static func dpadTouchAfterMerge() throws {
+		#if os(macOS)
+		try withScratchStore { store in
+			store.dpadTouchEnabled = true
+			store.dpadTouchIncrement = 30
+			store.dpadTouchShortcut1 = 9 // L1
+			store.dpadTouchShortcut2 = 0
+			store.dpadTouchShortcut3 = 0
+			store.dpadTouchShortcut4 = 0
+			let source = FakeControllerSource()
+			let manager = Input.Manager(settings: store, controllers: source)
+			var controller = Input.idleState()
+			manager.controllerStates = { [controller] }
+			var delivered: [ChiakiControllerState] = []
+			manager.onStateChanged = { delivered.append($0) }
+			manager.setStreaming(true, isPS5: true)
+			try expectEqual(source.streaming, [true], "the source streams with the Manager")
+
+			// L1 on the controller switches the D-pad to touch mode
+			controller.buttons = CHIAKI_CONTROLLER_BUTTON_L1.rawValue
+			manager.controllerStateChanged()
+			controller.buttons = 0
+			manager.controllerStateChanged()
+
+			// A keyboard D-pad key now moves the touch: no D-pad button reaches the PlayStation
+			manager.keyboard.key(dpadLeft, pressed: true)
+			manager.sendFeedbackState()
+			let touched = try unwrap(delivered.last)
+			try expectEqual(touched.buttons & dpadLeft, 0, "the D-pad bit is taken out")
+			try expect(touched.touches.0.id >= 0, "a touch started")
+			try expectEqual(touched.touches.0.x, 0, "left starts at the left edge")
+
+			manager.setStreaming(false, isPS5: false)
+			try expectEqual(source.streaming, [true, false])
+		}
+		#else
+		throw TestSkipped(reason: "Input.Manager is the Mac input (macOS only)")
 		#endif
 	}
 
@@ -295,7 +357,7 @@ enum InputTests {
 		try expectEqual(loud.withUnsafeBufferPointer { Input.hapticRumbleStrength($0, intensity: .weak) }, 3000)
 		try expectEqual(loud.withUnsafeBufferPointer { Input.hapticRumbleStrength($0, intensity: .off) }, nil)
 		#else
-		throw TestSkipped(reason: "the SDL controller feedback (macOS only)")
+		throw TestSkipped(reason: "the Mac controller feedback (macOS only)")
 		#endif
 	}
 
@@ -323,71 +385,7 @@ enum InputTests {
 		try expectEqual(t[21], 0x21, "left trigger type")
 		try expectEqual(Array(t[22...31]), left)
 		#else
-		throw TestSkipped(reason: "the SDL DualSense effect report (macOS only)")
-		#endif
-	}
-
-	// MARK: Mappings
-
-	static let originalMapping = "030000004c050000e60c000000010000,PS5 Controller,a:b1,b:b2,x:b0,y:b3,back:b8,dpup:h0.1,leftx:a0,platform:Mac OS X,"
-
-	@MainActor
-	static func mappingParseBuild() throws {
-		#if os(macOS)
-		guard let parsed = Input.SDLMapping(originalMapping) else { throw TestFailure(description: "parse failed") }
-		try expectEqual(parsed.guid, "030000004c050000e60c000000010000")
-		try expectEqual(parsed.type, "PS5 Controller")
-		try expectEqual(parsed.mappings["a"], ["b1"])
-		try expectEqual(parsed.mappings["dpup"], ["h0.1"])
-		try expectEqual(parsed.mappings["platform"], ["Mac OS X"])
-		try expectEqual(parsed.physicalButtons["b1"], "a")
-		try expectEqual(parsed.physicalButtons["Mac OS X"], nil, "platform is not a button")
-		let stored = Input.SDLMapping.storedString(type: parsed.type, mappings: parsed.mappings)
-		try expectEqual(stored, "PS5 Controller,a:b1,b:b2,back:b8,dpup:h0.1,leftx:a0,platform:Mac OS X,x:b0,y:b3")
-		try expectEqual(Input.SDLMapping("guid-only"), nil)
-
-		let list = Input.upsertMapping([ControllerMapping(vidpid: "0x054c:0x0ce6", mapping: "old")], vidpid: "0x054c:0x0ce6", mapping: "new")
-		try expectEqual(list, [ControllerMapping(vidpid: "0x054c:0x0ce6", mapping: "new")])
-		try expectEqual(Input.upsertMapping(list, vidpid: "0x1:0x2", mapping: "x").count, 2)
-		#else
-		throw TestSkipped(reason: "SDL controller mappings (macOS only)")
-		#endif
-	}
-
-	@MainActor
-	static func mappingRoundTrip() throws {
-		#if os(macOS)
-		guard var parsed = Input.SDLMapping(originalMapping) else { throw TestFailure(description: "parse failed") }
-		// Swap cross and circle, as the mapping screen does
-		parsed.mappings["a"] = ["b2"]
-		parsed.mappings["b"] = ["b1"]
-		let stored = Input.SDLMapping.storedString(type: parsed.type, mappings: parsed.mappings)
-		let vidpid = Input.VidPid(vendor: 0x054c, product: 0x0ce6).string
-		try expectEqual(vidpid, "0x054c:0x0ce6")
-
-		try withScratchStore { store in
-			store.controllerMappings = Input.upsertMapping(store.controllerMappings, vidpid: vidpid, mapping: stored)
-			let reloaded = SettingsStore(suiteName: TestEnvironment.scratchSuite)
-			guard let loaded = reloaded.controllerMappings.first(where: { $0.vidpid == vidpid }) else {
-				throw TestFailure(description: "mapping not stored")
-			}
-			try expectEqual(loaded.mapping, stored)
-
-			// Apply: SDL gets "<guid>,<stored>"; a test GUID keeps real pads out of it
-			let guid = "0300feed4c050000e60c000000010000"
-			try expect(Input.addSDLMapping("\(guid),\(loaded.mapping)", guid: guid), "SDL_GameControllerAddMapping")
-			guard let raw = SDL_GameControllerMappingForGUID(SDL_JoystickGetGUIDFromString(guid)) else {
-				throw TestFailure(description: "SDL has no mapping: \(String(cString: SDL_GetError()))")
-			}
-			defer { SDL_free(raw) }
-			guard let applied = Input.SDLMapping(String(cString: raw)) else { throw TestFailure(description: "SDL mapping does not parse") }
-			try expectEqual(applied.guid, guid)
-			try expectEqual(applied.mappings["a"], ["b2"])
-			try expectEqual(applied.mappings["b"], ["b1"])
-			try expectEqual(applied.mappings["dpup"], ["h0.1"])
-		}
-		#else
-		throw TestSkipped(reason: "SDL controller mappings (macOS only)")
+		throw TestSkipped(reason: "the Mac DualSense effect report (macOS only)")
 		#endif
 	}
 

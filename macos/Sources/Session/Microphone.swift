@@ -1,7 +1,7 @@
 // The microphone: the port of InitMic, QueueMicData, DrainMicRingBuffer, ProcessMicFrame and
 // ReadMic (gui/src/streamsession.cpp:1102-1426). The capture device of the platform
-// (`MicrophoneCaptureBackend`, made by `Backends.makeMicrophoneCapture`: SDL2 on macOS,
-// AVAudioEngine on iOS), speexdsp noise and echo suppression, and the opus encoder of lib/.
+// (`MicrophoneCaptureBackend`, made by `Backends.makeMicrophoneCapture`: AVAudioEngine on both
+// platforms), speexdsp noise and echo suppression, and the opus encoder of lib/.
 //
 // The backend calls the capture closure on its audio thread. The data goes into a ring buffer
 // and a private serial queue encodes it. Audio never goes through the main actor (contract C6).

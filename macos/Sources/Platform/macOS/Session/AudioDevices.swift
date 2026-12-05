@@ -1,6 +1,6 @@
 // The Core Audio output and input devices of the Mac (docs/ipados/WA-mac-audio.md, step 1).
-// macOS only. It replaces `SDLRuntime.audioOutputDevices`, `audioInputDevices` and
-// `refreshAudioDevices()` (task WZ moves the users).
+// macOS only. It replaced the SDL audio device lists (task WZ removed SDL). Users: the
+// Audio/Wifi settings tab, the audio backends and the DualSense haptics device watch.
 //
 // The names are the names that SDL2 lists on macOS, so the stored settings
 // (`settings.audio_out_device`, `settings.audio_in_device`) keep their meaning: the Core Audio

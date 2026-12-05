@@ -18,7 +18,7 @@ struct TestFailure: Error, CustomStringConvertible {
 	let description: String
 }
 
-/// Thrown by a test that cannot run on this platform (for example an AppKit or SDL test in
+/// Thrown by a test that cannot run on this platform (for example an AppKit or IOKit test in
 /// the iOS Simulator; docs/ipados/README.md, C9). The runner counts it as skipped, not as
 /// run.
 struct TestSkipped: Error {

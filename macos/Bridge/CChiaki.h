@@ -1,5 +1,5 @@
 /* Umbrella header of the CChiaki Clang module (macos/Bridge/module.modulemap).
- * It brings the lib/ headers, SDL2 (macOS only) and speexdsp into Swift. */
+ * It brings the lib/ headers and speexdsp into Swift. */
 
 #ifndef CHIAKI_MAC_CCHIAKI_H
 #define CHIAKI_MAC_CCHIAKI_H
@@ -21,13 +21,8 @@
 #include <chiaki/videoframe.h>
 #include <chiaki/vtdecoder.h>
 
-#include <TargetConditionals.h>
-
-/* SDL2 comes from Homebrew and exists only in the macOS build. On iOS the controllers use
- * GameController and the sound uses AVAudioEngine (docs/ipados/README.md, C4 and C5). */
-#if TARGET_OS_OSX
-#include <SDL.h>
-#endif
+/* The controllers use GameController and the sound uses AVAudioEngine on both platforms
+ * (docs/ipados/README.md, C5): no SDL. */
 
 #include <speex/speex_echo.h>
 #include <speex/speex_preprocess.h>

@@ -1,6 +1,6 @@
 // The DualSense haptics as sound (task WI, decision D7): the PS5's haptic stream (stereo
 // S16 at 3 kHz) goes to channels 3 and 4 of the DualSense's USB audio device through Core
-// Audio. It replaces the SDL audio device and SDL_AudioStream of ControllerFeedback.swift
+// Audio. It replaced the SDL audio device and resampler of the SDL sink (task WZ removed it)
 // (streamsession.cpp ConnectHaptics and PushHapticsFrame).
 //
 // macOS only (docs/ipados/README.md, C4).
@@ -8,6 +8,7 @@
 import AudioToolbox
 import CoreAudio
 import Foundation
+import Observation
 import os
 
 extension Input {
@@ -154,34 +155,42 @@ extension Input {
 		}
 	}
 
-	/// Calls `onAdded` on the main queue with the names of output devices that appear. A
-	/// DualSense's audio device can appear well after the controller.
+	/// Calls `onAdded` on the main actor with the names of output devices that appear. A
+	/// DualSense's audio device can appear well after the controller. It watches
+	/// `AudioDevices.shared.outputDevices` (task WA's device list, task WZ).
 	@MainActor
 	final class AudioOutputWatcher {
 		private var known: [String]
 		private let onAdded: @MainActor ([String]) -> Void
-		private var block: AudioObjectPropertyListenerBlock?
-		private var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
-			mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+		private var stopped = false
 
 		init(onAdded: @escaping @MainActor ([String]) -> Void) {
 			self.onAdded = onAdded
-			known = HapticAudioDevices.outputs().map(\.name)
-			let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-				MainActor.assumeIsolated { self?.devicesChanged() }
-			}
-			self.block = block
-			AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, block)
+			known = AudioDevices.shared.outputDevices
+			observe()
 		}
 
 		func stop() {
-			guard let block else { return }
-			AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, block)
-			self.block = nil
+			stopped = true
+		}
+
+		private func observe() {
+			withObservationTracking {
+				_ = AudioDevices.shared.outputDevices
+			} onChange: { [weak self] in
+				// onChange runs before the new value is set: read it on the next main turn
+				DispatchQueue.main.async {
+					MainActor.assumeIsolated {
+						guard let self, !self.stopped else { return }
+						self.devicesChanged()
+						self.observe()
+					}
+				}
+			}
 		}
 
 		private func devicesChanged() {
-			let current = HapticAudioDevices.outputs().map(\.name)
+			let current = AudioDevices.shared.outputDevices
 			let added = current.filter { !known.contains($0) }
 			known = current
 			if !added.isEmpty { onAdded(added) }

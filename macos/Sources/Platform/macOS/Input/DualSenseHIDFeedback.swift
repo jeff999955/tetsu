@@ -9,7 +9,7 @@
 // - Other controllers: GameController (Core Haptics rumble), through
 //   `Input.GameControllerFeedback`.
 //
-// The rules are those of ControllerFeedback.swift (the SDL sink): the "Rumble haptics
+// The rules are those of the SDL sink (removed in task WZ): the "Rumble haptics
 // intensity" and haptic override settings, the haptics device retry delays, and the
 // rumble-haptics timer. The source drives one controller, so the handheld rule
 // (`Input.rumbleTargets`) has one controller to keep: it always rumbles.

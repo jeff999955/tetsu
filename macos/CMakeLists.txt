@@ -81,19 +81,6 @@ file(CONFIGURE OUTPUT "${CHIAKI_MAC_GENERATED_INCLUDE}/chiaki_mac_version.h" CON
 #endif
 ")
 
-# SDL2 for Swift, macOS only (Bridge/CChiaki.h includes SDL.h only on macOS). The
-# pkg-config target SDL2::SDL2 carries -lSDL2main (a C main()) and the link option
-# -Wl,-framework,Cocoa, which swiftc rejects. Link libSDL2 itself instead.
-if(NOT IOS)
-	find_library(CHIAKI_MAC_SDL2_LIBRARY NAMES SDL2 HINTS ${SDL2_LIBDIR} NO_CACHE)
-	if(NOT CHIAKI_MAC_SDL2_LIBRARY)
-		message(FATAL_ERROR "libSDL2 not found (brew install sdl2)")
-	endif()
-	add_library(chiaki-mac-sdl2 INTERFACE)
-	target_include_directories(chiaki-mac-sdl2 INTERFACE ${SDL2_INCLUDE_DIRS})
-	target_link_libraries(chiaki-mac-sdl2 INTERFACE "${CHIAKI_MAC_SDL2_LIBRARY}")
-endif()
-
 # ---------------------------------------------------------------------------------------
 # Common Swift settings
 # ---------------------------------------------------------------------------------------
@@ -146,10 +133,11 @@ target_link_libraries(ChiakiMacCore PUBLIC
 	chiaki-lib
 	CChiakiMetalRender)
 if(IOS)
-	# speexdsp from cmake/Dependencies.cmake (contract C2); no SDL on iOS
+	# speexdsp from cmake/Dependencies.cmake (contract C2)
 	target_link_libraries(ChiakiMacCore PUBLIC SpeexDSP::SpeexDSP)
 else()
-	target_link_libraries(ChiakiMacCore PUBLIC chiaki-mac-sdl2 PkgConfig::SpeexDSP)
+	# speexdsp from Homebrew. The controllers and the sound use Apple frameworks (no SDL)
+	target_link_libraries(ChiakiMacCore PUBLIC PkgConfig::SpeexDSP)
 endif()
 if(CMAKE_GENERATOR STREQUAL "Xcode")
 	# Xcode passes the include folders to clang, not to swiftc: name the folders that hold
