@@ -156,7 +156,7 @@ report update follows them.
 | `scripts/build-macos.sh -b build-wsHP` (after the fix commit) | `121 of 121 (100%) tests successful, 0 (0%) test skipped.` `131 of 131 macOS tests passed` `9 tests skipped on macOS` (122 + 9 new tests; skipped 9 + 0) |
 | `scripts/build-ipados.sh -b build-wsHP-ios` (after the fix commit) | `==> Built (unsigned): /Users/nl/Documents/chiaki-ng-wsHP/build-wsHP-ios/macos/Release-iphoneos/ChiakiPad.app` |
 | Simulator | Not run (D8). |
-| `git grep -n "startPlayer()" macos/Sources/Input/GameController/GameControllerFeedback.swift` | `613: startPlayer()` (in `start(on:)`), `640: startPlayer()` (in `engineStopped()`). No call from `send`. |
+| `git grep -n "startPlayer()" macos/Sources/Input/GameController/GameControllerFeedback.swift` | `617: startPlayer()` (in `start(on:)`), `644: startPlayer()` (in `engineStopped()`). No call from `send`. |
 | ChiakiMac.app, 5 s, `CHIAKI_MAC_SETTINGS_SUITE=com.chiaki.ChiakiMac.test-HP` | Log: `[chiaki] [I] Discovery Service detected new host with id 68286C564B5A`, `[ChiakiMac] Discovered PS5 (ready)`. No error. The domain was not created (`defaults delete`: `Domain 'com.chiaki.ChiakiMac.test-HP' not found`). |
 
 New tests (all `ok`):
