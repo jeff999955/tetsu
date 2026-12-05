@@ -119,6 +119,7 @@ Haptic sound off: the route changed to [<port names>], the output falls back to 
 - **Shared pure code.** The route rule, the tone and the bus build on the Mac too, so the Mac tests reach them. The Mac output never calls them: all output wiring is `#if os(iOS)`.
 - **New file in `Session/AVAudio/`.** `HapticSound.swift`. It is inside the Owns row (`macos/Sources/Session/AVAudio/**`).
 - **Converter tests.** The converter tests stay in `macos/Tests/Input/MacControllerTests.swift`, unchanged (still skipped on iOS).
+- **CHECKLIST line 10.** It still says "all lines pass except 3.4 (blocked, D5)". I own only the 3.4 item text, so I did not change it. The coordinator updates it.
 - **iPad build log.** `scripts/build-ipados.sh` prints `error: the following command failed with exit code 0 but produced no further output` after the munit warnings. The script exits 0 and prints `Built (unsigned)`. I did not compare it with a build of `plan/ipados`.
 
 ## 5. What I could not check
@@ -134,21 +135,26 @@ Haptic sound off: the route changed to [<port names>], the output falls back to 
 
 ```text
 $ git log --oneline plan/ipados..HEAD
+42185ca6 HP step 3 fix: do not wait for the main queue in the haptic bus observer
+f99dabd3 HP report: changes, checks, owner probe lines, deviations
 6fc1cf34 HP step 4: contract C5 (haptic sound path on iOS) and CHECKLIST 3.4
 42c9f028 HP step 3: iOS haptics as sound on the DualSense's channels 3 and 4 (USB)
 45a21fa1 HP step 2: iOS audio route probe and the 4-channel output for the probe tone
 7cd80826 HP step 1: stop the Core Haptics start flood (both platforms)
 ```
 
-The commit of this report follows them.
+The fix commit after the report: the haptic bus observer had `queue: .main`, so a post under
+the output's engine lock could wait for the main queue while the main queue waited for that
+lock. The observer now has no queue and uses `DispatchQueue.main.async`. The commit of this
+report update follows them.
 
 ### 6.2 Checks (task file §3)
 
 | Check | Result |
 |---|---|
 | `scripts/build-macos.sh -b build-wsHP` (before the change, same worktree) | `121 of 121 (100%) tests successful, 0 (0%) test skipped.` `122 of 122 macOS tests passed` `9 tests skipped on macOS` |
-| `scripts/build-macos.sh -b build-wsHP` (at `6fc1cf34`) | `121 of 121 (100%) tests successful, 0 (0%) test skipped.` `131 of 131 macOS tests passed` `9 tests skipped on macOS` (122 + 9 new tests; skipped 9 + 0) |
-| `scripts/build-ipados.sh -b build-wsHP-ios` | `==> Built (unsigned): /Users/nl/Documents/chiaki-ng-wsHP/build-wsHP-ios/macos/Release-iphoneos/ChiakiPad.app` |
+| `scripts/build-macos.sh -b build-wsHP` (after the fix commit) | `121 of 121 (100%) tests successful, 0 (0%) test skipped.` `131 of 131 macOS tests passed` `9 tests skipped on macOS` (122 + 9 new tests; skipped 9 + 0) |
+| `scripts/build-ipados.sh -b build-wsHP-ios` (after the fix commit) | `==> Built (unsigned): /Users/nl/Documents/chiaki-ng-wsHP/build-wsHP-ios/macos/Release-iphoneos/ChiakiPad.app` |
 | Simulator | Not run (D8). |
 | `git grep -n "startPlayer()" macos/Sources/Input/GameController/GameControllerFeedback.swift` | `613: startPlayer()` (in `start(on:)`), `640: startPlayer()` (in `engineStopped()`). No call from `send`. |
 | ChiakiMac.app, 5 s, `CHIAKI_MAC_SETTINGS_SUITE=com.chiaki.ChiakiMac.test-HP` | Log: `[chiaki] [I] Discovery Service detected new host with id 68286C564B5A`, `[ChiakiMac] Discovered PS5 (ready)`. No error. The domain was not created (`defaults delete`: `Domain 'com.chiaki.ChiakiMac.test-HP' not found`). |
