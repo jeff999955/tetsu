@@ -25,8 +25,8 @@ Owner result (2026-12-05, iPad Pro 11-inch M4, iPadOS 27.2): all lines pass exce
 - [x] 3.1 Every button, both sticks, analog triggers, D-pad, PS button.
 - [x] 3.2 Touchpad: touch and click.
 - [x] 3.3 Motion (a game with gyro aiming).
-- [ ] 3.4 Rumble and haptics: felt, roughly right. **Blocked by iPadOS 27** (2026-12-05): no
-  app gets DualSense haptics. Fix attempt archived on branch `ipados/haptics` (F2).
+- [ ] 3.4 Rumble and haptics. USB: haptics felt (haptic sound on channels 3 and 4).
+  Bluetooth: none (iPadOS 27, D5).
 - [x] 3.5 Adaptive triggers in a game that uses them.
 - ~~3.6 The stream menu opens with the controller combination.~~ Dropped: the controller has
   no interaction with the stream menu (D2).
