@@ -120,12 +120,8 @@ extension Session {
 				// stream_menu_enabled only switched the controller combo, which is removed.
 				input.streamMenuRequested = { [weak session = self.session] in
 					guard let session else { return }
-					guard !session.loginPinRequested else {
-						FileHandle.standardError.write(Data("[I] Stream menu: not opened, login PIN dialog shows\n".utf8))
-						return
-					}
+					guard !session.loginPinRequested else { return }
 					session.toggleMenu()
-					FileHandle.standardError.write(Data("[I] Stream menu: open \(session.menuOpen)\n".utf8))
 				}
 			}
 			.onDisappear {

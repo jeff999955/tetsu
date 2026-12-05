@@ -51,6 +51,10 @@ check 2.2. Still open: O5 (contract record), O6 (Mac takion flakiness), O7.
   at volume 0 the output writes nothing and calls no `echo` (as SDL). H's iOS helpers
   `PadLifecycle.swift`, `ProfileFiles.swift` live in `Platform/iOS/Hosts/`. H uses
   `UIRequiresFullScreen` (deprecated) to get landscape.
+  The macOS stream view casts `input` to `Input.Manager`, not to `KeyboardMouseEventHandling`:
+  in the app the protocol cast failed at run time, so no key or mouse event reached Input
+  from task K to 287b5347 (Command+O and keyboard input broken; owner confirmed the fix
+  2026-12-05). Cause of the failed cast not found.
 - O6. The two Mac takion tests are flaky on this Mac now. The owner reruns
   `build-ipad-mac/test/chiaki-unit /chiaki/takion` once with Discord closed and the
   Tailscale extension off. If they still fail: a small task makes them independent of send

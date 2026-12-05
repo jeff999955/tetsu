@@ -237,13 +237,8 @@ extension Session {
 			guard menuKeyMonitor == nil else { return }
 			menuKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
 				guard let self, Self.isMenuShortcut(event) else { return event }
-				guard let window = self.window, event.window === window else {
-					Input.log.info("Stream menu key: not for the stream window")
-					return event
-				}
-				let used = self.send(event)
-				Input.log.info("Stream menu key: sent to Input, used \(used)")
-				return used ? nil : event
+				guard let window = self.window, event.window === window else { return event }
+				return self.send(event) ? nil : event
 			}
 		}
 

@@ -133,7 +133,6 @@ extension Input {
 		/// keyboard opens it: no controller combo does (D4). The controller input still goes to
 		/// the PlayStation while the menu is open.
 		func requestStreamMenu() {
-			Input.log.info("Stream menu key: streaming \(self.isStreaming), handler \(self.streamMenuRequested != nil)")
 			guard isStreaming else { return }
 			streamMenuRequested?()
 		}
