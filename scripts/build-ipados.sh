@@ -1,6 +1,6 @@
 #!/bin/bash
-# Configure and build chiaki-ng for iPadOS (arm64) with the Xcode generator.
-# Contract CON-601 of docs/ipados/README.md. Task TSK-601 writes it; task TSK-602 extends it (ChiakiPad.app
+# Configure and build lib/ and the Tetsu app for iPadOS (arm64) with the Xcode generator.
+# Contract CON-601 of docs/ipados/README.md. Task TSK-601 writes it; task TSK-602 extends it (the app, target ChiakiPad,
 # and the iPadOS test runner, contracts CON-603 and CON-609).
 #
 # Usage: scripts/build-ipados.sh [options]
@@ -11,7 +11,7 @@
 #   -x        configure only: make the Xcode project, do not build
 #   -u DEV    after the build, run chiaki-unit and chiaki-macos-tests in the Simulator
 #             device DEV (a name or a UDID; it is booted if needed). Needs -s.
-#   -d DEV    build ChiakiPad for the connected iPad DEV (a UDID, or the name that
+#   -d DEV    build Tetsu (scheme ChiakiPad) for the connected iPad DEV (a UDID, or the name that
 #             `xcrun xctrace list devices` shows) with xcodebuild -destination id=<UDID>
 #             -allowProvisioningDeviceRegistration. This registers a new iPad with the team
 #             (fixes "Your team has no devices"). Needs CHIAKI_IOS_TEAM; not with -s.
@@ -29,8 +29,8 @@
 #     CHIAKI_IOS_TEAM=ABCDE12345 scripts/build-ipados.sh -b build-ipados -d "My iPad"
 #
 # Output (Release shown):
-#   <dir>/macos/Release-iphoneos/ChiakiPad.app                   (device)
-#   <dir>/macos/Release-iphonesimulator/ChiakiPad.app            (-s)
+#   <dir>/macos/Release-iphoneos/Tetsu.app                       (device)
+#   <dir>/macos/Release-iphonesimulator/Tetsu.app                (-s)
 #   <dir>/test/Release-iphonesimulator/chiaki-unit               (-s)
 #   <dir>/macos/Release-iphonesimulator/chiaki-macos-tests       (-s; prints "N of N iPadOS tests passed")
 #
@@ -154,7 +154,7 @@ if (( configure_only )); then
 	cat <<EOF
 
 ==> Xcode project ready: $project
-Open it, pick the ChiakiPad scheme and $target_hint, then Run:
+Open it, pick the ChiakiPad scheme (it builds Tetsu.app) and $target_hint, then Run:
   open "$project"
 This folder is for $sdk only: OpenSSL is linked for that SDK.
 EOF
@@ -170,7 +170,7 @@ if [[ -n "$pad_device" ]]; then
 			| grep -oE '\([0-9A-Fa-f-]{20,}\)$' | head -1 | tr -d '()' || true)"
 		[[ -n "$pad_id" ]] || die "device $pad_device not found: connect it and check xcrun xctrace list devices"
 	fi
-	echo "==> Building ChiakiPad ($build_type) for device $pad_id; registers it with team $team if needed"
+	echo "==> Building Tetsu (scheme ChiakiPad, $build_type) for device $pad_id; registers it with team $team if needed"
 	xcodebuild -project "$project" -scheme ChiakiPad -configuration "$build_type" \
 		-destination "id=$pad_id" -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
 		-quiet build
@@ -179,7 +179,7 @@ else
 	cmake --build "$build_dir" --config "$build_type" -- -quiet "${build_args[@]}"
 fi
 
-pad_app="$build_dir/macos/$build_type-$sdk/ChiakiPad.app"
+pad_app="$build_dir/macos/$build_type-$sdk/Tetsu.app"
 unit="$build_dir/test/$build_type-$sdk/chiaki-unit"
 app_tests="$build_dir/macos/$build_type-$sdk/chiaki-macos-tests"
 

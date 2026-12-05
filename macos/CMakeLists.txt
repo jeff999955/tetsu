@@ -8,8 +8,11 @@
 #   CChiakiMetalRender  static C/Objective-C library, RenderMetal/ (docs/native-video/, CON-403)
 #   ChiakiMacCore       static Swift library, Sources/{Core,Session,Input,Hosts,SettingsUI}
 #                       and Sources/Platform/macOS (macOS) or Sources/Platform/iOS (iOS)
-#   ChiakiMac           macOS only: the app bundle ChiakiMac.app, Sources/App
-#   ChiakiPad           iOS only: the app bundle ChiakiPad.app, Sources/AppPad
+#   ChiakiMac           macOS only: the app bundle Tetsu.app, Sources/App
+#   ChiakiPad           iOS only: the app bundle Tetsu.app, Sources/AppPad
+#
+# The target names stay ChiakiMac and ChiakiPad (docs/distribution/README.md, CON-702). Users
+# see Tetsu: OUTPUT_NAME, the bundle name and the bundle ID (CON-701).
 #   chiaki-macos-tests  test runner, Tests/** (a plain executable on iOS too, for simctl spawn)
 #
 # The macOS build uses Ninja (scripts/build-macos.sh) or Xcode (-x). The iOS build uses
@@ -147,7 +150,7 @@ if(CMAKE_GENERATOR STREQUAL "Xcode")
 endif()
 
 # ---------------------------------------------------------------------------------------
-# ChiakiMac.app (macOS)
+# Tetsu.app (macOS, target ChiakiMac)
 # ---------------------------------------------------------------------------------------
 
 if(NOT IOS)
@@ -159,11 +162,12 @@ if(NOT IOS)
 	target_compile_options(ChiakiMac PRIVATE "$<$<COMPILE_LANGUAGE:Swift>:-parse-as-library>")
 	target_link_libraries(ChiakiMac PRIVATE ChiakiMacCore)
 	set_target_properties(ChiakiMac PROPERTIES
-		OUTPUT_NAME ChiakiMac
+		OUTPUT_NAME Tetsu
 		Swift_MODULE_NAME ChiakiMac
 		MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in"
-		MACOSX_BUNDLE_BUNDLE_NAME ChiakiMac
-		MACOSX_BUNDLE_GUI_IDENTIFIER com.chiaki.ChiakiMac
+		MACOSX_BUNDLE_BUNDLE_NAME Tetsu
+		MACOSX_BUNDLE_GUI_IDENTIFIER com.yangchetseng.tetsu
+		XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER com.yangchetseng.tetsu
 		MACOSX_BUNDLE_BUNDLE_VERSION ${CHIAKI_VERSION}
 		MACOSX_BUNDLE_SHORT_VERSION_STRING ${CHIAKI_VERSION})
 
@@ -178,7 +182,7 @@ if(NOT IOS)
 				MACOSX_PACKAGE_LOCATION "Resources/metal")
 			add_dependencies(ChiakiMac chiaki-metal-render-resources)
 		else()
-			set(CHIAKI_MAC_METAL_DIR "${CMAKE_CURRENT_BINARY_DIR}/ChiakiMac.app/Contents/Resources/metal")
+			set(CHIAKI_MAC_METAL_DIR "${CMAKE_CURRENT_BINARY_DIR}/Tetsu.app/Contents/Resources/metal")
 			set(CHIAKI_MAC_METAL_OUTPUTS "")
 			foreach(res ${CHIAKI_METAL_RENDER_RESOURCES})
 				get_filename_component(res_name "${res}" NAME)
@@ -187,7 +191,7 @@ if(NOT IOS)
 					COMMAND "${CMAKE_COMMAND}" -E make_directory "${CHIAKI_MAC_METAL_DIR}"
 					COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${res}" "${CHIAKI_MAC_METAL_DIR}/${res_name}"
 					DEPENDS "${res}" chiaki-metal-render-resources
-					COMMENT "Copying ${res_name} into ChiakiMac.app"
+					COMMENT "Copying ${res_name} into Tetsu.app"
 					VERBATIM)
 				list(APPEND CHIAKI_MAC_METAL_OUTPUTS "${CHIAKI_MAC_METAL_DIR}/${res_name}")
 			endforeach()
@@ -198,19 +202,19 @@ if(NOT IOS)
 endif()
 
 # ---------------------------------------------------------------------------------------
-# ChiakiPad.app (iOS, contract CON-603 of docs/ipados/README.md)
+# Tetsu.app (iOS, target ChiakiPad, contract CON-603 of docs/ipados/README.md)
 # ---------------------------------------------------------------------------------------
 
 if(IOS)
-	set(CHIAKI_PAD_BUNDLE_ID "com.chiaki.ChiakiPad" CACHE STRING
-		"Bundle identifier of ChiakiPad.app (change it if Xcode says it is not available to your team)")
+	set(CHIAKI_PAD_BUNDLE_ID "com.yangchetseng.tetsu" CACHE STRING
+		"Bundle identifier of the iPad Tetsu.app (change it if Xcode says it is not available to your team)")
 
 	file(GLOB_RECURSE CHIAKI_PAD_APP_SOURCES CONFIGURE_DEPENDS
 		"${CMAKE_CURRENT_SOURCE_DIR}/Sources/AppPad/*.swift")
 
 	# The shaders, compiled for this iOS SDK. RenderMetal/CMakeLists.txt compiles them for
 	# macOS only. The renderer looks for <resources>/metal/chiaki_metal.metallib; an iOS
-	# bundle is flat, so the folder is ChiakiPad.app/metal.
+	# bundle is flat, so the folder is Tetsu.app/metal.
 	file(GLOB CHIAKI_PAD_SHADERS CONFIGURE_DEPENDS
 		"${CMAKE_CURRENT_SOURCE_DIR}/RenderMetal/shaders/*.metal")
 	if(CHIAKI_IOS_SDK STREQUAL "iphonesimulator")
@@ -251,10 +255,10 @@ if(IOS)
 	target_compile_options(ChiakiPad PRIVATE "$<$<COMPILE_LANGUAGE:Swift>:-parse-as-library>")
 	target_link_libraries(ChiakiPad PRIVATE ChiakiMacCore)
 	set_target_properties(ChiakiPad PROPERTIES
-		OUTPUT_NAME ChiakiPad
+		OUTPUT_NAME Tetsu
 		Swift_MODULE_NAME ChiakiPad
 		MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/ipados/Info.plist.in"
-		MACOSX_BUNDLE_BUNDLE_NAME ChiakiPad
+		MACOSX_BUNDLE_BUNDLE_NAME Tetsu
 		MACOSX_BUNDLE_GUI_IDENTIFIER "${CHIAKI_PAD_BUNDLE_ID}"
 		MACOSX_BUNDLE_BUNDLE_VERSION ${CHIAKI_VERSION}
 		MACOSX_BUNDLE_SHORT_VERSION_STRING ${CHIAKI_VERSION}

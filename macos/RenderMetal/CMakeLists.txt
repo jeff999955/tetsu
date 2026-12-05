@@ -9,7 +9,7 @@
 # chiaki_metal.metallib. Without it, the .metal sources are copied instead, and the renderer
 # compiles them at run time (MTLDevice newLibraryWithSource). Both go to the folder
 # CHIAKI_METAL_RENDER_RESOURCE_DIR; macos/CMakeLists.txt copies its files into
-# ChiakiMac.app/Contents/Resources/metal. The renderer looks for
+# Tetsu.app/Contents/Resources/metal. The renderer looks for
 #   <resources>/metal/chiaki_metal.metallib, else <resources>/metal/*.metal.
 # Install the toolchain once with: xcodebuild -downloadComponent MetalToolchain
 
