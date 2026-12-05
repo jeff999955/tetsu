@@ -50,6 +50,8 @@ cd tetsu
   The app is `build-ipados/macos/Release-iphoneos/Tetsu.app`.
   Set `CHIAKI_IOS_TEAM` to sign it for your own Apple ID. The header of the script gives the details.
 
+[docs/RELEASING.md](docs/RELEASING.md) gives the maintainer's release steps.
+
 ## Credits
 
 Tetsu is based on [chiaki-ng](https://github.com/streetpea/chiaki-ng) by Street Pea and
