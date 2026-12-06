@@ -7,8 +7,8 @@ until the phase before it passes. Write in ASD-STE100 when you report.
 
 | | |
 |---|---|
-| Repository | `/Users/nl/Documents/chiaki-ng` (branch `plan/distribution`, PR #16 into `apple-fork`) |
-| GitHub repo | `jeff999955/chiaki-apple`, renamed to `jeff999955/tetsu` in phase 4 |
+| Repository | `/Users/nl/Documents/chiaki-ng` (branch `apple-fork`; PR #16 is merged) |
+| GitHub repo | `jeff999955/tetsu` (remote `tetsu`, branch `main` = local `apple-fork`). `jeff999955/chiaki-apple` (remote `origin`) keeps the experiments. |
 | App | Tetsu 1.0.0, bundle ID `com.yangchetseng.tetsu`, Mac and iPad |
 | Developer build | `/Users/nl/Documents/chiaki-ng/build-int3/macos/Tetsu.app` |
 | Checklist to mark | `/Users/nl/Documents/chiaki-ng/docs/distribution/CHECKLIST.md` |
@@ -95,9 +95,9 @@ The version is already 1.0.0. Do not change it.
 6. **[AGENT]** On it: open the DMG, drag Tetsu to Applications, open it. Check: no "damaged" or
    "unidentified developer" warning. Screenshot. (2.1)
 7. **[AGENT]** Allow Local Network, and Microphone at the first mic use. Screenshot each prompt. (2.2)
-8. **[AGENT, ASK]** Stream on that Mac. Check that the mic works. (2.4) Registering the PS5 on
+4. **[AGENT, ASK]** Stream on that Mac. Check that the mic works. (2.4) Registering the PS5 on
    a new Mac needs a PIN from the PS5 screen: **[OWNER]**.
-9. **[AGENT]** Build the unsigned `.ipa`:
+5. **[AGENT]** Build the unsigned `.ipa`:
    ```sh
    cd /Users/nl/Documents/chiaki-ng && scripts/release-ipados.sh
    ```
@@ -117,31 +117,18 @@ Pass: CHECKLIST 2.1 to 2.4 and 3.1 to 3.2 are `[x]`.
 
 1. **[AGENT]** Read `/Users/nl/Documents/chiaki-ng/README.md`. List anything wrong in the
    credits or the licence. **[OWNER]** accepts it. (4.1)
-2. **[OWNER]** Merge PR #16 into `apple-fork` on GitHub.
-3. **[AGENT]** Update the local branch:
-   ```sh
-   cd /Users/nl/Documents/chiaki-ng && git fetch origin && git checkout apple-fork && git pull --ff-only
-   ```
-4. **[AGENT, ASK]** Rename the repository (it cannot be undone without breaking links):
-   ```sh
-   cd /Users/nl/Documents/chiaki-ng && gh repo rename tetsu --repo jeff999955/chiaki-apple --yes && \
-     git remote set-url origin git@github.com:jeff999955/tetsu.git
-   ```
-5. **[AGENT, ASK]** Make the repository public. Everybody can then read the whole history:
+2. **[AGENT, ASK]** Make the repository public. Everybody can then read the whole history:
    ```sh
    gh repo edit jeff999955/tetsu --visibility public --accept-visibility-change-consequences
    ```
-6. **[AGENT]** The DMG of phase 3 was built from `plan/distribution`. After the merge,
-   `TetsuSourceCommit` must name a commit on the public tag. Build again on `apple-fork`:
-   phase 3 steps 2 to 4 and 9. Record the new paths and SHA-256.
-7. **[AGENT, ASK]** Tag and push:
+3. **[AGENT, ASK]** Tag and push:
    ```sh
    cd /Users/nl/Documents/chiaki-ng && git tag -a v1.0.0 -m "Tetsu 1.0.0" && \
-     git push origin apple-fork && git push origin v1.0.0
+     git push tetsu apple-fork:main && git push tetsu v1.0.0
    ```
-8. **[AGENT, ASK]** Make the GitHub Release (RELEASING.md §2 step 13) with the DMG and the
+4. **[AGENT, ASK]** Make the GitHub Release (RELEASING.md §2 step 13) with the DMG and the
    unsigned `.ipa`. Do not upload the ad-hoc `.ipa`.
-9. **[AGENT]** On another Mac, download the DMG from the Release page in a browser. Open it.
+5. **[AGENT]** On another Mac, download the DMG from the Release page in a browser. Open it.
    Check: no warning. (4.3)
 
 Pass: CHECKLIST 4.1 to 4.3 are `[x]`. The Release page shows v1.0.0 with two files and their SHA-256.
@@ -152,4 +139,4 @@ Pass: CHECKLIST 4.1 to 4.3 are `[x]`. The Release page shows v1.0.0 with two fil
 2. **[AGENT]** Copy the `[x]` marks into `/Users/nl/Documents/chiaki-ng/docs/distribution/CHECKLIST.md`.
    Copy `RESULT.md` to `/Users/nl/Documents/chiaki-ng/docs/distribution/RUNBOOK-RESULT.md` (no screenshots).
 3. **[AGENT]** Commit only those two files.
-4. **[AGENT, ASK]** Push.
+4. **[AGENT, ASK]** Push: `cd /Users/nl/Documents/chiaki-ng && git push tetsu apple-fork:main`.

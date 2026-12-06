@@ -24,17 +24,12 @@ Replace the values in `<angle brackets>`. Do not commit them.
 ## 1a. Before the first release (one time)
 
 1. Run `docs/distribution/CHECKLIST.md` parts 1 to 3.
-2. Merge PR #16 (`plan/distribution`) into `apple-fork`.
-3. Rename the repository to `tetsu`. The About screen links to `https://github.com/jeff999955/tetsu`:
+2. The public repository is `jeff999955/tetsu`. Its `main` is the local `apple-fork`. The About screen links to `https://github.com/jeff999955/tetsu`. The local remote is `tetsu`.
+3. Make the repository public:
    ```sh
-   cd /Users/nl/Documents/chiaki-ng && gh repo rename tetsu && \
-     git remote set-url origin git@github.com:jeff999955/tetsu.git
+   gh repo edit jeff999955/tetsu --visibility public --accept-visibility-change-consequences
    ```
-4. Make the repository public:
-   ```sh
-   cd /Users/nl/Documents/chiaki-ng && gh repo edit --visibility public --accept-visibility-change-consequences
-   ```
-5. Do section 2 on `apple-fork`.
+4. Do section 2 on `apple-fork`.
 
 ## 2. Each release
 
@@ -88,7 +83,7 @@ Replace the values in `<angle brackets>`. Do not commit them.
     ```
 12. Push the branch and the tag:
     ```sh
-    cd /Users/nl/Documents/chiaki-ng && git push origin HEAD && git push origin v<version>
+    cd /Users/nl/Documents/chiaki-ng && git push tetsu apple-fork:main && git push tetsu v<version>
     ```
 13. Make the GitHub Release with the DMG and the `.ipa`. The notes get their SHA-256 lines:
     ```sh
