@@ -29,13 +29,12 @@ app, not a port.
 ## Why Tetsu
 
 - 🍎 **Truly native**: SwiftUI on the Mac and the iPad. One app, both platforms.
-- ⚡ **Low latency**: Hardware decoding with VideoToolbox, drawn straight to the screen with Metal.
+- ⚡ **Fast**: Decoding and drawing run on the GPU.
 - 🌈 **HDR**: HDR streams on displays that support it.
 - 🔍 **Sharper picture**: Optional MetalFX and machine-learning upscaling.
 - 🎮 **Full DualSense**: Haptics, adaptive triggers, touchpad, motion and the microphone.
-- ⌨️ **Keyboard and mouse**: Play without a controller on the Mac.
-- 💤 **Wake from rest**: Turn the console on from the app.
-- 🔒 **Private**: Home network only. No cloud relay, no analytics, no tracking.
+- 🕹️ **Other controllers**: Xbox and any other controller that macOS and iPadOS support.
+- 💤 **Wake and connect**: Turn the console on from the app, and connect as soon as it is found.
 
 ### As sharp as the console
 
