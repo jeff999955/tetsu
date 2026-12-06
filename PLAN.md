@@ -38,6 +38,33 @@ every person who gets the app must also get the complete source, under the AGPL.
 AGPL allows a price. It does not allow extra restrictions on the users (AGPL §10).
 Sideloading (DEC-702) avoids the conflict between Apple's App Store terms and AGPL §10.
 
+### 3.1 Why Tetsu stays AGPL-3.0 (read this before trying to drop AGPL)
+
+Checked 2026-12-06 (DEC-801) when the owner considered replacing `lib/` clean-room:
+
+1. **Deleting `lib/` does not remove AGPL from `macos/`.** `macos/Sources/` (`StreamSession`,
+   `Microphone`, `DiscoveryService`, `HostsModel`, `Regist`, `PSNLogin`, `SettingsStore`,
+   `SettingsUI`) is a direct Swift port of `gui/src/*.cpp` and `gui/src/qml/*.qml`
+   (`AGPL-3.0-only`). `macos/RenderMetal/` ports shaders and colour rules from `libplacebo`
+   (`LGPL-2.1-or-later`, linked statically; see `LICENSES/README.txt`). Dropping AGPL means
+   throwing away the whole repository (~35,000 lines and 260 passing tests) and starting in an
+   empty folder.
+2. **`lib/` is not three HTTP calls.** Discovery, `/rgst` and `/init` are under 15% of `lib/`.
+   The rest (~17,000 lines) is `rpcrypt.c` (2,000 lines of PS5 `aeropause` lookup tables),
+   `ctrl.c` (encrypted TCP control and heartbeats), `senkusha.c` (RTT/MTU probe), `takion.c`
+   (Sony's custom SCTP-like UDP transport), `ecdh.c` (`secp256k1`), `gkcrypt.c` (`AES-128-CTR`
+   plus 4-byte `AES-GMAC` rotated every 45,000 positions), `streamconnection.c` (`BIG` / `BANG`
+   / `STREAMINFO` Protobufs), `fec.c` (`GF(2^8)` Reed-Solomon), and `bitstream.c` (H.264/HEVC
+   reference-frame repair).
+3. **Wireshark cannot give a clean-room spec.** Only ciphertext crosses TCP `9295` and UDP
+   `9296`. The PS5 `rpcrypt` permutation tables and `gkcrypt` key-derivation constants never
+   appear on the wire; getting them clean-room requires binary reverse-engineering Sony's
+   official client behind a two-person Chinese wall.
+4. **Apple frameworks have three gaps here.** `NWConnection` drops unicast replies to IPv4
+   broadcast probes (`255.255.255.255:9302`) and iOS blocks broadcast without Apple's
+   restricted multicast entitlement; `CryptoKit` has no `secp256k1`; `CryptoKit` has no
+   standalone 4-byte `AES-GMAC`.
+
 ## 4. Settled decisions
 
 The agent must not reopen these.
@@ -46,6 +73,7 @@ The agent must not reopen these.
 |---|---|
 | Targets | macOS, iOS and iPadOS. No tvOS. No visionOS. |
 | Distribution | **Open source, by sideloading.** Mac: a download from GitHub Releases. iPad: an `.ipa` that users sign and install themselves (for example with AltStore or SideStore). No App Store, no TestFlight. Sponsors are allowed. (DEC-702, 2026-12-05; replaces DEC-701 "TestFlight and the App Store", which replaced "None".) Open: OPN-702, OPN-703, OPN-704. |
+| Protocol core & licence | **Stay AGPL-3.0 and keep `lib/` in C.** Do not rewrite `lib/` or `macos/` to escape AGPL (DEC-801, 2026-12-06; see §3.1 for the full cost ledger). |
 | Order | macOS ships first. The handheld work starts after that. **iPadOS is the second target.** (2026-12-04) No iPhone app: the owner does not want one (2026-12-05). |
 | iPadOS frontend | **SwiftUI, shared with the macOS app.** Reuse the existing views. Do not spend time on new UI design. (2026-12-04; replaces "iOS frontend: deferred".) |
 | iPad hardware | M-series iPads only (iPad Pro and iPad Air with M1 or later). Minimum iPadOS 27.0. (2026-12-04) |

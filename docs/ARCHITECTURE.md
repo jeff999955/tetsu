@@ -237,5 +237,6 @@ It drops SDL2 and speexdsp. FFmpeg, libplacebo, Vulkan and MoltenVK are already 
    plan `docs/native-video/`); SDL2 audio → AVAudioEngine; OpenSSL → CommonCrypto plus
    secp256k1 (expected to be easy, §4.1).
 3. ~~Remote play over the internet~~: **decided 2026-12-03, removed** (§4.2).
-4. **Keep `lib/` in C?** Recommended: yes. It is portable, tested (113 runs), and native
-   code can call it directly. Replace what is around it, not the protocol.
+4. ~~Keep `lib/` in C?~~ **Decided 2026-12-06 (DEC-801): yes, keep `lib/` in C and stay AGPL-3.0.**
+   See `PLAN.md` §3.1 for why a clean-room rewrite of `lib/` will not remove AGPL from `Tetsu`
+   and what `lib/` actually contains beyond HTTP session setup.
