@@ -21,6 +21,21 @@ Replace the values in `<angle brackets>`. Do not commit them.
 7. Type the app-specific password when `notarytool` asks for it.
 8. For the ad-hoc iPad build only: register the iPads of your testers in your developer account.
 
+## 1a. Before the first release (one time)
+
+1. Run `docs/distribution/CHECKLIST.md` parts 1 to 3.
+2. Merge PR #16 (`plan/distribution`) into `apple-fork`.
+3. Rename the repository to `tetsu`. The About screen links to `https://github.com/jeff999955/tetsu`:
+   ```sh
+   cd /Users/nl/Documents/chiaki-ng && gh repo rename tetsu && \
+     git remote set-url origin git@github.com:jeff999955/tetsu.git
+   ```
+4. Make the repository public:
+   ```sh
+   cd /Users/nl/Documents/chiaki-ng && gh repo edit --visibility public --accept-visibility-change-consequences
+   ```
+5. Do section 2 on `apple-fork`.
+
 ## 2. Each release
 
 1. Set the version in `TETSU_VERSION` (example: `1.0.1`):
