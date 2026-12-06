@@ -17,7 +17,7 @@
  * the shader skips them and the passes stay as above.
  *
  * Colour (DEC-406): the shader writes R'G'B' in the frame's own transfer. configure_layer sets
- * the layer's colour space to match (BT.1886 gamma 2.4 for SDR, BT.2100 PQ or HLG with EDR
+ * the layer's colour space to match (the sRGB curve for SDR, BT.2100 PQ or HLG with EDR
  * and RGBA16Float for HDR) and the HDR10 metadata. macOS does the tone mapping.
  *
  * Platforms (docs/ipados/README.md, task TSK-603): the same file builds for macOS and iOS.
@@ -137,8 +137,10 @@ void chiaki_mtl_set_resource_dir(const char *dir)
  * Colour spaces (CoreGraphics is in the link line of CChiakiMetalRender)
  * ------------------------------------------------------------------------------------------ */
 
-/* The layer colour space of an output kind (retained), or NULL. SDR: BT.1886 as a pure
- * gamma 2.4 (like libplacebo's default BT.1886 with a black display). */
+/* The layer colour space of an output kind (retained), or NULL. SDR: the sRGB transfer curve,
+ * with BT.709 or BT.2020 primaries. The PS5's own captures and other Mac video apps use it.
+ * A pure gamma 2.4 (BT.1886, libplacebo's default) drew SDR too dark on a Mac: about 12 of 255
+ * levels in the shadows, 4 in the highlights. */
 static CGColorSpaceRef output_colorspace(ChiakiMtlOutputKind kind)
 {
 	switch(kind)
@@ -148,19 +150,10 @@ static CGColorSpaceRef output_colorspace(ChiakiMtlOutputKind kind)
 		case CHIAKI_MTL_OUTPUT_HLG:
 			return CGColorSpaceCreateWithName(kCGColorSpaceITUR_2100_HLG);
 		case CHIAKI_MTL_OUTPUT_SDR_2020:
+			return CGColorSpaceCreateWithName(kCGColorSpaceITUR_2020_sRGBGamma);
 		case CHIAKI_MTL_OUTPUT_SDR_709:
 		default:
-		{
-			double m[9];
-			chiaki_mtl_rgb_to_xyz(kind == CHIAKI_MTL_OUTPUT_SDR_2020, m);
-			CGFloat matrix[9];
-			for(int i = 0; i < 9; i++)
-				matrix[i] = (CGFloat)m[i];
-			const CGFloat white[3] = { (CGFloat)(0.3127 / 0.3290), 1.0, (CGFloat)((1.0 - 0.3127 - 0.3290) / 0.3290) };
-			const CGFloat black[3] = { 0.0, 0.0, 0.0 };
-			const CGFloat gamma[3] = { 2.4, 2.4, 2.4 };
-			return CGColorSpaceCreateCalibratedRGB(white, black, gamma, matrix);
-		}
+			return CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
 	}
 }
 

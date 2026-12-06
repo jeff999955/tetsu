@@ -105,8 +105,8 @@ void chiaki_mtl_post_init(ChiakiMtlYuvConvert *conv, const ChiakiMtlRenderParams
  * colour space tells macOS how to show it. No tone mapping in the renderer. */
 typedef enum chiaki_mtl_output_kind_t
 {
-	CHIAKI_MTL_OUTPUT_SDR_709 = 0,  /* BT.709 primaries, BT.1886 (gamma 2.4), BGRA8 */
-	CHIAKI_MTL_OUTPUT_SDR_2020 = 1, /* BT.2020 primaries, BT.1886 (gamma 2.4), BGRA8 */
+	CHIAKI_MTL_OUTPUT_SDR_709 = 0,  /* BT.709 primaries, sRGB curve, BGRA8 */
+	CHIAKI_MTL_OUTPUT_SDR_2020 = 1, /* BT.2020 primaries, sRGB curve, BGRA8 */
 	CHIAKI_MTL_OUTPUT_PQ = 2,       /* ITU-R BT.2100 PQ, RGBA16Float, EDR, HDR10 metadata */
 	CHIAKI_MTL_OUTPUT_HLG = 3       /* ITU-R BT.2100 HLG, RGBA16Float, EDR */
 } ChiakiMtlOutputKind;

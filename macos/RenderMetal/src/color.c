@@ -2,7 +2,7 @@
  * Colour maths of the Metal renderer, without Metal: the YUV to R'G'B' matrix, the output
  * kind of a frame, the HDR10 SEI payloads and the RGB to XYZ matrix of the SDR colour space.
  *
- * The shader gives R'G'B' in the transfer of the frame (BT.709/BT.1886 for SDR, PQ or HLG
+ * The shader gives R'G'B' in the transfer of the frame (SDR: shown with the sRGB curve; PQ or HLG
  * for HDR). It applies no transfer function: the CAMetalLayer colour space tells macOS how to
  * show the values (DEC-406).
  */
