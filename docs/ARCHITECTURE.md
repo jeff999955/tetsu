@@ -15,7 +15,7 @@ Line counts are from `wc -l` on this branch. The `macos/` counts are from 2026-1
 ## 1. The big picture
 
 ```
-┌──────────────────────── macos/ (ChiakiMac.app: SwiftUI, Swift and C) ────────────────────────┐
+┌──────────────────────── macos/ (Tetsu.app: SwiftUI, Swift and C) ───────────────────────────┐
 │ App: AppModel ─ RootView        SettingsStore (UserDefaults)    Hosts: discovery, regist,     │
 │                  │                                               wake, PSN login (WKWebView)  │
 │ Session: StreamSession ── Input: ControllerManager (SDL2: pads, gyro, touchpad, effects),    │
@@ -38,7 +38,7 @@ Line counts are from `wc -l` on this branch. The `macos/` counts are from 2026-1
 |---|---|---|
 | `lib/` core protocol | 16,766 (+3,191 headers) | Everything needed to talk to a PS4/PS5. Plain C, no UI. |
 | `lib/` helpers | 783 VideoToolbox (`vtdecoder.c`, `videoframe.c`), 218 opus | Decoders. |
-| `macos/Sources/` Swift | 10,976 | The app `ChiakiMac.app`: screens, settings, session, input. |
+| `macos/Sources/` Swift | 10,976 | The app `Tetsu.app`: screens, settings, session, input. |
 | `macos/RenderMetal/` C, Objective-C, Metal | 2,460 | The renderer `CChiakiMetalRender`: Metal, MetalFX and MPS. |
 | `macos/Tests/` Swift | 2,047 | `chiaki-macos-tests`: the tests over the app code. |
 | `cli/` | 399 | `chiaki-cli`: discover and wake from the terminal. |
@@ -110,7 +110,7 @@ frontend must hand frames and events over to its own threads itself.
 |---|---|---|
 | `CChiakiMetalRender` | `RenderMetal/` | Static C and Objective-C library. Renders video frames with Metal, MetalFX and MPS (`chiaki_metal_render.h`). |
 | `ChiakiMacCore` | `Sources/{Core,Session,Input,Hosts,SettingsUI}` | Static Swift library. All app code except `@main`. |
-| `ChiakiMac` | `Sources/App` | The app bundle `ChiakiMac.app`. |
+| `ChiakiMac` | `Sources/App` | The app bundle `Tetsu.app` (target name stays `ChiakiMac`). |
 | `chiaki-macos-tests` | `Tests/` | The test runner of the app code. |
 
 | Area | Main files | Role |
@@ -237,5 +237,6 @@ It drops SDL2 and speexdsp. FFmpeg, libplacebo, Vulkan and MoltenVK are already 
    plan `docs/native-video/`); SDL2 audio → AVAudioEngine; OpenSSL → CommonCrypto plus
    secp256k1 (expected to be easy, §4.1).
 3. ~~Remote play over the internet~~: **decided 2026-12-03, removed** (§4.2).
-4. **Keep `lib/` in C?** Recommended: yes. It is portable, tested (113 runs), and native
-   code can call it directly. Replace what is around it, not the protocol.
+4. ~~Keep `lib/` in C?~~ **Decided 2026-12-06 (DEC-801): yes, keep `lib/` in C and stay AGPL-3.0.**
+   See `PLAN.md` §3.1 for why a clean-room rewrite of `lib/` will not remove AGPL from `Tetsu`
+   and what `lib/` actually contains beyond HTTP session setup.

@@ -1,0 +1,8 @@
+// Settings for `xcodebuild archive` of Tetsu (TSK-703). scripts/release-ipados.sh -a passes this file.
+// The CMake Xcode project sets INSTALL_PATH = "" on every target, so Xcode skips the install
+// and the archive has no app. Install only the app (MACH_O_TYPE mh_execute) into /Applications;
+// skip the static libraries (staticlib), or the archive is a "generic" one that cannot be exported.
+SKIP_INSTALL_mh_execute = NO
+SKIP_INSTALL_staticlib = YES
+SKIP_INSTALL = $(SKIP_INSTALL_$(MACH_O_TYPE))
+INSTALL_PATH = /Applications

@@ -192,7 +192,7 @@ extension AudioDevices {
 			let done = Atomic<Bool>(false)
 		}
 
-		private let queue = DispatchQueue(label: "com.chiaki.ChiakiMac.audio-device-watch")
+		private let queue = DispatchQueue(label: "com.yangchetseng.tetsu.audio-device-watch")
 		// Written once in `init`, then only read: `@unchecked Sendable` is safe
 		private let block: AudioObjectPropertyListenerBlock
 		private let registered: Bool

@@ -43,12 +43,13 @@ function(chiaki_setup_dependencies)
 		target_include_directories(opus SYSTEM INTERFACE "$<BUILD_INTERFACE:${bridge}>")
 	endif()
 
-	# speexdsp for iOS only (contract CON-602 of docs/ipados/README.md); the Mac keeps Homebrew's
-	# through pkg-config (root CMakeLists.txt). The release has no CMake build, so this
+	# speexdsp for iOS (contract CON-602 of docs/ipados/README.md) and for the Mac release
+	# (CHIAKI_MAC_STATIC_DEPS). The Mac developer build keeps Homebrew's through pkg-config
+	# (root CMakeLists.txt). The release has no CMake build, so this
 	# file builds the library from its sources: the same files and defines as its
 	# configure with default options (floating point, smallft FFT, no SIMD).
 	# Target: SpeexDSP::SpeexDSP, a static library; include <speex/speex_echo.h> etc.
-	if(IOS AND CHIAKI_ENABLE_SPEEX)
+	if(CHIAKI_ENABLE_SPEEX AND (IOS OR CHIAKI_MAC_STATIC_DEPS))
 		CPMAddPackage(
 			NAME speexdsp
 			VERSION 1.2.1
@@ -78,6 +79,10 @@ function(chiaki_setup_dependencies)
 		target_include_directories(speexdsp PRIVATE "${gen}/speex")
 		target_compile_options(speexdsp PRIVATE -w)
 		add_library(SpeexDSP::SpeexDSP ALIAS speexdsp)
+		if(CHIAKI_MAC_STATIC_DEPS)
+			# macos/CMakeLists.txt links PkgConfig::SpeexDSP on the Mac: the same name, this library
+			add_library(PkgConfig::SpeexDSP ALIAS speexdsp)
+		endif()
 	endif()
 endfunction()
 

@@ -32,6 +32,14 @@ enum TestEnvironment {
 		return "com.chiaki.ChiakiMac.unit-tests." + (name.isEmpty ? "default" : name)
 	}()
 
+	/// A second scratch domain: the stand-in for ChiakiMac's domain in the tests of
+	/// `copyPreviousDomain()` (DEC-706). Never the real com.chiaki.ChiakiMac.
+	static let scratchPreviousSuite: String = scratchSuite + ".previous"
+
+	static func clearScratchPreviousSuite() {
+		UserDefaults.standard.removePersistentDomain(forName: scratchPreviousSuite)
+	}
+
 	static func clearScratchSuite() {
 		UserDefaults.standard.removePersistentDomain(forName: scratchSuite)
 		UserDefaults(suiteName: scratchSuite)?.removePersistentDomain(forName: scratchSuite)

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!--
+	Export options for the ad-hoc Tetsu .ipa (TSK-703). scripts/release-ipados.sh -a uses it.
+	No team ID here: the script copies this file into the build folder and adds teamID from
+	CHIAKI_IOS_TEAM. method release-testing is the Xcode 15.3+ name of ad-hoc.
+-->
+<dict>
+	<key>method</key>
+	<string>release-testing</string>
+	<key>signingStyle</key>
+	<string>automatic</string>
+	<key>compileBitcode</key>
+	<false/>
+	<key>stripSwiftSymbols</key>
+	<true/>
+	<key>thinning</key>
+	<string>&lt;none&gt;</string>
+</dict>
+</plist>

@@ -13,9 +13,9 @@ final class PadAppModel: AppNavigating {
 
 	init() {
 		LibInfo.initialize()
-		// CON-607: the app's own UserDefaults.standard (com.chiaki.ChiakiPad), the Mac's key names,
+		// CON-607 and CON-705: the app's own UserDefaults.standard (com.yangchetseng.tetsu), the Mac's key names,
 		// no legacy import
-		settings = SettingsStore(suiteName: Bundle.main.bundleIdentifier ?? "com.chiaki.ChiakiPad")
+		settings = SettingsStore(suiteName: Bundle.main.bundleIdentifier ?? "com.yangchetseng.tetsu")
 		let input = Backends.makeInput(settings: settings)
 		self.input = input
 		session = makeStreamSession(settings: settings, input: input)

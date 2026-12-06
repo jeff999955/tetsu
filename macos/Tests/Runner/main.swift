@@ -12,6 +12,7 @@ import Foundation
 let areas: [(name: String, tests: [TestCase])] = [
 	("Core", CoreTests.all),
 	("Core", MetalSettingsTests.all),
+	("Core", DomainCopyTests.all),
 	("Session", SessionTests.all),
 	("Session", VideoPathTests.all),
 	("Input", InputTests.all),

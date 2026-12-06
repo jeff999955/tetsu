@@ -44,6 +44,15 @@ option(CHIAKI_CLI_ARGP_STANDALONE "Search for standalone argp lib for CLI" OFF)
 tri_option(CHIAKI_USE_SYSTEM_JERASURE "Use system-provided jerasure instead of submodule" AUTO)
 tri_option(CHIAKI_USE_SYSTEM_NANOPB "Use system-provided nanopb instead of submodule" AUTO)
 option(CHIAKI_FETCH_DEPENDENCIES "Build the pinned libraries in cmake/Dependencies.cmake instead of finding installed ones" ON)
+# Release build of the Mac app (scripts/release-macos.sh, docs/distribution/TSK-702): no
+# dynamic library from Homebrew in Tetsu.app. speexdsp is the pinned static build of
+# cmake/Dependencies.cmake, and OpenSSL must be a static libcrypto.a. The developer build
+# (scripts/build-macos.sh) keeps this OFF and links Homebrew's dylibs.
+if(APPLE AND NOT IOS)
+	option(CHIAKI_MAC_STATIC_DEPS "Mac release: link speexdsp and OpenSSL statically, no Homebrew dylibs" OFF)
+else()
+	set(CHIAKI_MAC_STATIC_DEPS OFF CACHE BOOL "Mac release: link speexdsp and OpenSSL statically, no Homebrew dylibs" FORCE)
+endif()
 
 set(CHIAKI_VERSION_MAJOR 1)
 set(CHIAKI_VERSION_MINOR 10)
@@ -76,19 +85,31 @@ if(CHIAKI_USE_SYSTEM_JERASURE)
 	endif()
 endif()
 
-if(CHIAKI_ENABLE_MACOS_APP)
+if(CHIAKI_ENABLE_MACOS_APP AND NOT CHIAKI_MAC_STATIC_DEPS)
 	# speexdsp below comes from pkg-config
 	find_package(PkgConfig REQUIRED)
 endif()
 
-if(CHIAKI_ENABLE_SPEEX AND IOS)
-	# iOS has no Homebrew: cmake/Dependencies.cmake builds the pinned speexdsp
-	# (target SpeexDSP::SpeexDSP). Contract CON-602 of docs/ipados/README.md.
+if(CHIAKI_MAC_STATIC_DEPS)
+	if(NOT CHIAKI_FETCH_DEPENDENCIES)
+		message(FATAL_ERROR "CHIAKI_MAC_STATIC_DEPS needs CHIAKI_FETCH_DEPENDENCIES=ON (speexdsp, opus)")
+	endif()
+	# FindOpenSSL (lib/CMakeLists.txt) then looks for libcrypto.a, not the dylib
+	set(OPENSSL_USE_STATIC_LIBS TRUE)
+	if(DEFINED OPENSSL_CRYPTO_LIBRARY AND NOT OPENSSL_CRYPTO_LIBRARY MATCHES "\\.a$")
+		message(FATAL_ERROR "CHIAKI_MAC_STATIC_DEPS needs a static OpenSSL: OPENSSL_CRYPTO_LIBRARY is "
+			"\"${OPENSSL_CRYPTO_LIBRARY}\", not a .a file")
+	endif()
+endif()
+
+if(CHIAKI_ENABLE_SPEEX AND (IOS OR CHIAKI_MAC_STATIC_DEPS))
+	# iOS has no Homebrew, and the Mac release must not use it: cmake/Dependencies.cmake builds
+	# the pinned speexdsp (target SpeexDSP::SpeexDSP). Contract CON-602 of docs/ipados/README.md.
 	if(NOT CHIAKI_FETCH_DEPENDENCIES)
 		message(FATAL_ERROR "iOS builds need CHIAKI_FETCH_DEPENDENCIES=ON (speexdsp, opus)")
 	endif()
 	set(CHIAKI_ENABLE_SPEEX ON)
-	message(STATUS "Speex DSP built from source for iOS (cmake/Dependencies.cmake)")
+	message(STATUS "Speex DSP built from source, static (cmake/Dependencies.cmake)")
 elseif(CHIAKI_ENABLE_SPEEX)
 	set(SpeexDSP_FOUND FALSE)
 	find_package(SpeexDSP QUIET)

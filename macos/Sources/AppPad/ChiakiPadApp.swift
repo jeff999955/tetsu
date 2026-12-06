@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import ChiakiMacCore
 
-/// ChiakiPad.app (docs/ipados/README.md, contract CON-603): the hosts view, the stream and the
+/// Tetsu.app on the iPad (target ChiakiPad; docs/ipados/README.md, contract CON-603): the hosts view, the stream and the
 /// settings sheet. Landscape only.
 @main
 struct ChiakiPadApp: App {

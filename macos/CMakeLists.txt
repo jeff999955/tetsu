@@ -8,8 +8,11 @@
 #   CChiakiMetalRender  static C/Objective-C library, RenderMetal/ (docs/native-video/, CON-403)
 #   ChiakiMacCore       static Swift library, Sources/{Core,Session,Input,Hosts,SettingsUI}
 #                       and Sources/Platform/macOS (macOS) or Sources/Platform/iOS (iOS)
-#   ChiakiMac           macOS only: the app bundle ChiakiMac.app, Sources/App
-#   ChiakiPad           iOS only: the app bundle ChiakiPad.app, Sources/AppPad
+#   ChiakiMac           macOS only: the app bundle Tetsu.app, Sources/App
+#   ChiakiPad           iOS only: the app bundle Tetsu.app, Sources/AppPad
+#
+# The target names stay ChiakiMac and ChiakiPad (docs/distribution/README.md, CON-702). Users
+# see Tetsu: OUTPUT_NAME, the bundle name and the bundle ID (CON-701).
 #   chiaki-macos-tests  test runner, Tests/** (a plain executable on iOS too, for simctl spawn)
 #
 # The macOS build uses Ninja (scripts/build-macos.sh) or Xcode (-x). The iOS build uses
@@ -70,7 +73,11 @@ if(_chiaki_mac_gen_idx LESS 0 OR (_chiaki_mac_src_idx GREATER_EQUAL 0 AND _chiak
 		"before the generated one (include order: ${_chiaki_mac_lib_includes})")
 endif()
 
-# Version header for the Swift side (CHIAKI_VERSION as a Swift String constant)
+# The version of the app Tetsu (docs/distribution/README.md, CON-703 and DEC-707). It goes into
+# both bundle version keys. lib/ keeps its own CHIAKI_VERSION (the root CMakeLists.txt).
+set(TETSU_VERSION "1.0.0")
+
+# Version header for the Swift side (CHIAKI_VERSION and TETSU_VERSION as Swift String constants)
 set(CHIAKI_MAC_GENERATED_INCLUDE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${CHIAKI_MAC_GENERATED_INCLUDE}")
 file(CONFIGURE OUTPUT "${CHIAKI_MAC_GENERATED_INCLUDE}/chiaki_mac_version.h" CONTENT
@@ -78,14 +85,35 @@ file(CONFIGURE OUTPUT "${CHIAKI_MAC_GENERATED_INCLUDE}/chiaki_mac_version.h" CON
 #ifndef CHIAKI_MAC_VERSION_H
 #define CHIAKI_MAC_VERSION_H
 #define CHIAKI_VERSION \"${CHIAKI_VERSION}\"
+#define TETSU_VERSION \"${TETSU_VERSION}\"
 #endif
 ")
+
+# The app icon (DEC-708). The one source file of both icons; draw-icon.swift next to it drew it.
+set(TETSU_ICON_PNG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/AppIcon/AppIcon-1024.png")
+if(NOT EXISTS "${TETSU_ICON_PNG}")
+	message(FATAL_ERROR "The app icon ${TETSU_ICON_PNG} is missing")
+endif()
+find_program(TETSU_SIPS sips REQUIRED)
 
 # ---------------------------------------------------------------------------------------
 # Common Swift settings
 # ---------------------------------------------------------------------------------------
 
+# A Clang module cache for this build folder only. Without it swiftc uses the user's shared
+# cache (DARWIN_USER_CACHE_DIR/clang/ModuleCache). The include folders are not part of that
+# cache's key, so a CChiaki.pcm built by another build folder (same macos/Bridge module map, an
+# older generated chiaki_mac_version.h) is reused: a fresh build then misses TETSU_VERSION or
+# embeds a stale version.
+set(CHIAKI_MAC_MODULE_CACHE "${CMAKE_BINARY_DIR}/swift-module-cache")
+
 function(chiaki_mac_swift_target target)
+	if(CMAKE_GENERATOR STREQUAL "Xcode")
+		set_target_properties(${target} PROPERTIES
+			XCODE_ATTRIBUTE_MODULE_CACHE_DIR "${CHIAKI_MAC_MODULE_CACHE}")
+	endif()
+	target_compile_options(${target} PRIVATE
+		"$<$<COMPILE_LANGUAGE:Swift>:SHELL:-module-cache-path \"${CHIAKI_MAC_MODULE_CACHE}\">")
 	if(CMAKE_GENERATOR STREQUAL "Xcode")
 		# Swift_LANGUAGE_VERSION puts -swift-version into OTHER_SWIFT_FLAGS next to
 		# SWIFT_VERSION = 4.0, and Xcode warns about the mismatch (docs/ipados/TSK-601-report.md §5.6)
@@ -147,7 +175,7 @@ if(CMAKE_GENERATOR STREQUAL "Xcode")
 endif()
 
 # ---------------------------------------------------------------------------------------
-# ChiakiMac.app (macOS)
+# Tetsu.app (macOS, target ChiakiMac)
 # ---------------------------------------------------------------------------------------
 
 if(NOT IOS)
@@ -158,14 +186,58 @@ if(NOT IOS)
 	chiaki_mac_swift_target(ChiakiMac)
 	target_compile_options(ChiakiMac PRIVATE "$<$<COMPILE_LANGUAGE:Swift>:-parse-as-library>")
 	target_link_libraries(ChiakiMac PRIVATE ChiakiMacCore)
+	# AppIcon.icns, made at build time from TETSU_ICON_PNG: sips scales it to the ten sizes of
+	# an .iconset, iconutil packs them. It goes to Contents/Resources (CFBundleIconFile).
+	find_program(TETSU_ICONUTIL iconutil REQUIRED)
+	set(TETSU_ICONSET "${CMAKE_CURRENT_BINARY_DIR}/AppIcon.iconset")
+	set(TETSU_ICNS "${CMAKE_CURRENT_BINARY_DIR}/AppIcon.icns")
+	set(_tetsu_icon_commands "")
+	foreach(_icon "16x16:16" "16x16@2x:32" "32x32:32" "32x32@2x:64" "128x128:128" "128x128@2x:256"
+			"256x256:256" "256x256@2x:512" "512x512:512" "512x512@2x:1024")
+		string(REPLACE ":" ";" _icon "${_icon}")
+		list(GET _icon 0 _icon_name)
+		list(GET _icon 1 _icon_px)
+		list(APPEND _tetsu_icon_commands COMMAND "${TETSU_SIPS}" -s format png -z ${_icon_px} ${_icon_px}
+			"${TETSU_ICON_PNG}" --out "${TETSU_ICONSET}/icon_${_icon_name}.png")
+	endforeach()
+	add_custom_command(
+		OUTPUT "${TETSU_ICNS}"
+		COMMAND "${CMAKE_COMMAND}" -E rm -rf "${TETSU_ICONSET}"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${TETSU_ICONSET}"
+		${_tetsu_icon_commands}
+		COMMAND "${TETSU_ICONUTIL}" -c icns "${TETSU_ICONSET}" -o "${TETSU_ICNS}"
+		DEPENDS "${TETSU_ICON_PNG}"
+		COMMENT "Making AppIcon.icns from AppIcon-1024.png"
+		VERBATIM)
+	if(CMAKE_GENERATOR STREQUAL "Xcode")
+		target_sources(ChiakiMac PRIVATE "${TETSU_ICNS}")
+		set_source_files_properties("${TETSU_ICNS}" PROPERTIES
+			GENERATED TRUE
+			MACOSX_PACKAGE_LOCATION Resources)
+	else()
+		# Ninja does not copy MACOSX_PACKAGE_LOCATION files of a Swift target: copy it like
+		# the Metal shaders below.
+		set(_tetsu_bundle_icns "${CMAKE_CURRENT_BINARY_DIR}/Tetsu.app/Contents/Resources/AppIcon.icns")
+		add_custom_command(
+			OUTPUT "${_tetsu_bundle_icns}"
+			COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${TETSU_ICNS}" "${_tetsu_bundle_icns}"
+			DEPENDS "${TETSU_ICNS}"
+			COMMENT "Copying AppIcon.icns into Tetsu.app"
+			VERBATIM)
+		add_custom_target(tetsu-mac-icon ALL DEPENDS "${_tetsu_bundle_icns}")
+		add_dependencies(ChiakiMac tetsu-mac-icon)
+	endif()
+
 	set_target_properties(ChiakiMac PROPERTIES
-		OUTPUT_NAME ChiakiMac
+		MACOSX_BUNDLE_ICON_FILE AppIcon.icns
+		OUTPUT_NAME Tetsu
 		Swift_MODULE_NAME ChiakiMac
 		MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in"
-		MACOSX_BUNDLE_BUNDLE_NAME ChiakiMac
-		MACOSX_BUNDLE_GUI_IDENTIFIER com.chiaki.ChiakiMac
-		MACOSX_BUNDLE_BUNDLE_VERSION ${CHIAKI_VERSION}
-		MACOSX_BUNDLE_SHORT_VERSION_STRING ${CHIAKI_VERSION})
+		MACOSX_BUNDLE_BUNDLE_NAME Tetsu
+		MACOSX_BUNDLE_GUI_IDENTIFIER com.yangchetseng.tetsu
+		XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER com.yangchetseng.tetsu
+		MACOSX_BUNDLE_BUNDLE_VERSION ${TETSU_VERSION}
+		MACOSX_BUNDLE_SHORT_VERSION_STRING ${TETSU_VERSION})
 
 	# The Metal renderer's shaders (a .metallib, or .metal sources without the Metal Toolchain)
 	# go to Contents/Resources/metal. RenderMetal/CMakeLists.txt lists them in
@@ -178,7 +250,7 @@ if(NOT IOS)
 				MACOSX_PACKAGE_LOCATION "Resources/metal")
 			add_dependencies(ChiakiMac chiaki-metal-render-resources)
 		else()
-			set(CHIAKI_MAC_METAL_DIR "${CMAKE_CURRENT_BINARY_DIR}/ChiakiMac.app/Contents/Resources/metal")
+			set(CHIAKI_MAC_METAL_DIR "${CMAKE_CURRENT_BINARY_DIR}/Tetsu.app/Contents/Resources/metal")
 			set(CHIAKI_MAC_METAL_OUTPUTS "")
 			foreach(res ${CHIAKI_METAL_RENDER_RESOURCES})
 				get_filename_component(res_name "${res}" NAME)
@@ -187,7 +259,7 @@ if(NOT IOS)
 					COMMAND "${CMAKE_COMMAND}" -E make_directory "${CHIAKI_MAC_METAL_DIR}"
 					COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${res}" "${CHIAKI_MAC_METAL_DIR}/${res_name}"
 					DEPENDS "${res}" chiaki-metal-render-resources
-					COMMENT "Copying ${res_name} into ChiakiMac.app"
+					COMMENT "Copying ${res_name} into Tetsu.app"
 					VERBATIM)
 				list(APPEND CHIAKI_MAC_METAL_OUTPUTS "${CHIAKI_MAC_METAL_DIR}/${res_name}")
 			endforeach()
@@ -198,19 +270,19 @@ if(NOT IOS)
 endif()
 
 # ---------------------------------------------------------------------------------------
-# ChiakiPad.app (iOS, contract CON-603 of docs/ipados/README.md)
+# Tetsu.app (iOS, target ChiakiPad, contract CON-603 of docs/ipados/README.md)
 # ---------------------------------------------------------------------------------------
 
 if(IOS)
-	set(CHIAKI_PAD_BUNDLE_ID "com.chiaki.ChiakiPad" CACHE STRING
-		"Bundle identifier of ChiakiPad.app (change it if Xcode says it is not available to your team)")
+	set(CHIAKI_PAD_BUNDLE_ID "com.yangchetseng.tetsu" CACHE STRING
+		"Bundle identifier of the iPad Tetsu.app (change it if Xcode says it is not available to your team)")
 
 	file(GLOB_RECURSE CHIAKI_PAD_APP_SOURCES CONFIGURE_DEPENDS
 		"${CMAKE_CURRENT_SOURCE_DIR}/Sources/AppPad/*.swift")
 
 	# The shaders, compiled for this iOS SDK. RenderMetal/CMakeLists.txt compiles them for
 	# macOS only. The renderer looks for <resources>/metal/chiaki_metal.metallib; an iOS
-	# bundle is flat, so the folder is ChiakiPad.app/metal.
+	# bundle is flat, so the folder is Tetsu.app/metal.
 	file(GLOB CHIAKI_PAD_SHADERS CONFIGURE_DEPENDS
 		"${CMAKE_CURRENT_SOURCE_DIR}/RenderMetal/shaders/*.metal")
 	if(CHIAKI_IOS_SDK STREQUAL "iphonesimulator")
@@ -245,20 +317,54 @@ if(IOS)
 		GENERATED TRUE
 		MACOSX_PACKAGE_LOCATION "metal")
 
-	add_executable(ChiakiPad MACOSX_BUNDLE ${CHIAKI_PAD_APP_SOURCES} "${CHIAKI_PAD_METALLIB}")
+	# The iOS app icon: an asset catalog with one 1024 x 1024 image, made at configure time from
+	# TETSU_ICON_PNG. The middle 700 x 700 of the PNG is inside its rounded ground, so the image
+	# has no transparent pixels; iPadOS rounds the corners itself. The JPEG step drops the
+	# alpha channel, which an iOS app icon must not have. Xcode compiles the catalog into
+	# Assets.car and adds CFBundleIcons to the Info.plist.
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TETSU_ICON_PNG}")
+	set(TETSU_PAD_ASSETS "${CMAKE_CURRENT_BINARY_DIR}/pad-assets/Assets.xcassets")
+	set(_tetsu_pad_iconset "${TETSU_PAD_ASSETS}/AppIcon.appiconset")
+	set(_tetsu_pad_icon_tmp "${CMAKE_CURRENT_BINARY_DIR}/pad-assets/tmp")
+	file(REMOVE_RECURSE "${_tetsu_pad_iconset}" "${_tetsu_pad_icon_tmp}")
+	file(MAKE_DIRECTORY "${_tetsu_pad_iconset}" "${_tetsu_pad_icon_tmp}")
+	execute_process(
+		COMMAND "${TETSU_SIPS}" -c 700 700 "${TETSU_ICON_PNG}" --out "${_tetsu_pad_icon_tmp}/crop.png"
+		COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
+	execute_process(
+		COMMAND "${TETSU_SIPS}" -z 1024 1024 -s format jpeg -s formatOptions 100
+			"${_tetsu_pad_icon_tmp}/crop.png" --out "${_tetsu_pad_icon_tmp}/flat.jpg"
+		COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
+	execute_process(
+		COMMAND "${TETSU_SIPS}" -s format png "${_tetsu_pad_icon_tmp}/flat.jpg"
+			--out "${_tetsu_pad_iconset}/AppIcon-1024.png"
+		COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
+	file(WRITE "${TETSU_PAD_ASSETS}/Contents.json"
+		"{ \"info\" : { \"author\" : \"xcode\", \"version\" : 1 } }\n")
+	file(WRITE "${_tetsu_pad_iconset}/Contents.json" "{
+  \"images\" : [
+    { \"filename\" : \"AppIcon-1024.png\", \"idiom\" : \"universal\", \"platform\" : \"ios\", \"size\" : \"1024x1024\" }
+  ],
+  \"info\" : { \"author\" : \"xcode\", \"version\" : 1 }
+}
+")
+
+	add_executable(ChiakiPad MACOSX_BUNDLE ${CHIAKI_PAD_APP_SOURCES} "${CHIAKI_PAD_METALLIB}" "${TETSU_PAD_ASSETS}")
+	set_source_files_properties("${TETSU_PAD_ASSETS}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 	add_dependencies(ChiakiPad chiaki-pad-metal-resources)
 	chiaki_mac_swift_target(ChiakiPad)
 	target_compile_options(ChiakiPad PRIVATE "$<$<COMPILE_LANGUAGE:Swift>:-parse-as-library>")
 	target_link_libraries(ChiakiPad PRIVATE ChiakiMacCore)
 	set_target_properties(ChiakiPad PROPERTIES
-		OUTPUT_NAME ChiakiPad
+		OUTPUT_NAME Tetsu
 		Swift_MODULE_NAME ChiakiPad
 		MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/ipados/Info.plist.in"
-		MACOSX_BUNDLE_BUNDLE_NAME ChiakiPad
+		MACOSX_BUNDLE_BUNDLE_NAME Tetsu
 		MACOSX_BUNDLE_GUI_IDENTIFIER "${CHIAKI_PAD_BUNDLE_ID}"
-		MACOSX_BUNDLE_BUNDLE_VERSION ${CHIAKI_VERSION}
-		MACOSX_BUNDLE_SHORT_VERSION_STRING ${CHIAKI_VERSION}
+		MACOSX_BUNDLE_BUNDLE_VERSION ${TETSU_VERSION}
+		MACOSX_BUNDLE_SHORT_VERSION_STRING ${TETSU_VERSION}
 		XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "${CHIAKI_PAD_BUNDLE_ID}"
+		XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon
 		# iPad only (S-report §5.7: the device family is a build setting, not a plist key)
 		XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "2"
 		XCODE_GENERATE_SCHEME ON)
