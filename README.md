@@ -16,7 +16,9 @@
   <a href="COPYING"><img alt="AGPL-3.0" src="https://img.shields.io/badge/licence-AGPL--3.0-blue"></a>
 </p>
 
-<!-- Screenshot: add a stream screenshot here, e.g. docs/images/stream.png -->
+<p align="center">
+  <img src="docs/images/stream.jpg" width="900" alt="A game streamed from a PS5 to a Mac with Tetsu">
+</p>
 
 ---
 
@@ -37,6 +39,12 @@ app, not a port.
 | 💤 **Wake from rest** | Turn the console on from the app. |
 | 🔒 **Private** | Home network only. No cloud relay, no analytics, no tracking. |
 
+### As sharp as the console
+
+The same frame, zoomed in: Tetsu on the left, the PS5's own screenshot on the right.
+
+<img src="docs/images/compare-grille.jpg" alt="Car grille close-up: Tetsu next to the PS5's own screenshot">
+
 ## Get it
 
 ### Mac
@@ -55,6 +63,8 @@ app, not a port.
 4. Open Tetsu, allow **Local Network**, and pair with the PIN.
 
 > With a free Apple ID, refresh the app in AltStore or SideStore every 7 days.
+
+<img src="docs/images/hosts.png" alt="Tetsu's console list on the Mac">
 
 ### Requirements
 
