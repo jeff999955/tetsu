@@ -364,10 +364,21 @@ static void test_colorspaces(void)
 		}
 		else
 		{
-			/* gamma 2.4: linear 0.5^2.4 = 0.189 */
-			ok = fabs(lin[0] - 0.1895) < 0.005 && fabs(lin[1] - 0.1895) < 0.005 && fabs(lin[2] - 0.1895) < 0.005;
+			/* sRGB curve, not gamma 2.4 (0.189): linear ((0.5 + 0.055) / 1.055)^2.4 = 0.214 */
+			ok = fabs(lin[0] - 0.2140) < 0.005 && fabs(lin[1] - 0.2140) < 0.005 && fabs(lin[2] - 0.2140) < 0.005;
 			CHECK(ok);
 		}
+	}
+	/* SDR BT.2020: white stays white; 0.5 grey has the sRGB curve too */
+	{
+		const double w[3] = { 1, 1, 1 }, g[3] = { 0.5, 0.5, 0.5 };
+		double ow[3] = { -1, -1, -1 }, og[3] = { -1, -1, -1 };
+		bool ok2 = chiaki_mtl_test_convert_color(CHIAKI_MTL_OUTPUT_SDR_2020, "kCGColorSpaceSRGB", w, ow);
+		printf("     SDR 2020 white -> sRGB (%.4f, %.4f, %.4f)\n", ow[0], ow[1], ow[2]);
+		CHECK(ok2 && fabs(ow[0] - 1) < 0.01 && fabs(ow[1] - 1) < 0.01 && fabs(ow[2] - 1) < 0.01);
+		ok2 = chiaki_mtl_test_convert_color(CHIAKI_MTL_OUTPUT_SDR_2020, "kCGColorSpaceLinearSRGB", g, og);
+		printf("     SDR 2020 grey 0.5 -> linear (%.4f, %.4f, %.4f)\n", og[0], og[1], og[2]);
+		CHECK(ok2 && fabs(og[1] - 0.2140) < 0.005);
 	}
 	/* PQ 0.508 is about 100 cd/m^2 */
 	const double pq[3] = { 0.508, 0.508, 0.508 };
@@ -714,7 +725,7 @@ static void test_layer_path(ChiakiLog *log)
 		(unsigned long long)info.pixel_format, info.wants_edr, info.colorspace);
 	CHECK(info.pixel_format == 80 /* MTLPixelFormatBGRA8Unorm */);
 	CHECK(!info.wants_edr && !info.has_edr_metadata);
-	CHECK(strcmp(info.colorspace, "(unnamed)") == 0);
+	CHECK(strcmp(info.colorspace, "kCGColorSpaceSRGB") == 0); /* sRGB curve, not an unnamed gamma 2.4 */
 
 	/* 30 frames with frames_lost 1, given in the first second of the renderer. Frames that
 	 * the system did not present (the layer is in no window) count as dropped. */
