@@ -122,9 +122,9 @@ its work is in its worktree.
 
 ### Phase 5. Push and PR
 
-1. Ask the owner before the first push.
+1. Push without asking (owner, 2026-12-07).
 2. Push the integration branch. Open one PR into `apple-fork`.
-3. Later merges go into the same PR. The owner can allow later pushes to that PR.
+3. Later merges go into the same PR. Never merge into `apple-fork` without the owner's yes.
    If the permission check still blocks a push, give the owner the command:
    `! git -C <integration worktree> push origin <feature>/integration`.
 

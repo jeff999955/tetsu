@@ -52,7 +52,9 @@ for macOS, iOS and iPadOS. Read these first:
 - Commit with `git -c commit.gpgsign=false commit`. End the message with the attribution
   lines your harness gives you.
 - **Commit automatically. Do not ask the owner for approval to commit.**
-- **Ask the owner before you push.** You do not need to ask before a commit.
+- **Push without asking.** The coordinating session pushes `apple-fork` to the `tetsu` remote
+  (`git push tetsu apple-fork:main`). Task agents still never push.
+- **Ask the owner before any merge into `apple-fork`.** Do not merge without the owner's yes.
 - **Task agents never merge and never rebase `apple-fork`.** The owner, or the coordinating
   session, merges in the order the plan's `README.md` gives.
 - Pulling or updating git submodules is allowed without asking.
