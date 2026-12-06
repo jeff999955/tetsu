@@ -70,6 +70,18 @@ The same frame, zoomed in: Tetsu on the left, the PS5's own screenshot on the ri
 - Mac with Apple Silicon, macOS 27 or later. Or an iPad with M1 or later, iPadOS 27 or later.
 - A PS5 on the same network. Away from home, use your own VPN and add the console as a manual host.
 
+### Lag or broken pixels on a Mac over Wi-Fi?
+
+AirDrop is the usual cause: it makes the Mac's Wi-Fi pause for a moment every few seconds.
+Turn it off while you play:
+
+```sh
+sudo ifconfig awdl0 down   # AirDrop, Sidecar and Universal Control stop working
+sudo ifconfig awdl0 up     # turn them on again (a restart also does this)
+```
+
+A cable to the PS5 also helps.
+
 ## Build from source
 
 You need Xcode and Homebrew.
