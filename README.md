@@ -30,11 +30,13 @@ app, not a port.
 
 - 🍎 **Truly native**: SwiftUI on the Mac and the iPad. One app, both platforms.
 - ⚡ **Fast**: Decoding and drawing run on the GPU.
+- 🖥️ **1080p, your choice**: You pick the resolution and the bitrate. The app does not lower them by itself.
 - 🌈 **HDR**: HDR streams on displays that support it.
 - 🔍 **Sharper picture**: Optional MetalFX and machine-learning upscaling.
 - 🎮 **Full DualSense**: Haptics, adaptive triggers, touchpad, motion and the microphone.
 - 🕹️ **Other controllers**: Xbox and any other controller that macOS and iPadOS support.
 - 💤 **Wake and connect**: Turn the console on from the app, and connect as soon as it is found.
+- 🌐 **Manual IP**: Add the console by its address, for example over your own VPN.
 
 ### As sharp as the console
 
