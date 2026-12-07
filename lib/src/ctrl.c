@@ -59,7 +59,10 @@ typedef enum ctrl_message_type_t {
 
 typedef enum ctrl_login_state_t {
 	CTRL_LOGIN_STATE_SUCCESS = 0x0,
-	CTRL_LOGIN_STATE_PIN_INCORRECT = 0x1
+	CTRL_LOGIN_STATE_PIN_INCORRECT = 0x1,
+	// Not documented. Seen with the PS5 on its user screen, no user signed in (2026-12-07).
+	// No session ID follows it.
+	CTRL_LOGIN_STATE_NOT_READY = 0x2
 } CtrlLoginState;
 
 struct chiaki_ctrl_message_queue_t
@@ -226,6 +229,11 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_ctrl_send_message(ChiakiCtrl *ctrl, uint16_
 	chiaki_mutex_unlock(&ctrl->notif_mutex);
 	chiaki_stop_pipe_stop(&ctrl->notif_pipe);
 	return CHIAKI_ERR_SUCCESS;
+}
+
+CHIAKI_EXPORT bool chiaki_ctrl_login_state_is_not_ready(uint8_t state)
+{
+	return state == CTRL_LOGIN_STATE_NOT_READY;
 }
 
 CHIAKI_EXPORT void chiaki_ctrl_set_login_pin(ChiakiCtrl *ctrl, const uint8_t *pin, size_t pin_size)
@@ -892,6 +900,15 @@ static void ctrl_message_received_login(ChiakiCtrl *ctrl, uint8_t *payload, size
 			else
 				CHIAKI_LOGW(ctrl->session->log, "Ctrl Login PIN incorrect message, but PIN was not requested");
 			break;
+		case CTRL_LOGIN_STATE_NOT_READY:
+		{
+			CHIAKI_LOGE(ctrl->session->log, "Ctrl received Login message: console not ready (no user signed in?)");
+			ChiakiErrorCode err = chiaki_mutex_lock(&ctrl->session->state_mutex);
+			assert(err == CHIAKI_ERR_SUCCESS);
+			ctrl->session->ctrl_login_not_ready = true;
+			chiaki_mutex_unlock(&ctrl->session->state_mutex);
+			break;
+		}
 		default:
 			CHIAKI_LOGI(ctrl->session->log, "Ctrl received Login message with state: %#x", state);
 			break;

@@ -72,7 +72,7 @@ check 2.2. Still open: OPN-605 (contract record), OPN-606 (Mac takion flakiness)
   `Input.Manager.requestStreamMenu` and on the window key and app active notifications. Ask
   how the owner switches (Command+Tab, click, Dock).
   Closed (DEC-609): the owner thinks it is a Bluetooth keyboard glitch.
-- OPN-610. Mac, after TSK-612 (owner, 2026-12-05, CHECKLIST 5.5): a key changed in Settings > Keys
+- OPN-610. **Closed 2026-12-07, not reproduced** (release-fixes TSK-902: 4 restart tests pass on the old code; the owner's retest with the 1.0.0 build passes. Likely an earlier run on another settings domain). Was: Mac, after TSK-612 (owner, 2026-12-05, CHECKLIST 5.5): a key changed in Settings > Keys
   is lost after the app restarts. Not investigated ("note it and solve it later"). Not known
   if TSK-612 caused it. Start at `SettingsStore.keyMapping` (`Core/SettingsStore.swift`): it reads
   `defaults.persistentDomain(forName: suiteName)` but writes with `defaults.set`, and

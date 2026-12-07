@@ -427,9 +427,11 @@ extension Session {
 		static let retryDelay: TimeInterval = 1
 
 		/// Start again after an error quit that came before the first connect, within 20 s of
-		/// the first start.
+		/// the first start. Not when the PS5 shows its user screen (TSK-901): a retry cannot
+		/// help until the user selects a user on the PS5.
 		static func shouldRetry(connected: Bool, reason: ChiakiQuitReason, elapsed: TimeInterval) -> Bool {
 			!connected && chiaki_quit_reason_is_error(reason) && elapsed < retrySeconds
+				&& reason != CHIAKI_QUIT_REASON_CTRL_LOGIN_NOT_READY
 		}
 	}
 }

@@ -16,7 +16,8 @@ set(CHIAKI_UNIT_SOURCES
 				test_log.c
 				test_log.h
 				bitstream.c
-				regist.c)
+				regist.c
+				ctrl_login.c)
 
 if(APPLE)
 	# VideoToolbox decoder (docs/native-video/, task TSK-402 adds the tests)
