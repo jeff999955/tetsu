@@ -34,6 +34,10 @@ extension SettingsUI {
 					LabeledContent("About") {
 						Button("About Tetsu") { showAbout = true }
 					}
+					// TSK-903, DEC-901: on by default, at most once a day
+					Toggle("Check for updates at launch", isOn: Binding(
+						get: { UpdateCheck.isEnabled(settings) },
+						set: { UpdateCheck.setEnabled($0, settings) }))
 				}
 				Section {
 					Toggle("Sanitize Logs (checked)", isOn: $settings.logSanitize)
