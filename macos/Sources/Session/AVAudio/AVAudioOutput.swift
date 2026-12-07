@@ -449,6 +449,13 @@ extension Session {
 					fallBackLocked(lost: watch.device)
 					return
 				}
+				// The default device changed (for example AirPods to the speakers), or its format
+				// did (AirPods in a call): the old engine starts again but plays nothing, so make
+				// a new engine on the default device
+				if deviceWatch == nil {
+					followDefaultLocked()
+					return
+				}
 				#endif
 				#if os(iOS)
 				// The DualSense came or went: make the engine again with 2 or 4 channels
@@ -578,6 +585,17 @@ extension Session {
 			stopEngineLocked()
 			if startEngineLocked(format: format, stream: stream, deviceName: "") == nil {
 				AppLog.app.error("AVAudioOutput: no default device after the device went away, the sound stays off")
+			}
+		}
+
+		/// Under `opLock`. Moves the output to the new default device with a new engine. The
+		/// ring stays: `push` goes on without a gap in the session.
+		private func followDefaultLocked() {
+			guard let format, let stream = lock.withLock({ self.stream }) else { return }
+			AppLog.app.info("AVAudioOutput: the default output device or its format changed, opening it again")
+			stopEngineLocked()
+			if startEngineLocked(format: format, stream: stream, deviceName: "") == nil {
+				AppLog.app.error("AVAudioOutput: no default device after the change, the sound stays off")
 			}
 		}
 
