@@ -247,6 +247,7 @@ typedef struct chiaki_session_t
 	bool ctrl_failed;
 	bool ctrl_session_id_received;
 	bool ctrl_login_pin_requested;
+	bool ctrl_login_not_ready; // Ctrl received Login state 0x2 (console on its user screen)
 	bool ctrl_first_heartbeat_received;
 	bool login_pin_entered;
 	uint8_t *login_pin;

@@ -196,6 +196,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_session_init(ChiakiSession *session, Chiaki
 	session->should_stop = false;
 	session->ctrl_session_id_received = false;
 	session->ctrl_login_pin_requested = false;
+	session->ctrl_login_not_ready = false;
 	session->login_pin_entered = false;
 	session->login_pin = NULL;
 	session->login_pin_size = 0;
