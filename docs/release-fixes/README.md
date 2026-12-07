@@ -58,8 +58,8 @@ The release waits for them. Plan number 9 (plan 8 holds DEC-801, the licence dec
 
 | ID | Decision |
 |---|---|
-| DEC-901 | (to confirm) The update check is **on** by default, at most once a day, at launch. Settings > Config has a switch to turn it off. |
-| DEC-902 | (to confirm) The banner shows "Tetsu <version> is available" with **Download** (opens the release page) and **Later** (hides this version). |
+| DEC-901 | (owner, 2026-12-07) The update check is **on** by default, at most once a day, at launch. Settings > Config has a switch to turn it off. |
+| DEC-902 | (owner, 2026-12-07) The banner shows "Tetsu <version> is available" with **Download** (opens the release page) and **Later** (hides this version). |
 
 ## 9. Checks that only the owner can do
 
