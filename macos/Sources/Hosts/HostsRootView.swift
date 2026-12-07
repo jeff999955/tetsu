@@ -35,14 +35,19 @@ extension Hosts {
 		@State private var showManualHost = false
 		@State private var showHidden = false
 		@FocusState private var listFocused: Bool
+		@Environment(\.openURL) private var openURL
 
 		private var settings: SettingsStore { model.settings }
+		private var updateCheck: UpdateCheck { UpdateCheck.shared }
 
 		var body: some View {
 			let items = model.displayedItems
 			VStack(spacing: 0) {
 				if model.discovery.localNetworkProblem {
 					localNetworkBanner
+				}
+				if let release = updateCheck.available {
+					updateBanner(release)
 				}
 				ScrollViewReader { proxy in
 					ScrollView {
@@ -110,6 +115,7 @@ extension Hosts {
 				model.start(navigator: navigator)
 				ensureSelection(items)
 				listFocused = true
+				updateCheck.checkIfDue(store: settings)
 			}
 			.onDisappear {
 				model.stop()
@@ -181,6 +187,26 @@ extension Hosts {
 			}
 			.padding(10)
 			.background(.yellow.opacity(0.15))
+		}
+
+		/// A newer Tetsu exists (TSK-903, DEC-902). Download opens the release page; Later hides
+		/// this version.
+		private func updateBanner(_ release: UpdateRelease) -> some View {
+			HStack(spacing: 8) {
+				Image(systemName: "arrow.down.circle.fill")
+					.foregroundStyle(.blue)
+				Text("Tetsu \(release.version) is available")
+					.font(.callout)
+				Spacer()
+				Button("Download") {
+					openURL(release.url)
+				}
+				Button("Later") {
+					updateCheck.dismiss(store: settings)
+				}
+			}
+			.padding(10)
+			.background(.blue.opacity(0.15))
 		}
 
 		private var emptyText: some View {
