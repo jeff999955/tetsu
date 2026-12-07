@@ -24,8 +24,9 @@ for macOS, iOS and iPadOS. Read these first:
 4. **A task file is self-contained.** If something is missing from it, report the gap; do
    not guess from other tasks' files.
 5. **Every item has an `XXX-NNN` ID**: three capital letters, a hyphen, three digits.
-   `TSK` task, `CON` contract item, `DEC` owner decision, `RSK` risk, `OPN` open point.
-   The first digit is the plan number. Never write one-letter IDs (`S`, `C5`, `D6`).
+   From plan 10 on, `XXX` is the plan's **topic** (for example `FRZ` for freeze) and `NNN`
+   counts all items of the plan from `001`. The plan README says the kind of each item.
+   Plans 1–9 keep their old IDs (`TSK-901`). Never write one-letter IDs (`S`, `C5`, `D6`).
    The full rule is `docs/PROCESS.md` §2a.
 
 ## 2. Boundaries

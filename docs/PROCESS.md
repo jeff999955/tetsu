@@ -38,6 +38,17 @@ changes (plan, contract, handover, checklist results) on the integration branch.
 Every item of a plan has an ID of the form `XXX-NNN`: three capital letters, a hyphen, three digits.
 Do not use one-letter or letter-and-digit IDs (`S`, `K`, `C5`, `D6`). The owner finds them hard to read.
 
+**From plan 10 on (owner, 2026-12-08): topic IDs.**
+
+- `XXX` names the plan's topic, not the kind of item. Example: `FRZ` (freeze) for `docs/stream-freeze/`.
+- Pick a code that no other plan uses (`grep -rhoE '\b[A-Z]{3}-[0-9]{3}\b' docs | cut -c1-3 | sort -u`).
+- `NNN` counts all items of the plan, of every kind, from `001`, in one sequence.
+- The plan README's ID table has a "Kind" column: task, contract, decision, risk, open point.
+- A task file is `<XXX>-NNN-<name>.md`. Its report is `<XXX>-NNN-report.md`.
+- Commits and worktrees use the ID (`FRZ-001 step 2: …`, `chiaki-ng-FRZ-001`).
+
+**Plans 1–9 (the old rule, kept for their IDs):**
+
 | Prefix | Item |
 |---|---|
 | `TSK` | Task. The task file is `TSK-NNN-<name>.md`; its report is `TSK-NNN-report.md`. |
@@ -48,7 +59,8 @@ Do not use one-letter or letter-and-digit IDs (`S`, `K`, `C5`, `D6`). The owner 
 
 - The first digit is the plan number. The last two digits count the items of that kind in the plan, from `01`.
 - Plan numbers: 1 `remove-remote-play`, 2 `native-macos-ui`, 3 `remove-qt`, 4 `native-video`,
-  5 `super-resolution`, 6 `ipados`, 7 `distribution`. A new plan takes the next free number. Before plan 10, ask the owner.
+  5 `super-resolution`, 6 `ipados`, 7 `distribution`, 8 (licence, DEC-801), 9 `release-fixes`.
+  Plan 10 and later use topic IDs (above): `FRZ` `stream-freeze`.
 - An ID is unique in the repository. Never use an ID again, also after its item is done or dropped.
 - Number tasks in the order of their waves. A later task gets the next free number.
 - Steps in a task file are `Step 1`, `Step 2`. Outside the file, write `TSK-NNN step 2`.
