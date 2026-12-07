@@ -21,6 +21,7 @@ enum SessionTests {
 		TestCase("audio ring: data larger than the ring keeps its tail", ringOversize),
 		TestCase("packet loss: average and Qt window of 11 samples", packetLossAverage),
 		TestCase("quick retry: early error quit only, within 20 s", retryDecision),
+		TestCase("quick retry: none when the PS5 is not ready (TSK-901)", retryNotReady),
 		TestCase("stream screen: host hiding and PIN check", screenHelpers),
 		TestCase("stream menu: fits 640, 900 and 1400 pt wide windows (TSK-211 step 2)", streamMenuFits),
 		TestCase("stream view: the cursor shows while the menu is open (TSK-211 step 3)", cursorWithMenu),
@@ -201,6 +202,18 @@ enum SessionTests {
 		try expect(!Session.RetryPolicy.shouldRetry(connected: false, reason: CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_SHUTDOWN, elapsed: 1))
 		try expectEqual(Session.RetryPolicy.retryDelay, 1)
 		try expectEqual(Session.RetryPolicy.retrySeconds, 20)
+	}
+
+	@MainActor
+	static func retryNotReady() throws {
+		let notReady = CHIAKI_QUIT_REASON_CTRL_LOGIN_NOT_READY
+		try expect(chiaki_quit_reason_is_error(notReady), "it is an error")
+		try expect(!Session.RetryPolicy.shouldRetry(connected: false, reason: notReady, elapsed: 1), "no retry")
+		try expect(Session.RetryPolicy.shouldRetry(connected: false, reason: CHIAKI_QUIT_REASON_SESSION_REQUEST_UNKNOWN,
+			elapsed: 1), "other errors still retry within 20 s")
+		let text = StreamQuitReason(code: notReady).description
+		try expectEqual(text, "The PS5 did not start Remote Play. If it shows the user screen, select your user on the PS5, then connect again.")
+		try expect(Session.QuitAlert.message(for: StreamQuitReason(code: notReady)).contains(text), "the alert shows the text")
 	}
 
 	// MARK: Screen helpers
