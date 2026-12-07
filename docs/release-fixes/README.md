@@ -73,7 +73,8 @@ The release waits for them. Plan number 9 (plan 8 holds DEC-801, the licence dec
 | ID | Meaning |
 |---|---|
 | TSK-901 | Login state 0x2: stop with a message |
-| TSK-902 | OPN-610: key map lost after a restart |
+| TSK-902 | OPN-610: key map lost after a restart. Closed: not reproduced; 4 regression tests (owner retest passes, 2026-12-07) |
 | TSK-903 | Update check |
 | CON-901 – CON-904 | Contract items above |
 | DEC-901, DEC-902 | Update check defaults |
+| OPN-901 | A banner that was not dismissed stays hidden until the next daily check. Later. |
