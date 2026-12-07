@@ -30,8 +30,8 @@ extension SettingsUI {
 						value: Binding(
 							get: { AudioValues.bufferSliderValue(stored: settings.audioBufferSize) },
 							set: { settings.audioBufferSize = AudioValues.bufferStoredValue(slider: $0) }),
-						in: 1...10, step: 1, default: "(50 ms)") { value in
-						"\(Int((value * 10).rounded())) ms"
+						in: 10...100, step: 5, default: "(50 ms)") { value in
+						"\(Int(value.rounded())) ms"
 					}
 					SliderRow("Audio Volume:", value: doubleBinding(settings, \.audioVolume),
 						in: 0...128, step: 1, default: "(100%)") { value in
@@ -89,14 +89,15 @@ extension SettingsUI {
 
 	/// The value rules of the Audio/Wifi tab (SettingsDialog.qml, QmlSettings).
 	enum AudioValues {
-		/// One slider step is 1920 samples (10 ms). 0 (automatic) shows as 5.
+		/// The slider shows milliseconds in 5 ms steps. The stored value is in bytes: 192 bytes
+		/// are 1 ms (48 kHz, 2 channels, 16 bit), so 1920 is 10 ms. 0 (automatic) shows as 50.
 		static func bufferSliderValue(stored: Int) -> Double {
-			let steps = Double(stored) / 1920
-			return steps != 0 ? steps : 5
+			let ms = Double(stored) / 192
+			return ms != 0 ? ms : 50
 		}
 
 		static func bufferStoredValue(slider: Double) -> Int {
-			Int(slider.rounded()) * 1920
+			Int((slider / 5).rounded()) * 5 * 192
 		}
 
 		/// QmlSettings gives QML the fraction times 100, truncated to an int.

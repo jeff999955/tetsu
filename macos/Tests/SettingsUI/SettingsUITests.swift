@@ -238,8 +238,11 @@ enum SettingsUITests {
 			try expectEqual(s.bitrateLocalPS4, 0)
 			try expectEqual(SettingsUI.StreamValues.sliderMbps(stored: 0, resolution: .p1080), 15)
 			try expectEqual(SettingsUI.StreamValues.sliderMbps(stored: 25_000, resolution: .p1080), 25)
-			try expectEqual(SettingsUI.AudioValues.bufferSliderValue(stored: 0), 5)
-			try expectEqual(SettingsUI.AudioValues.bufferStoredValue(slider: 3), 5760)
+			try expectEqual(SettingsUI.AudioValues.bufferSliderValue(stored: 0), 50)
+			try expectEqual(SettingsUI.AudioValues.bufferSliderValue(stored: 5760), 30)
+			try expectEqual(SettingsUI.AudioValues.bufferStoredValue(slider: 30), 5760)
+			try expectEqual(SettingsUI.AudioValues.bufferStoredValue(slider: 55), 10560)
+			try expectEqual(SettingsUI.AudioValues.bufferStoredValue(slider: 57), 10560)
 			try expectEqual(SettingsUI.AudioValues.packetLossPercent(0.05), 5)
 		}
 	}
