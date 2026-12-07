@@ -164,6 +164,8 @@ CHIAKI_EXPORT const char *chiaki_quit_reason_string(ChiakiQuitReason reason)
 			return "Remote has disconnected from Stream Connection the because Server shut down";
 		case CHIAKI_QUIT_REASON_PSN_REGIST_FAILED:
 			return "The Console Registration using PSN has failed";
+		case CHIAKI_QUIT_REASON_CTRL_LOGIN_NOT_READY:
+			return "The PS5 did not start Remote Play. If it shows the user screen, select your user on the PS5, then connect again.";
 		case CHIAKI_QUIT_REASON_NONE:
 		default:
 			return "Unknown";
@@ -487,6 +489,13 @@ static void *session_thread_func(void *arg)
 	if(!session->ctrl_session_id_received)
 	{
 		CHIAKI_LOGE(session->log, "Ctrl did not receive session id");
+		if(session->ctrl_login_not_ready)
+		{
+			// The fallback session ID cannot work here: the console does not listen for the stream.
+			CHIAKI_LOGE(session->log, "Console is not ready for Remote Play (no user signed in?), not using fallback session id");
+			session->quit_reason = CHIAKI_QUIT_REASON_CTRL_LOGIN_NOT_READY;
+			goto ctrl_failed;
+		}
 		chiaki_mutex_unlock(&session->state_mutex);
 		err = ctrl_message_set_fallback_session_id(&session->ctrl);
 		chiaki_mutex_lock(&session->state_mutex);
