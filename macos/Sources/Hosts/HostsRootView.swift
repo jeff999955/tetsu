@@ -227,7 +227,7 @@ extension Hosts {
 				.toggleStyle(.button)
 				.help("Turn the discovery of consoles on the local network on or off")
 				Spacer()
-				Text(LibInfo.version)
+				Text(LibInfo.appVersion)
 					.foregroundStyle(.secondary)
 			}
 			.padding(.horizontal, 16)
