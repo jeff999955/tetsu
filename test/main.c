@@ -14,6 +14,7 @@ extern MunitTest tests_takion[];
 extern MunitTest tests_fec[];
 extern MunitTest tests_regist[];
 extern MunitTest tests_bitstream[];
+extern MunitTest tests_ctrl_login[];
 #if defined(__APPLE__)
 extern MunitTest tests_vtdecoder[];
 #endif
@@ -92,6 +93,13 @@ static MunitSuite suites[] = {
 	{
 		"/bitstream",
 		tests_bitstream,
+		NULL,
+		1,
+		MUNIT_SUITE_OPTION_NONE
+	},
+	{
+		"/ctrl_login",
+		tests_ctrl_login,
 		NULL,
 		1,
 		MUNIT_SUITE_OPTION_NONE
