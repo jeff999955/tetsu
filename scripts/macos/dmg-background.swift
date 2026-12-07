@@ -2,7 +2,9 @@ import AppKit
 
 let width: CGFloat = 660
 let height: CGFloat = 400
-let lime = NSColor(srgbRed: 0.68, green: 0.78, blue: 0.04, alpha: 1)
+// The blue of the DualSense light bar: the background glows like it
+let glowBlue = NSColor(srgbRed: 0.0, green: 0.56, blue: 1.0, alpha: 1)
+let ink = NSColor(srgbRed: 0.11, green: 0.12, blue: 0.15, alpha: 1)
 let label = CommandLine.arguments.count > 2
     ? "\(CommandLine.arguments[2].uppercased()) BUILD"
     : ""
@@ -27,24 +29,48 @@ func render(scale: CGFloat, to url: URL) throws {
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
 
     let bounds = NSRect(x: 0, y: 0, width: width, height: height)
+    // White, with a faint cool tint at the bottom. Finder draws the icon labels black, so they
+    // must sit on a light background to be readable.
     NSGradient(
-        starting: NSColor(srgbRed: 0.08, green: 0.115, blue: 0.15, alpha: 1),
-        ending: NSColor(srgbRed: 0.055, green: 0.075, blue: 0.10, alpha: 1)
+        starting: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1),
+        ending: NSColor(srgbRed: 0.94, green: 0.96, blue: 0.99, alpha: 1)
     )?.draw(in: bounds, angle: -90)
 
+    // The glow: light-bar blue light spilling into the white, strongest from the bottom
+    // edge, fainter from the top corners. Each is a circle squashed to an ellipse that fades
+    // to nothing, so no edge shows.
+    func glow(x: CGFloat, y: CGFloat, radius: CGFloat, squash: CGFloat, alpha: CGFloat) {
+        guard let g = NSGradient(colors: [
+            glowBlue.withAlphaComponent(alpha),
+            glowBlue.withAlphaComponent(alpha * 0.35),
+            glowBlue.withAlphaComponent(0.0),
+        ], atLocations: [0, 0.45, 1], colorSpace: .sRGB) else { return }
+        NSGraphicsContext.saveGraphicsState()
+        let t = NSAffineTransform()
+        t.translateX(by: x, yBy: y)
+        t.scaleX(by: 1, yBy: squash)
+        t.concat()
+        g.draw(fromCenter: .zero, radius: 0, toCenter: .zero, radius: radius, options: [])
+        NSGraphicsContext.restoreGraphicsState()
+    }
+    glow(x: width / 2, y: -40, radius: 420, squash: 0.45, alpha: 0.30)
+    glow(x: -20, y: height + 20, radius: 260, squash: 0.7, alpha: 0.16)
+    glow(x: width + 20, y: height + 20, radius: 260, squash: 0.7, alpha: 0.16)
+
+    // The arrow: plain and solid
     let arrow = NSBezierPath()
     arrow.move(to: NSPoint(x: 262, y: 210))
     arrow.line(to: NSPoint(x: 388, y: 210))
     arrow.lineWidth = 4
     arrow.lineCapStyle = .round
-    lime.setStroke()
+    glowBlue.setStroke()
     arrow.stroke()
     let head = NSBezierPath()
     head.move(to: NSPoint(x: 404, y: 210))
     head.line(to: NSPoint(x: 384, y: 224))
     head.line(to: NSPoint(x: 384, y: 196))
     head.close()
-    lime.setFill()
+    glowBlue.setFill()
     head.fill()
 
     let paragraph = NSMutableParagraphStyle()
@@ -53,7 +79,7 @@ func render(scale: CGFloat, to url: URL) throws {
         string: "Drag Tetsu to Applications",
         attributes: [
             .font: NSFont.systemFont(ofSize: 17, weight: .semibold),
-            .foregroundColor: NSColor(white: 0.92, alpha: 1),
+            .foregroundColor: ink,
             .paragraphStyle: paragraph,
         ]
     )
@@ -64,7 +90,7 @@ func render(scale: CGFloat, to url: URL) throws {
             string: label,
             attributes: [
                 .font: NSFont.systemFont(ofSize: 13, weight: .heavy),
-                .foregroundColor: NSColor(srgbRed: 0.055, green: 0.075, blue: 0.10, alpha: 1),
+                .foregroundColor: NSColor.white,
                 .kern: 1.2,
             ]
         )
@@ -75,7 +101,7 @@ func render(scale: CGFloat, to url: URL) throws {
             width: badgeSize.width + 28,
             height: 26
         )
-        lime.setFill()
+        glowBlue.setFill()
         NSBezierPath(roundedRect: pill, xRadius: 13, yRadius: 13).fill()
         badge.draw(at: NSPoint(x: pill.midX - badgeSize.width / 2, y: pill.midY - badgeSize.height / 2))
     }

@@ -13,7 +13,9 @@ symlinks = {"Applications": "/Applications"}
 icon = os.path.join(app, "Contents", "Resources", "AppIcon.icns")
 
 background = defines["background"]
-window_rect = ((200, 120), (660, 400))
+# 470 high, not 400: Finder on macOS 27 always shows the toolbar (show_toolbar is ignored),
+# and the title bar plus toolbar take about 70 points. The 660 x 400 background must fit below.
+window_rect = ((200, 120), (660, 470))
 show_status_bar = False
 show_tab_view = False
 show_toolbar = False
