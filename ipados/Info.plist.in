@@ -50,6 +50,10 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_tetsu._tcp</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Tetsu finds and connects to your PlayStation on the local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
