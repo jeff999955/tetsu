@@ -21,6 +21,8 @@ enum HostsTests {
 		TestCase("login URL: client ID, redirect URI and a 48-character device ID", loginURL),
 		TestCase("manual host address check", manualAddressCheck),
 		TestCase("wake credential from the regist key", wakeCredential),
+		TestCase("local network banner: a send error shows it only if no console answers in the wait", localNetworkGrace),
+		TestCase("broadcast addresses: 169.254.0.0/16 is link-local", linkLocalBroadcast),
 		TestCase("registered host from lib/ keeps all bytes", registeredHostConversion),
 		TestCase("manual host is saved and read back", manualHostPersists),
 		TestCase("auto-connect finds the discovered host by MAC", autoConnectTarget),
@@ -130,6 +132,28 @@ enum HostsTests {
 		try expect(Hosts.wakeCredential(fromRegistKey: Data("123456789".utf8)) == nil, "more than 8 characters")
 		try expect(Hosts.wakeCredential(fromRegistKey: Data("zz".utf8)) == nil, "not hex")
 		try expect(Hosts.wakeCredential(fromRegistKey: Data(count: 16)) == nil, "empty")
+	}
+
+	static func localNetworkGrace() throws {
+		typealias D = Hosts.DiscoveryService
+		let grace = D.localNetworkGraceSeconds
+		try expect(D.isLocalNetworkError("Discovery failed to send: Host is down"), "Host is down")
+		try expect(D.isLocalNetworkError("Discovery failed to send: No route to host"), "No route to host")
+		try expect(D.shouldShowLocalNetworkProblem(secondsSinceError: grace, active: true, consoleAnswered: false),
+			"no answer after the wait")
+		try expect(!D.shouldShowLocalNetworkProblem(secondsSinceError: grace, active: true, consoleAnswered: true),
+			"a console answered")
+		try expect(!D.shouldShowLocalNetworkProblem(secondsSinceError: grace - 1, active: true, consoleAnswered: false),
+			"still waiting")
+		try expect(!D.shouldShowLocalNetworkProblem(secondsSinceError: grace, active: false, consoleAnswered: false),
+			"discovery is off")
+	}
+
+	static func linkLocalBroadcast() throws {
+		func address(_ text: String) -> in_addr_t { inet_addr(text) }
+		try expect(Hosts.DiscoveryService.isLinkLocal(address("169.254.255.255")), "169.254.255.255")
+		try expect(!Hosts.DiscoveryService.isLinkLocal(address("192.168.50.255")), "192.168.50.255")
+		try expect(!Hosts.DiscoveryService.isLinkLocal(address("169.253.255.255")), "169.253.255.255")
 	}
 
 	static func registeredHostConversion() throws {

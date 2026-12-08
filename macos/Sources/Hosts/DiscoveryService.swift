@@ -118,14 +118,16 @@ extension Hosts {
 		/// True while the broadcast services run.
 		private(set) var isActive = false
 		/// True when Tetsu has no local network permission. macOS: a send failed with "Host is
-		/// down" or "No route to host". iPadOS: the permission probe was denied. A console that
-		/// answers clears it.
+		/// down" or "No route to host", and no console answered for `localNetworkGraceSeconds`
+		/// after it. iPadOS: the permission probe was denied. A console that answers clears it.
 		private(set) var localNetworkProblem = false
 
 		/// Called after `hosts` changed.
 		@ObservationIgnored var onHostsUpdated: (() -> Void)?
 
 		@ObservationIgnored private let log: LibLog
+		/// The wait that `noteSendError` starts. Nil when no wait runs.
+		@ObservationIgnored private var sendErrorCheck: Task<Void, Never>?
 		@ObservationIgnored private var ipv4: ServiceHandle?
 		@ObservationIgnored private var ipv6: ServiceHandle?
 		@ObservationIgnored private var manualServices: [String: ServiceHandle] = [:]
@@ -149,7 +151,7 @@ extension Hosts {
 				return
 				#endif
 				CallbackBox.toMain {
-					box.service?.noteLocalNetworkProblem()
+					box.service?.noteSendError()
 				}
 			}
 			box.service = self
@@ -163,6 +165,33 @@ extension Hosts {
 		/// The lines that macOS gives when the local network permission is missing.
 		nonisolated static func isLocalNetworkError(_ text: String) -> Bool {
 			text.contains("Host is down") || text.contains("No route to host")
+		}
+
+		/// The wait after a send error before the banner shows. A send error alone is no proof:
+		/// some sends fail with the permission (a 169.254 link with no peer, the 255.255.255.255
+		/// broadcast of an unsigned build, a manual host that is off). Discovery pings every
+		/// 0.5 s, so a console with the permission answers well within this time.
+		nonisolated static let localNetworkGraceSeconds: Double = 4
+
+		/// True if the banner shows: a send failed, `secondsSinceError` passed, discovery
+		/// still runs and no console answered.
+		nonisolated static func shouldShowLocalNetworkProblem(secondsSinceError: Double, active: Bool,
+			consoleAnswered: Bool) -> Bool {
+			active && !consoleAnswered && secondsSinceError >= localNetworkGraceSeconds
+		}
+
+		/// A send failed with a local network error. Starts the wait if no console answered.
+		private func noteSendError() {
+			guard hosts.isEmpty, !localNetworkProblem, sendErrorCheck == nil else { return }
+			sendErrorCheck = Task { @MainActor [weak self] in
+				try? await Task.sleep(for: .seconds(DiscoveryService.localNetworkGraceSeconds))
+				guard let self, !Task.isCancelled else { return }
+				self.sendErrorCheck = nil
+				guard DiscoveryService.shouldShowLocalNetworkProblem(
+					secondsSinceError: DiscoveryService.localNetworkGraceSeconds,
+					active: self.isActive, consoleAnswered: !self.hosts.isEmpty) else { return }
+				self.noteLocalNetworkProblem()
+			}
 		}
 
 		private func noteLocalNetworkProblem() {
@@ -208,6 +237,8 @@ extension Hosts {
 				permissionProbe?.cancel()
 				permissionProbe = nil
 				#endif
+				sendErrorCheck?.cancel()
+				sendErrorCheck = nil
 				isActive = false
 				publish()
 			}
@@ -442,11 +473,18 @@ extension Hosts {
 				// ifa_broadaddr is a C macro for ifa_dstaddr
 				guard let broadcast = ifa.pointee.ifa_dstaddr else { continue }
 				let value = broadcast.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr.s_addr }
+				// A 169.254 link (a USB or Thunderbolt peer) has no console, and the send fails
+				guard !isLinkLocal(value) else { continue }
 				if !result.contains(value) {
 					result.append(value)
 				}
 			}
 			return result
+		}
+
+		/// True for an address in 169.254.0.0/16 (network byte order).
+		nonisolated static func isLinkLocal(_ address: in_addr_t) -> Bool {
+			UInt32(bigEndian: address) & 0xffff_0000 == 0xa9fe_0000
 		}
 	}
 

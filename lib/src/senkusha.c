@@ -112,6 +112,17 @@ static bool state_finished_cond_check(void *user)
 	return senkusha->state_finished || senkusha->should_stop;
 }
 
+/**
+ * The Takion connect wait also ends when Takion reports a failure (DISCONNECT).
+ * Without this, a console that refuses the connect (it is still waking up) holds the
+ * session for the full CONNECT_TIMEOUT_MS.
+ */
+static bool state_connect_cond_check(void *user)
+{
+	ChiakiSenkusha *senkusha = user;
+	return senkusha->state_finished || senkusha->state_failed || senkusha->should_stop;
+}
+
 CHIAKI_EXPORT ChiakiErrorCode chiaki_senkusha_run(ChiakiSenkusha *senkusha, uint32_t *mtu_in, uint32_t *mtu_out, uint64_t *rtt_us, chiaki_socket_t *socket)
 {
 	ChiakiSession *session = senkusha->session;
@@ -174,7 +185,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_senkusha_run(ChiakiSenkusha *senkusha, uint
 		QUIT(quit);
 	}
 
-	err = chiaki_cond_timedwait_pred(&senkusha->state_cond, &senkusha->state_mutex, CONNECT_TIMEOUT_MS, state_finished_cond_check, senkusha);
+	err = chiaki_cond_timedwait_pred(&senkusha->state_cond, &senkusha->state_mutex, CONNECT_TIMEOUT_MS, state_connect_cond_check, senkusha);
 	assert(err == CHIAKI_ERR_SUCCESS || err == CHIAKI_ERR_TIMEOUT);
 	if(!senkusha->state_finished)
 	{
