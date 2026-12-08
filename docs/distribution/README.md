@@ -123,7 +123,7 @@ docs/RELEASING.md          the owner's release steps (TSK-704)
 | DEC-704 | (PLAN.md) The Mac app is notarized with a paid Apple Developer account. |
 | DEC-705 | The bundle ID is `com.yangchetseng.tetsu`, one ID for the Mac and the iPad (2026-12-05). The iPad app is a new app: the owner pairs the PS5 again once. |
 | DEC-706 | Mac settings: the new domain is `com.yangchetseng.tetsu`. Copy `com.chiaki.ChiakiMac` once; never change the old domain (2026-12-05). |
-| DEC-707 | Tetsu **1.0.0**. `lib/` keeps `CHIAKI_VERSION` 1.10.1, shown in the About screen (2026-12-05). |
+| DEC-707 | Tetsu **1.0.1** (was 1.0.0; changed 2026-12-08: the local tag `v1.0.0` is an old chiaki-ng tag). `lib/` keeps `CHIAKI_VERSION` 1.10.1, shown in the About screen (2026-12-05). |
 | DEC-708 | Icon: a metal ingot that people see as metal at once (polished iron or steel, warm light edge, dark ground). TSK-701 draws it from a committed script as a 1024x1024 PNG. The owner may replace that PNG later (2026-12-05). |
 | DEC-709 | Rename the GitHub repo to `tetsu` first. Source URL: `https://github.com/jeff999955/tetsu`. Copyright name: **Yang-Che Tseng**. The owner renames the repo before the release (2026-12-05). |
 

@@ -1,4 +1,4 @@
-# Tetsu 1.0.0 release: runbook for an agent with GUI access
+# Tetsu 1.0.1 release: runbook for an agent with GUI access
 
 One document for the whole first release. Do the phases in order. Do not start a phase
 until the phase before it passes. Write in ASD-STE100 when you report.
@@ -9,7 +9,7 @@ until the phase before it passes. Write in ASD-STE100 when you report.
 |---|---|
 | Repository | `/Users/nl/Documents/chiaki-ng` (branch `apple-fork`; PR #16 is merged) |
 | GitHub repo | `jeff999955/tetsu` (remote `tetsu`, branch `main` = local `apple-fork`). `jeff999955/chiaki-apple` (remote `origin`) keeps the experiments. |
-| App | Tetsu 1.0.0, bundle ID `com.yangchetseng.tetsu`, Mac and iPad |
+| App | Tetsu 1.0.1, bundle ID `com.yangchetseng.tetsu`, Mac and iPad |
 | Developer build | `/Users/nl/Documents/chiaki-ng/build-int3/macos/Tetsu.app` |
 | Checklist to mark | `/Users/nl/Documents/chiaki-ng/docs/distribution/CHECKLIST.md` |
 | Release steps (detail) | `/Users/nl/Documents/chiaki-ng/docs/RELEASING.md` |
@@ -41,7 +41,7 @@ until the phase before it passes. Write in ASD-STE100 when you report.
    ```
 2. **[AGENT]** Check that the Dock, the menu bar and Finder show "Tetsu" with the metal ingot
    icon. Take a screenshot. (1.1)
-3. **[AGENT]** Open Settings > Config > "About Tetsu". Check: version 1.0.0, "Copyright © 2026
+3. **[AGENT]** Open Settings > Config > "About Tetsu". Check: version 1.0.1, "Copyright © 2026
    Yang-Che Tseng", the chiaki-ng credit, the AGPL text, the link
    `https://github.com/jeff999955/tetsu`. Screenshot. (1.2)
 4. **[AGENT]** Check that the owner's paired PS5 and profiles are in the host list. (1.3)
@@ -77,7 +77,7 @@ Pass: step 4 shows one identity; step 7 runs with no authentication error.
 
 ## Phase 3. Release builds and their tests (CHECKLIST parts 2 and 3)
 
-The version is already 1.0.0. Do not change it.
+The version is already 1.0.1. Do not change it.
 
 1. **[AGENT]** Check that the tree is clean: `cd /Users/nl/Documents/chiaki-ng && git status --short`
    gives no output.
@@ -123,15 +123,15 @@ Pass: CHECKLIST 2.1 to 2.4 and 3.1 to 3.2 are `[x]`.
    ```
 3. **[AGENT, ASK]** Tag and push:
    ```sh
-   cd /Users/nl/Documents/chiaki-ng && git tag -a v1.0.0 -m "Tetsu 1.0.0" && \
-     git push tetsu apple-fork:main && git push tetsu v1.0.0
+   cd /Users/nl/Documents/chiaki-ng && git tag -a v1.0.1 -m "Tetsu 1.0.1" && \
+     git push tetsu apple-fork:main && git push tetsu v1.0.1
    ```
 4. **[AGENT, ASK]** Make the GitHub Release (RELEASING.md §2 step 13) with the DMG and the
    unsigned `.ipa`. Do not upload the ad-hoc `.ipa`.
 5. **[AGENT]** On another Mac, download the DMG from the Release page in a browser. Open it.
    Check: no warning. (4.3)
 
-Pass: CHECKLIST 4.1 to 4.3 are `[x]`. The Release page shows v1.0.0 with two files and their SHA-256.
+Pass: CHECKLIST 4.1 to 4.3 are `[x]`. The Release page shows v1.0.1 with two files and their SHA-256.
 
 ## Phase 5. Report
 
