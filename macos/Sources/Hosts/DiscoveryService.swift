@@ -3,6 +3,9 @@
 
 import Darwin
 import Foundation
+#if os(iOS)
+import Network
+#endif
 import Observation
 import CChiaki
 
@@ -114,8 +117,9 @@ extension Hosts {
 		private(set) var hosts: [DiscoveredHost] = []
 		/// True while the broadcast services run.
 		private(set) var isActive = false
-		/// True after a send failed with "Host is down" or "No route to host". On macOS this
-		/// means that the app has no local network permission.
+		/// True when Tetsu has no local network permission. macOS: a send failed with "Host is
+		/// down" or "No route to host". iPadOS: the permission probe was denied. A console that
+		/// answers clears it.
 		private(set) var localNetworkProblem = false
 
 		/// Called after `hosts` changed.
@@ -125,6 +129,11 @@ extension Hosts {
 		@ObservationIgnored private var ipv4: ServiceHandle?
 		@ObservationIgnored private var ipv6: ServiceHandle?
 		@ObservationIgnored private var manualServices: [String: ServiceHandle] = [:]
+		#if os(iOS)
+		/// A Bonjour browse while discovery runs: it shows the Local Network prompt at launch
+		/// (Apple TN3179) and tells if the permission is denied. Its type is in NSBonjourServices.
+		@ObservationIgnored private var permissionProbe: NWBrowser?
+		#endif
 		@ObservationIgnored private var manualAddresses: Set<String> = []
 		@ObservationIgnored private var resultsByService: [ObjectIdentifier: [DiscoveredHost]] = [:]
 		@ObservationIgnored private var localNetworkMessageLogged = false
@@ -132,7 +141,13 @@ extension Hosts {
 		init(levelMask: UInt32) {
 			let box = WeakBox()
 			log = LibLog(levelMask: levelMask) { _, text in
+				// iPadOS: a send also fails while the prompt is open, or when the console is off.
+				// The permission probe gives the real state there.
+				#if os(macOS)
 				guard DiscoveryService.isLocalNetworkError(text) else { return }
+				#else
+				return
+				#endif
 				CallbackBox.toMain {
 					box.service?.noteLocalNetworkProblem()
 				}
@@ -175,6 +190,7 @@ extension Hosts {
 				// CON-606: no broadcast on iPadOS (it needs the multicast entitlement). Discovery is
 				// the unicast probes of the manual services alone (Platform/iOS/Hosts).
 				isActive = true
+				startPermissionProbe()
 				#endif
 				syncManualServices()
 			} else {
@@ -188,6 +204,10 @@ extension Hosts {
 				}
 				manualServices = [:]
 				resultsByService = [:]
+				#if os(iOS)
+				permissionProbe?.cancel()
+				permissionProbe = nil
+				#endif
 				isActive = false
 				publish()
 			}
@@ -256,8 +276,42 @@ extension Hosts {
 			// A result that was queued before the service stopped must not fill the list again
 			guard service.isRunning else { return }
 			resultsByService[ObjectIdentifier(service)] = hosts
+			if !hosts.isEmpty {
+				localNetworkProblem = false
+			}
 			publish()
 		}
+
+		#if os(iOS)
+		/// The browse is ready: permission granted. It waits with PolicyDenied: permission denied.
+		private func startPermissionProbe() {
+			guard permissionProbe == nil else { return }
+			let probe = NWBrowser(for: .bonjour(type: "_tetsu._tcp", domain: nil), using: NWParameters())
+			probe.stateUpdateHandler = { [weak self] state in
+				let denied: Bool?
+				switch state {
+				case .ready:
+					denied = false
+				case .waiting(let error), .failed(let error):
+					denied = DiscoveryService.isPolicyDenied(error) ? true : nil
+				default:
+					denied = nil
+				}
+				guard let denied else { return }
+				CallbackBox.toMain {
+					self?.localNetworkProblem = denied
+				}
+			}
+			probe.start(queue: .main)
+			permissionProbe = probe
+		}
+
+		/// `kDNSServiceErr_PolicyDenied` (-65570): the user did not allow local network access.
+		nonisolated static func isPolicyDenied(_ error: NWError) -> Bool {
+			if case .dns(let code) = error { return code == -65570 }
+			return false
+		}
+		#endif
 
 		private func publish() {
 			var result: [DiscoveredHost] = []

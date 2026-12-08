@@ -13,7 +13,6 @@ struct ChiakiPadApp: App {
 		WindowGroup {
 			PadRootView(model: model)
 				.environment(\.appNavigator, model)
-				.task { LocalNetworkPrompt.trigger() }
 		}
 	}
 }
