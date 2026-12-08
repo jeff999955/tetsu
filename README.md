@@ -5,7 +5,7 @@
 <h1 align="center">Tetsu</h1>
 
 <p align="center">
-  <b>Play your PS5 on your Mac and iPad. Native, fast, and free.</b>
+  <b>Play your PS5 on your Mac and iPad. Open, adjustable, and reachable over your own VPN.</b>
 </p>
 
 <p align="center">
@@ -28,15 +28,36 @@ app, not a port.
 
 ## Why Tetsu
 
-- 🍎 **Truly native**: SwiftUI on the Mac and the iPad. One app, both platforms.
-- ⚡ **Fast**: Decoding and drawing run on the GPU.
-- 🖥️ **1080p, your choice**: You pick the resolution and the bitrate. The app does not lower them by itself.
-- 🌈 **HDR**: HDR streams on displays that support it.
+### 🌐 Connect from anywhere, over your own VPN
+
+Sony's official app finds the console only on the local network or through PSN. You cannot
+type an address, so a WireGuard or Tailscale tunnel does not help.
+
+Tetsu lets you add the console by its IP address. Connect your VPN, add the PS5's address once,
+and play from anywhere your tunnel reaches.
+
+### 🔍 Transparent
+
+- **Open source** (AGPL-3.0). Read every line, build it yourself, or fork it.
+- **Every release matches a public tag.** The app stores the exact source commit it was built from.
+- **No tracking.** Tetsu talks to your PS5. The only other calls are the optional PSN sign-in
+  (to read your account ID) and a daily update check that you can turn off.
+
+### 🎛️ Yours to adjust
+
+- 🖥️ **Resolution and bitrate**: You pick them. The app does not lower them by itself.
+- ⌨️ **Keyboard and mouse** (Mac): Map each controller button to a key. Use the mouse as the touchpad.
+- 🔊 **Audio buffer**: Trade latency for smoothness in 5 ms steps.
 - 🔍 **Sharper picture**: Optional MetalFX and machine-learning upscaling.
-- 🎮 **Full DualSense**: Haptics, adaptive triggers, touchpad, motion and the microphone.
-- 🕹️ **Other controllers**: Xbox and any other controller that macOS and iPadOS support.
-- 💤 **Wake and connect**: Turn the console on from the app, and connect as soon as it is found.
-- 🌐 **Manual IP**: Add the console by its address, for example over your own VPN.
+
+### 🍎 Native and complete
+
+- **Truly native**: SwiftUI, VideoToolbox and Metal on the Mac and the iPad. One app, both platforms.
+- **Fast**: Decoding and drawing run on the GPU.
+- **HDR**: HDR streams on displays that support it.
+- **Full DualSense**: Haptics, adaptive triggers, touchpad, motion and the microphone.
+- **Other controllers**: Xbox and any other controller that macOS and iPadOS support.
+- **Wake and connect**: Turn the console on from the app, and connect as soon as it is found.
 
 ### As sharp as the console
 
