@@ -26,6 +26,20 @@ Tetsu is a remote play client written from the ground up for Apple devices. No Q
 no Vulkan layers: just SwiftUI, VideoToolbox and Metal, so it feels like a Mac app and an iPad
 app, not a port.
 
+## Overview
+
+| | |
+|---|---|
+| **What** | Stream your PS5 to a Mac or an iPad, and play with a DualSense or another controller. |
+| **Where** | At home on your own network. Away from home, over your own VPN (WireGuard, Tailscale) with the console's IP address. |
+| **Devices** | Apple Silicon Mac with macOS 27+. iPad with M1 or later and iPadOS 27+. |
+| **Install** | Mac: a notarized DMG. iPad: an `.ipa` that you install with AltStore or SideStore. |
+| **Cost** | Free. Open source under AGPL-3.0, no account other than your PSN sign-in. |
+| **Not included** | No iPhone app, no App Store version, no PSN connection over the internet. |
+
+**Contents:** [Why Tetsu](#why-tetsu) · [Get it](#get-it) · [Requirements](#requirements) ·
+[FAQ](FAQ.md) · [Build from source](#build-from-source) · [Credits](#credits) · [Licence](#licence)
+
 ## Why Tetsu
 
 ### 🌐 Connect from anywhere, over your own VPN
