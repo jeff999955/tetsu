@@ -43,13 +43,11 @@ extension Hosts {
 			} message: { e in
 				Text(e.text)
 			}
-			#if os(macOS)
 			.sheet(isPresented: $showPSNLogin) {
 				PSNLoginView(settings: model.settings) { id in
 					accountId = id
 				}
 			}
-			#endif
 		}
 
 		private var canRegister: Bool {
@@ -85,11 +83,9 @@ extension Hosts {
 						Text("PSN Account-ID:")
 						HStack {
 							SecretField(text: $accountId, secret: streamerMode, prompt: "base64")
-							#if os(macOS)
 							if model.settings.psnAccountId.isEmpty {
 								Button("PSN Login") { showPSNLogin = true }
 							}
-							#endif
 						}
 						.frame(width: 400)
 					}

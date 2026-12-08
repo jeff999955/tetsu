@@ -1,7 +1,11 @@
 // The PSN login sheet. Port of PSNLoginDialog.qml with open decision 3: a WKWebView that
 // catches the redirect, plus the paste field for a login in the web browser.
 
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import SwiftUI
 import WebKit
 
@@ -60,7 +64,9 @@ extension Hosts {
 				}
 			}
 			.padding(16)
+			#if os(macOS)
 			.frame(minWidth: 760, minHeight: 640)
+			#endif
 			.onAppear {
 				webModel.onRedirect = { url in handleRedirect(url) }
 				webModel.load()
@@ -81,9 +87,13 @@ extension Hosts {
 					Text("Redirect URL from Web Browser")
 					HStack {
 						SecretField(text: $pastedURL, secret: settings.streamerMode)
-							.frame(width: 360)
+							.frame(maxWidth: 360)
 						Button("Click to Paste URL") {
+							#if os(macOS)
 							pastedURL = NSPasteboard.general.string(forType: .string) ?? pastedURL
+							#else
+							pastedURL = UIPasteboard.general.string ?? pastedURL
+							#endif
 						}
 					}
 				}
@@ -104,14 +114,22 @@ extension Hosts {
 			error = nil
 			let url = PSNAuth.loginURL()
 			browserURL = url.absoluteString
+			#if os(macOS)
 			NSWorkspace.shared.open(url)
+			#else
+			UIApplication.shared.open(url)
+			#endif
 			copy(browserURL)
 		}
 
 		private func copy(_ text: String) {
 			guard !text.isEmpty else { return }
+			#if os(macOS)
 			NSPasteboard.general.clearContents()
 			NSPasteboard.general.setString(text, forType: .string)
+			#else
+			UIPasteboard.general.string = text
+			#endif
 		}
 
 		/// `QmlBackend::handlePsnLoginRedirect`.
@@ -180,6 +198,7 @@ extension Hosts {
 		}
 	}
 
+	#if os(macOS)
 	struct PSNWebView: NSViewRepresentable {
 		let model: WebLoginModel
 
@@ -189,4 +208,15 @@ extension Hosts {
 
 		func updateNSView(_ nsView: WKWebView, context: Context) {}
 	}
+	#else
+	struct PSNWebView: UIViewRepresentable {
+		let model: WebLoginModel
+
+		func makeUIView(context: Context) -> WKWebView {
+			model.webView
+		}
+
+		func updateUIView(_ uiView: WKWebView, context: Context) {}
+	}
+	#endif
 }
