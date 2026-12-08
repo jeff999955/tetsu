@@ -55,7 +55,8 @@ The same frame, zoomed in: Tetsu on the left, the PS5's own screenshot on the ri
 
 ### iPad
 
-1. Install [AltStore](https://altstore.io) or [SideStore](https://sidestore.io).
+1. Install [AltStore](https://altstore.io) or [SideStore](https://sidestore.io). Use a separate
+   Apple ID for it, not your main one ([why](FAQ.md#altstore-or-sidestore-cannot-sign-in-with-my-apple-id)).
 2. Download `Tetsu-<version>-unsigned.ipa` from [Releases](https://github.com/jeff999955/tetsu/releases)
    and install it with AltStore or SideStore.
 3. Turn on **Settings > Privacy & Security > Developer Mode**.

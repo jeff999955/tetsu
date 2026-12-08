@@ -8,6 +8,7 @@ Answers to common problems. If yours is not here, open an issue with the log
 - [Tetsu does not find my PS5](#tetsu-does-not-find-my-ps5)
 - [Tetsu says "The PS5 did not start Remote Play"](#tetsu-says-the-ps5-did-not-start-remote-play)
 - [The connection stopped and does not come back](#the-connection-stopped-and-does-not-come-back)
+- [AltStore or SideStore cannot sign in with my Apple ID](#altstore-or-sidestore-cannot-sign-in-with-my-apple-id)
 - [The iPad app stopped opening](#the-ipad-app-stopped-opening)
 - [How do I get the log?](#how-do-i-get-the-log)
 
@@ -66,6 +67,19 @@ Check that your Mac or iPad is still on the same network as the PS5. A Mac can j
 known network by itself, for example after the router restarts. Select the right network in the
 Wi-Fi menu, then connect again. To stop it, turn off **Auto-Join** for the other network in
 **System Settings > Wi-Fi**.
+
+## AltStore or SideStore cannot sign in with my Apple ID
+
+AltStore and SideStore sign in to Apple from outside Apple's apps. Apple sometimes blocks this.
+It is not a problem of Tetsu.
+
+- **"This Apple Account has been locked"**: go to <https://iforgot.apple.com> and unlock it.
+  Your data is safe.
+- **"HTTP 503"** or another server error: Apple limits the number of sign-ins. Wait a few hours,
+  then try one time. Each new try can make the wait longer.
+- **Use a separate free Apple ID** for AltStore or SideStore, not your main one. Turn on
+  two-factor authentication for it. A new account can be locked more easily, so wait a day
+  before you use it.
 
 ## The iPad app stopped opening
 
