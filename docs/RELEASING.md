@@ -46,7 +46,8 @@ Replace the values in `<angle brackets>`. Do not commit them.
 3. Build, sign, notarize and staple the Mac DMG:
    ```sh
    cd /Users/nl/Documents/chiaki-ng && \
-     TETSU_SIGN_IDENTITY="Developer ID Application: Yang-Che Tseng (<team-id>)" \
+     TETSU_SIGN_IDENTITY="Developer ID Application: Yang Che Tseng (<team-id>)" \
+     # The name must match the certificate exactly (no hyphen; see step 1.4).
      TETSU_NOTARY_PROFILE=tetsu-notary \
      scripts/release-macos.sh
    ```
