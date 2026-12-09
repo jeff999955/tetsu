@@ -14,6 +14,8 @@ enum HostsTests {
 	static let all: [TestCase] = [
 		TestCase("merge: a discovered and registered host shows once, with both states", mergeDiscoveredRegistered),
 		TestCase("merge: hidden hosts and unregistered manual hosts", mergeHiddenAndManual),
+		TestCase("merge: one line per pairing, discovered or not, with the status", mergeOneLinePerPairing),
+		TestCase("Remove Address on a paired line keeps the pairing", removeAddressKeepsPairing),
 		TestCase("hidden hosts: a registered host is unhidden, a name is updated", hiddenHostsUpdate),
 		TestCase("account ID: user_id 1234567890123456789 gives FYHpffQQIhE=", accountIdFromUserId),
 		TestCase("account ID: Base64 must decode to exactly 8 bytes", accountIdDecode),
@@ -55,7 +57,8 @@ enum HostsTests {
 		try expectEqual(item.entry.registered?.serverNickname, "PS5-123")
 		try expectEqual(item.manualHost?.id, 3)
 		try expectEqual(item.id, "001122334455")
-		try expectEqual(items.count, 2, "the manual line exists, but is not displayed")
+		try expectEqual(item.statusText, "ready · discovered")
+		try expectEqual(items.count, 1, "the linked manual host has no line of its own")
 	}
 
 	static func mergeHiddenAndManual() throws {
@@ -65,12 +68,61 @@ enum HostsTests {
 			discovered: [discovered(mac: "010203040506", address: "192.168.1.30", name: "PS4"), discovered()],
 			manual: [ManualHost(id: 0, host: "ps5.example")], registered: [registered()], hidden: hidden)
 		try expectEqual(items.count, 3)
-		try expect(!items[0].display, "a hidden unregistered host is not displayed")
-		try expect(items[1].display, "a registered host is never hidden")
+		try expect(items[0].display && items[0].isRegistered, "the paired console comes first and is never hidden")
+		try expect(!items[1].display && !items[1].isRegistered, "a hidden unpaired console is not displayed")
 		try expectEqual(items[2].entry.name, "ps5.example")
 		try expectEqual(items[2].entry.state, .unknown)
 		try expect(items[2].display && !items[2].isRegistered, "an unregistered manual host shows")
 		try expectEqual(items[2].originText, "manual")
+	}
+
+	/// One line per pairing, whether discovery finds the console or not.
+	static func mergeOneLinePerPairing() throws {
+		let otherMac = Data([1, 2, 3, 4, 5, 6])
+		let regs = [registered(), registered(mac: otherMac, name: "PS5-Away")]
+		// Not discovered, no address: the line still shows
+		var items = Hosts.merge(discovered: [], manual: [], registered: regs, hidden: [])
+		try expectEqual(items.map(\.id), ["001122334455", "010203040506"])
+		try expect(items.allSatisfy { $0.display && !$0.isDiscovered }, "both shown, not discovered")
+		try expectEqual(items[1].entry.name, "PS5-Away")
+		try expectEqual(items[1].entry.address, "")
+		try expectEqual(items[1].statusText, "not discovered")
+		try expectEqual(items[1].originText, "paired")
+		try expect(!Hosts.canWake(items[1]), "no address: no wake")
+		// The last address that discovery saw
+		items = Hosts.merge(discovered: [], manual: [], registered: regs, hidden: [], lastSeen: [otherMac: "192.168.1.31"])
+		try expectEqual(items[1].entry.address, "192.168.1.31")
+		try expect(Hosts.canWake(items[1]), "an address: wake")
+		// One console seen at two addresses, with two manual hosts: still one line, the manual address wins
+		let manual = [ManualHost(id: 1, host: "100.64.0.5", registered: true, registeredMac: mac),
+			ManualHost(id: 2, host: "192.168.1.20", registered: true, registeredMac: mac)]
+		items = Hosts.merge(discovered: [discovered(address: "192.168.1.99"), discovered(address: "192.168.1.20", state: .standby)],
+			manual: manual, registered: [registered()], hidden: [])
+		try expectEqual(items.count, 1)
+		try expectEqual(items[0].entry.address, "192.168.1.20")
+		try expectEqual(items[0].statusText, "standby · discovered")
+		try expectEqual(items[0].manualHosts.map(\.id), [1, 2])
+		// A manual host of a deleted pairing shows as an unpaired line
+		items = Hosts.merge(discovered: [], manual: manual, registered: [], hidden: [])
+		try expectEqual(items.map(\.id), ["manual-1", "manual-2"])
+		try expect(items.allSatisfy { !$0.isRegistered })
+	}
+
+	/// "Remove Address" on a paired line removes all its manual hosts; the pairing stays.
+	static func removeAddressKeepsPairing() throws {
+		TestEnvironment.clearScratchSuite()
+		let settings = SettingsStore(suiteName: TestEnvironment.scratchSuite)
+		settings.registeredHosts = [registered()]
+		settings.manualHosts = [ManualHost(id: 1, host: "100.64.0.5", registered: true, registeredMac: mac),
+			ManualHost(id: 2, host: "ps4.example")]
+		let model = Hosts.Model(settings: settings)
+		let paired = try unwrap(model.items.first { $0.isRegistered })
+		try expect(model.removeAction(paired) == .delete)
+		model.delete(paired)
+		try expectEqual(settings.manualHosts.map(\.id), [2])
+		try expectEqual(settings.registeredHosts.count, 1)
+		try expect(model.items.contains { $0.id == "001122334455" }, "the paired line stays")
+		TestEnvironment.clearScratchSuite()
 	}
 
 	static func hiddenHostsUpdate() throws {
@@ -189,7 +241,9 @@ enum HostsTests {
 		try expectEqual(reread[1].host, "fd00::40")
 		try expect(reread[1].registered && reread[1].registeredMac == mac, "linked to the registration")
 		try expect(reread[0].id != reread[1].id, "own IDs")
-		model.delete(Hosts.merge(discovered: [], manual: reread, registered: [registered()], hidden: [])[0])
+		let unpaired = try unwrap(Hosts.merge(discovered: [], manual: reread, registered: [registered()], hidden: [])
+			.first { !$0.isRegistered })
+		model.delete(unpaired)
 		try expectEqual(settings.manualHosts.map(\.host), ["fd00::40"])
 	}
 

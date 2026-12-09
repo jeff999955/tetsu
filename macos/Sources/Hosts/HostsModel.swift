@@ -8,74 +8,92 @@ import Observation
 import CChiaki
 
 extension Hosts {
-	/// One line of the host list (`QmlBackend::hosts`, `:554`).
+	/// One line of the host list: one paired console, or one unpaired console that discovery
+	/// found or that the user added by its address.
 	struct Item: Identifiable, Equatable, Sendable {
 		/// Name, address, state, PS5, MAC, pairing and the running app.
 		var entry: HostEntry
-		/// Discovery found this host.
+		/// Discovery found this console now.
 		var isDiscovered: Bool
-		/// A manual host belongs to this line (alone, or with the discovered host).
+		/// A manual host belongs to this line.
 		var isManual: Bool
-		/// The manual host of this line, if any.
+		/// The first manual host of this line, if any.
 		var manualHost: ManualHost?
+		/// All manual hosts of this line. A paired console can have several addresses.
+		var manualHosts: [ManualHost] = []
 		/// The discovered host of this line, if any.
 		var discovered: DiscoveredHost?
-		/// False for a hidden host and for a manual host that a discovered line shows already.
+		/// False for a hidden unpaired console.
 		var display: Bool
 
 		var id: String { entry.id }
 		var isRegistered: Bool { entry.registered != nil }
 		/// The text of the "discovered / manual" line of the card.
 		var originText: String {
-			if isDiscovered {
-				return isManual ? "discovered + manual" : "discovered"
+			switch (isDiscovered, isManual) {
+			case (true, true): "discovered + manual"
+			case (true, false): "discovered"
+			case (false, true): "manual"
+			case (false, false): "paired"
 			}
-			return "manual"
+		}
+		/// The status of the card: the console state and whether discovery found it.
+		var statusText: String {
+			guard isDiscovered else { return "not discovered" }
+			switch entry.state {
+			case .ready: return "ready · discovered"
+			case .standby: return "standby · discovered"
+			case .unknown: return "unknown · discovered"
+			}
 		}
 	}
 
-	/// Merges discovered, manual and registered hosts as `QmlBackend::hosts` does: first the
-	/// discovered hosts, then every manual host. A manual host that matches a discovered host
-	/// (registered, same MAC and same address) is not displayed: the discovered line shows it.
+	/// The host list, like the Remote Play apps: one line for each pairing, always, with the
+	/// state that discovery reports (or "not discovered"). Then one line for each unpaired
+	/// console that discovery found, then one for each unpaired manual host.
+	///
+	/// The address of a paired line: the discovered address, else its first manual host, else
+	/// `lastSeen` (the last address that discovery reported in this app run), else empty.
 	static func merge(discovered: [DiscoveredHost], manual: [ManualHost], registered: [RegisteredHost],
-		hidden: [HiddenHost]) -> [Item] {
-		func registration(_ mac: Data) -> RegisteredHost? {
-			guard !mac.isEmpty else { return nil }
-			return registered.first { $0.serverMac == mac }
-		}
+		hidden: [HiddenHost], lastSeen: [Data: String] = [:]) -> [Item] {
 		var items: [Item] = []
-		var shownManualIds = Set<Int>()
-		for host in discovered {
-			let mac = host.mac
-			let reg = registration(mac)
-			// A registered host is never hidden (QmlBackend removes it from the hidden list)
-			let hidden = reg == nil && !mac.isEmpty && hidden.contains { $0.serverMac == mac }
-			let manualHost = manual.first { $0.registered && $0.registeredMac == mac && $0.host == host.address }
-			for m in manual where m.registered && m.registeredMac == mac && m.host == host.address {
-				shownManualIds.insert(m.id)
-			}
-			let id = mac.isEmpty ? "addr-" + host.address : macHex(mac)
-			let entry = HostEntry(id: id, source: .discovered, name: host.name, address: host.address, state: host.state,
-				isPS5: host.isPS5, mac: mac, registered: reg,
-				runningAppName: host.runningAppName.isEmpty ? nil : host.runningAppName)
-			items.append(Item(entry: entry, isDiscovered: true, isManual: manualHost != nil, manualHost: manualHost,
-				discovered: host, display: !hidden))
+		var pairedMacs = Set<Data>()
+		var linkedManualIds = Set<Int>()
+		for reg in registered {
+			let mac = reg.serverMac
+			guard !mac.isEmpty, pairedMacs.insert(mac).inserted else { continue }
+			let manuals = manual.filter { $0.registered && $0.registeredMac == mac }
+			linkedManualIds.formUnion(manuals.map(\.id))
+			// One console can answer at several addresses (LAN and VPN): prefer a manual address
+			let found = discovered.filter { $0.mac == mac }
+			let host = found.first { d in manuals.contains { $0.host == d.address } } ?? found.first
+			let address = host?.address ?? manuals.first?.host ?? lastSeen[mac] ?? ""
+			let source: HostEntry.Source = if host == nil, let m = manuals.first { .manual(id: m.id) } else { .discovered }
+			let entry = HostEntry(id: macHex(mac), source: source,
+				name: host?.name ?? reg.serverNickname, address: address, state: host?.state ?? .unknown,
+				isPS5: host?.isPS5 ?? reg.isPS5, mac: mac, registered: reg,
+				runningAppName: host.flatMap { $0.runningAppName.isEmpty ? nil : $0.runningAppName })
+			items.append(Item(entry: entry, isDiscovered: host != nil, isManual: !manuals.isEmpty,
+				manualHost: manuals.first, manualHosts: manuals, discovered: host, display: true))
 		}
-		for host in manual {
-			var name = host.host
-			var isPS5 = false
-			var mac = Data()
-			var reg: RegisteredHost?
-			if host.registered, let r = registration(host.registeredMac) {
-				reg = r
-				name = r.serverNickname
-				isPS5 = r.isPS5
-				mac = r.serverMac
-			}
-			let entry = HostEntry(id: "manual-\(host.id)", source: .manual(id: host.id), name: name, address: host.host,
-				state: .unknown, isPS5: isPS5, mac: mac, registered: reg)
-			items.append(Item(entry: entry, isDiscovered: false, isManual: true, manualHost: host, discovered: nil,
-				display: !shownManualIds.contains(host.id)))
+		var shownIds = Set<String>()
+		for host in discovered where !pairedMacs.contains(host.mac) {
+			let mac = host.mac
+			let id = mac.isEmpty ? "addr-" + host.address : macHex(mac)
+			guard shownIds.insert(id).inserted else { continue }
+			let isHidden = !mac.isEmpty && hidden.contains { $0.serverMac == mac }
+			let entry = HostEntry(id: id, source: .discovered, name: host.name, address: host.address, state: host.state,
+				isPS5: host.isPS5, mac: mac, registered: nil,
+				runningAppName: host.runningAppName.isEmpty ? nil : host.runningAppName)
+			items.append(Item(entry: entry, isDiscovered: true, isManual: false, manualHost: nil, discovered: host,
+				display: !isHidden))
+		}
+		for host in manual where !linkedManualIds.contains(host.id) {
+			// Unpaired, or linked to a pairing that was deleted
+			let entry = HostEntry(id: "manual-\(host.id)", source: .manual(id: host.id), name: host.host, address: host.host,
+				state: .unknown, isPS5: false, mac: Data(), registered: nil)
+			items.append(Item(entry: entry, isDiscovered: false, isManual: true, manualHost: host, manualHosts: [host],
+				discovered: nil, display: true))
 		}
 		return items
 	}
@@ -157,10 +175,14 @@ extension Hosts {
 
 		// MARK: The list
 
+		/// The last address that discovery reported for each console MAC in this app run. A paired
+		/// console that discovery lost keeps this address, so it can still be woken.
+		var lastSeenAddress: [Data: String] = [:]
+
 		/// All lines, also the ones that are not displayed.
 		var items: [Item] {
 			Hosts.merge(discovered: discovery.hosts, manual: settings.manualHosts,
-				registered: settings.registeredHosts, hidden: settings.hiddenHosts)
+				registered: settings.registeredHosts, hidden: settings.hiddenHosts, lastSeen: lastSeenAddress)
 		}
 
 		/// The lines the host list shows.
@@ -220,6 +242,9 @@ extension Hosts {
 
 		private func discoveryHostsUpdated() {
 			let hosts = discovery.hosts
+			for host in hosts where !host.mac.isEmpty && lastSeenAddress[host.mac] != host.address {
+				lastSeenAddress[host.mac] = host.address
+			}
 			for host in hosts where loggedHostIds.insert(host.hostId + host.address).inserted {
 				AppLog.app.info("Discovered \(host.isPS5 ? "PS5" : "PS4", privacy: .public) \(host.name, privacy: .private) at \(host.address, privacy: .private), state \(String(describing: host.state), privacy: .public)")
 				FileHandle.standardError.write(Data("[Tetsu] Discovered \(host.isPS5 ? "PS5" : "PS4") (\(host.state))\n".utf8))
@@ -238,6 +263,11 @@ extension Hosts {
 		func connect(_ item: Item) {
 			guard let registered = item.entry.registered else {
 				registRequest = RegistRequest(host: item.entry.address, ps5: item.entry.isPS5, item: item)
+				return
+			}
+			guard !item.entry.address.isEmpty else {
+				message = Message(title: "Console not found",
+					text: "Discovery has not found \(item.entry.name) on the network. Turn on the console and discovery, or add its address with \"Add Manual Host\".")
 				return
 			}
 			if item.isDiscovered && item.entry.state == .standby {
@@ -262,7 +292,7 @@ extension Hosts {
 
 		/// `QmlBackend::wakeUpHost` (`:871`).
 		func wake(_ item: Item) {
-			guard item.isRegistered else { return }
+			guard item.isRegistered, !item.entry.address.isEmpty else { return }
 			if !sendWakeup(item) {
 				AppLog.app.warning("Couldn't wakeup server")
 			}
@@ -286,10 +316,12 @@ extension Hosts {
 			}
 		}
 
-		/// `QmlBackend::deleteHost` (`:862`): removes the manual host of the line.
+		/// Removes the manual hosts of the line. A paired console keeps its pairing and its line.
 		func delete(_ item: Item) {
-			guard let id = item.manualHost?.id, id >= 0 else { return }
-			settings.manualHosts.removeAll { $0.id == id }
+			let hosts = item.manualHosts.isEmpty ? [item.manualHost].compactMap { $0 } : item.manualHosts
+			let ids = Set(hosts.map(\.id).filter { $0 >= 0 })
+			guard !ids.isEmpty else { return }
+			settings.manualHosts.removeAll { ids.contains($0.id) }
 		}
 
 		/// `QmlBackend::hideHost` (`:915`).

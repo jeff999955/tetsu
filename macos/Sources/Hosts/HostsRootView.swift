@@ -80,7 +80,7 @@ extension Hosts {
 				.onKeyPress(.downArrow) { moveSelection(1, in: items); return .handled }
 				.onKeyPress(.return) { if let item = selectedItem(items) { model.connect(item) }; return .handled }
 				.onKeyPress(characters: CharacterSet(charactersIn: "yY")) { _ in
-					if let item = selectedItem(items), item.isRegistered && !item.isDiscovered { model.wake(item) }
+					if let item = selectedItem(items), Hosts.canWake(item) { model.wake(item) }
 					return .handled
 				}
 				.onKeyPress(characters: CharacterSet(charactersIn: "nN")) { _ in
@@ -285,6 +285,11 @@ extension Hosts {
 		/// MainView.qml `deleteHost`: delete a manual host or hide a discovered unregistered host.
 		private func askRemove(_ item: Item) {
 			switch model.removeAction(item) {
+			case .delete where item.isRegistered:
+				confirm = Confirm(title: "Remove Address",
+					text: "Remove the manual address of this console?\n\nThe pairing stays. Delete the pairing in Settings > Consoles.") {
+					model.delete(item)
+				}
 			case .delete:
 				confirm = Confirm(title: "Delete Console", text: "Are you sure you want to delete this console?") {
 					model.delete(item)
@@ -298,6 +303,11 @@ extension Hosts {
 				break
 			}
 		}
+	}
+
+	/// A paired console that discovery does not see now, with an address to send the wakeup to.
+	static func canWake(_ item: Item) -> Bool {
+		item.isRegistered && !item.isDiscovered && !item.entry.address.isEmpty
 	}
 
 	/// F2 (NSF2FunctionKey): "Add Manual Host".
@@ -329,7 +339,7 @@ extension Hosts {
 						Text(item.entry.name)
 							.font(.title3.bold())
 					}
-					Text("Address: \(streamerMode ? "hidden" : item.entry.address)")
+					Text("Address: \(streamerMode ? "hidden" : item.entry.address.isEmpty ? "unknown" : item.entry.address)")
 					if !item.entry.mac.isEmpty {
 						Text("ID: \(streamerMode ? "hidden" : Hosts.macHex(item.entry.mac)) (\(item.isRegistered ? "registered" : "unregistered"))")
 					}
@@ -337,7 +347,7 @@ extension Hosts {
 						.foregroundStyle(.secondary)
 				}
 				VStack(alignment: .leading, spacing: 3) {
-					Text("State: \(stateText)")
+					Text("Status: \(item.statusText)")
 					if item.isDiscovered, let app = item.entry.runningAppName {
 						Text("App: \(app)")
 					}
@@ -349,13 +359,14 @@ extension Hosts {
 				VStack(alignment: .trailing, spacing: 6) {
 					switch removeAction {
 					case .delete:
-						Button("Delete", action: onRemove).help("Delete (N)")
+						Button(item.isRegistered ? "Remove Address" : "Delete", action: onRemove)
+							.help(item.isRegistered ? "Remove Address (N)" : "Delete (N)")
 					case .hide:
 						Button("Hide", action: onRemove).help("Hide (N)")
 					case nil:
 						EmptyView()
 					}
-					if item.isRegistered && !item.isDiscovered {
+					if Hosts.canWake(item) {
 						Button("Wake Up", action: onWake).help("Wake Up (Y)")
 					}
 					if item.isRegistered {
@@ -372,16 +383,9 @@ extension Hosts {
 			.accessibilityAddTraits(.isButton)
 		}
 
-		private var stateText: String {
-			switch item.entry.state {
-			case .ready: "ready"
-			case .standby: "standby"
-			case .unknown: "unknown"
-			}
-		}
-
 		private var stateColor: Color {
-			switch item.entry.state {
+			guard item.isDiscovered else { return .gray }
+			return switch item.entry.state {
 			case .ready: .blue
 			case .standby: .orange
 			case .unknown: .gray
