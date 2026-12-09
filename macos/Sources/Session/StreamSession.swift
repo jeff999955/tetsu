@@ -95,6 +95,8 @@ extension Session {
 		@ObservationIgnored let renderer = RendererSlot()
 		@ObservationIgnored let input: any ControllerStateSource
 		@ObservationIgnored private(set) var run: Run?
+		/// The stream through the Mac relay (iPad, Tetsu 1.1.0), instead of `run`.
+		@ObservationIgnored private(set) var relay: Relay.ClientRun?
 		@ObservationIgnored private var nextRunID = 1
 		@ObservationIgnored private var connected = false
 		/// When the first `chiaki_session_start` of this run happened (`connect_timer`).
@@ -129,12 +131,16 @@ extension Session {
 			#endif
 		}
 
-		var isRunning: Bool { run != nil }
+		var isRunning: Bool { run != nil || relay != nil }
 
 		// MARK: start / stop
 
 		func start(_ info: StreamConnectInfo) throws {
-			guard run == nil else { throw StartError.alreadyRunning }
+			guard run == nil, relay == nil else { throw StartError.alreadyRunning }
+			if info.viaRelay {
+				startRelay(info)
+				return
+			}
 			let config = Config(settings: settings, info: info)
 			let run = try Run(id: nextRunID, info: info, config: config, feedback: input.feedback, renderer: renderer)
 			nextRunID += 1
@@ -168,6 +174,12 @@ extension Session {
 		}
 
 		func stop(sleep: Bool) {
+			if let relay {
+				relay.stop(sleep: sleep)
+				teardownRelay()
+				state = .quit(StreamQuitReason(code: CHIAKI_QUIT_REASON_STOPPED))
+				return
+			}
 			guard let run else { return }
 			if sleep {
 				chiaki_session_goto_bed(run.session)
@@ -177,6 +189,10 @@ extension Session {
 		}
 
 		func goHome() {
+			if let relay {
+				relay.goHome()
+				return
+			}
 			guard let run else { return }
 			chiaki_session_go_home(run.session)
 		}
@@ -205,6 +221,7 @@ extension Session {
 		/// `SetAudioVolume`: 0 to 128 (SDL_MIX_MAXVOLUME).
 		func setAudioVolume(_ volume: Int) {
 			run?.audio.setVolume(volume)
+			relay?.audio.setVolume(volume)
 		}
 
 		/// Opens or closes the stream menu (`menuController.toggle`, with its 200 ms debounce).
@@ -227,6 +244,17 @@ extension Session {
 		}
 
 		private func updateStats() {
+			if let relay {
+				var s = stats
+				s.bitrateMbps = Double(relay.takeVideoBytes()) * 8 / PacketLossAverager.interval / 1_000_000
+				let r = renderer.stats()
+				s.framesDropped = Int(r.frames_dropped)
+				s.renderFps = r.render_fps
+				s.presentLatencyMs = r.present_latency_ms
+				s.decodeToPresentMs = r.decode_to_present_ms
+				if s != stats { stats = s }
+				return
+			}
 			guard let run, run.threadRunning else { return }
 			var s = stats
 			let conn = run.session.pointee.stream_connection
@@ -255,14 +283,84 @@ extension Session {
 		/// `RequestIDR` (streamsession.cpp:2102): asks the console for a key frame.
 		@discardableResult
 		func requestIDR() -> Bool {
+			if let relay {
+				relay.requestIDR()
+				return true
+			}
 			guard let run, run.threadRunning else { return false }
 			return run.requestIDR()
 		}
 
 		func setControllerState(_ state: ChiakiControllerState) {
+			if let relay {
+				relay.sendController(state)
+				return
+			}
 			guard let run, run.threadRunning else { return }
 			var state = state
 			chiaki_session_set_controller_state(run.session, &state)
+		}
+
+		// MARK: The Mac relay (Tetsu 1.1.0)
+
+		/// Streams through the Mac at `info.host`: the Mac holds the PS5 session and its pairing.
+		private func startRelay(_ info: StreamConnectInfo) {
+			let config = Config(settings: settings, info: info)
+			let relay = Relay.ClientRun(host: info.host, config: config, renderer: renderer)
+			self.relay = relay
+			relay.onEvent = { [weak self, weak relay] event in
+				guard let self, let relay, self.relay === relay else { return }
+				self.handleRelay(event, relay: relay)
+			}
+			lastInfo = info
+			host = info.host
+			displayMode = info.zoom ? .zoom : (info.stretch ? .stretch : .normal)
+			connected = false
+			loginPinRequested = false
+			loginPinIncorrect = false
+			cantDisplay = false
+			mutedState = true
+			allowUnmute = false
+			stats = StreamStats()
+			menuOpen = false
+			state = .connecting
+			connectStart = Date()
+			AppLog.app.notice("Relay: connecting to the Mac at \(info.host, privacy: .private) port \(Relay.port)")
+			relay.start()
+			startStatsTimer()
+			input.setStreaming(true, isPS5: true)
+		}
+
+		private func handleRelay(_ event: Relay.ClientEvent, relay: Relay.ClientRun) {
+			switch event {
+			case .connected:
+				connectStart = nil
+				connected = true
+				state = .streaming
+			case .quit(let reason):
+				teardownRelay()
+				state = .quit(reason)
+				if reason.isError {
+					Session.QuitAlert.show(reason)
+				}
+			case .rumble(let left, let right):
+				input.feedback.rumble(left: left, right: right)
+			case .audioFormat(let channels, let rate):
+				relay.audio.open(channels: channels, rate: rate, deviceName: settings.audioOutDevice)
+			}
+		}
+
+		private func teardownRelay() {
+			guard let relay else { return }
+			self.relay = nil
+			statsTimer?.invalidate()
+			statsTimer = nil
+			menuOpen = false
+			connected = false
+			connectStart = nil
+			relay.teardown()
+			input.feedback.rumble(left: 0, right: 0)
+			input.setStreaming(false, isPS5: false)
 		}
 
 		/// Ends the run in the order of the Qt destructor (streamsession.cpp:403-497). Safe to

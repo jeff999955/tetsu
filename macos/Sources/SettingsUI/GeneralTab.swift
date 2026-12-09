@@ -45,6 +45,24 @@ extension SettingsUI {
 						Toggle("", isOn: $settings.streamerMode)
 					}
 				}
+				#if os(macOS)
+				Section {
+					Row("Relay to iPad (port \(Relay.port))", default: "(Unchecked)",
+						help: "The iPad plays through this Mac: the Mac connects to the paired PS5 and forwards the stream without decoding it. On the iPad, use Play via Mac with this Mac's VPN address (for example its Tailscale IP).") {
+						Toggle("", isOn: Binding(
+							get: { settings.relayServerEnabled },
+							set: { on in
+								settings.relayServerEnabled = on
+								Relay.Server.shared.setEnabled(on)
+							}))
+					}
+					Row("Relay Status:") {
+						Text(Relay.Server.shared.status)
+							.lineLimit(2)
+							.textSelection(.enabled)
+					}
+				}
+				#endif
 			}
 			.formStyle(.grouped)
 		}

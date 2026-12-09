@@ -75,7 +75,7 @@ endif()
 
 # The version of the app Tetsu (docs/distribution/README.md, CON-703 and DEC-707). It goes into
 # both bundle version keys. lib/ keeps its own CHIAKI_VERSION (the root CMakeLists.txt).
-set(TETSU_VERSION "1.0.1")
+set(TETSU_VERSION "1.1.0")
 
 # Version header for the Swift side (CHIAKI_VERSION and TETSU_VERSION as Swift String constants)
 set(CHIAKI_MAC_GENERATED_INCLUDE "${CMAKE_CURRENT_BINARY_DIR}/generated")

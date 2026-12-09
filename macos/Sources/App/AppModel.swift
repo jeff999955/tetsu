@@ -39,6 +39,9 @@ final class AppModel: AppNavigating {
 		let input = Backends.makeInput(settings: settings)
 		self.input = input
 		session = makeStreamSession(settings: settings, input: input)
+
+		// Tetsu 1.1.0: relay the PS5 stream to the iPad if Settings > General turns it on
+		Relay.Server.shared.configure(settings: settings)
 	}
 
 	var isStreaming: Bool {
@@ -67,6 +70,7 @@ final class AppModel: AppNavigating {
 	}
 
 	func shutdown() {
+		Relay.Server.shared.shutdown()
 		if isStreaming {
 			session.stop(sleep: false)
 		}

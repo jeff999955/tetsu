@@ -83,6 +83,9 @@ public struct StreamConnectInfo: Sendable, Equatable {
 	public var fullscreen: Bool
 	public var zoom: Bool
 	public var stretch: Bool
+	/// True: `host` is a Mac running the Tetsu relay (iPad, Tetsu 1.1.0). The Mac holds the PS5
+	/// session and the pairing; `registKey` and `morning` are empty.
+	public var viaRelay = false
 
 	public init(target: ChiakiTarget, host: String, nickname: String, registKey: Data, morning: Data,
 		initialLoginPin: String = "", fullscreen: Bool = false, zoom: Bool = false, stretch: Bool = false) {
@@ -104,6 +107,14 @@ public struct StreamConnectInfo: Sendable, Equatable {
 	}
 
 	public var isPS5: Bool { chiaki_target_is_ps5(target) }
+
+	/// A stream through the Mac relay at `macHost`.
+	public static func relay(macHost: String) -> StreamConnectInfo {
+		var info = StreamConnectInfo(target: CHIAKI_TARGET_PS5_1, host: macHost, nickname: "PS5 via Mac",
+			registKey: Data(), morning: Data())
+		info.viaRelay = true
+		return info
+	}
 }
 
 /// A paired console, as host.cpp stores it (`registered_hosts.N.*`).

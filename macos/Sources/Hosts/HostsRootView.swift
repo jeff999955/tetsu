@@ -34,6 +34,8 @@ extension Hosts {
 		@State private var pinItem: Item?
 		@State private var showManualHost = false
 		@State private var showHidden = false
+		/// iPad: the "Play via Mac" sheet (Tetsu 1.1.0 relay).
+		@State private var showRelay = false
 		@FocusState private var listFocused: Bool
 		@Environment(\.openURL) private var openURL
 
@@ -146,6 +148,11 @@ extension Hosts {
 				HiddenHostsView(model: model)
 			}
 			#if os(iOS)
+			.sheet(isPresented: $showRelay) {
+				RelayConnectView(settings: settings) { address in
+					navigator.startStream(.relay(macHost: address))
+				}
+			}
 			// "Session has quit" (Session.QuitAlert): the stream screen is gone at .quit
 			.confirmationDialog("Session has quit", isPresented: Binding(
 				get: { Session.QuitDialogState.shared.message != nil },
@@ -237,6 +244,14 @@ extension Hosts {
 		@ToolbarContentBuilder
 		private var toolbar: some ToolbarContent {
 			ToolbarItemGroup(placement: .primaryAction) {
+				#if os(iOS)
+				Button {
+					showRelay = true
+				} label: {
+					Label("Play via Mac", systemImage: "desktopcomputer")
+				}
+				.help("Play through the Mac's PS5 session")
+				#endif
 				Button {
 					showManualHost = true
 				} label: {
