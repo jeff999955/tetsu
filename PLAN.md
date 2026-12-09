@@ -73,6 +73,7 @@ The agent must not reopen these.
 |---|---|
 | Targets | macOS, iOS and iPadOS. No tvOS. No visionOS. |
 | Distribution | **Open source, by sideloading.** Mac: a download from GitHub Releases. iPad: an `.ipa` that users sign and install themselves (for example with AltStore or SideStore). No App Store, no TestFlight. Sponsors are allowed. (DEC-702, 2026-12-05; replaces DEC-701 "TestFlight and the App Store", which replaced "None".) Open: OPN-702, OPN-703, OPN-704. |
+| App Store iPad app | **Tetsu Remote**, a new iPad app on the App Store (APS-001, owner 2026-12-09). It plays through the Mac relay: the Mac holds the PS5 session, the iPad gets the video, the sound and sends the controller. New code only, no code from chiaki-ng, `lib/` or `macos/`, so it is **MIT and free** (APS-002). Pairing once with a code shown on the Mac, then an encrypted link with a stored key (APS-003). The sideloaded Tetsu for iPad stays, with direct PS5 play (APS-004). DEC-702 (no App Store) stays for the AGPL apps. Plan: `docs/app-store/`. |
 | Protocol core & licence | **Stay AGPL-3.0 and keep `lib/` in C.** Do not rewrite `lib/` or `macos/` to escape AGPL (DEC-801, 2026-12-06; see §3.1 for the full cost ledger). |
 | Order | macOS ships first. The handheld work starts after that. **iPadOS is the second target.** (2026-12-04) No iPhone app: the owner does not want one (2026-12-05). |
 | iPadOS frontend | **SwiftUI, shared with the macOS app.** Reuse the existing views. Do not spend time on new UI design. (2026-12-04; replaces "iOS frontend: deferred".) |
@@ -129,6 +130,14 @@ Owner decision DEC-702, 2026-12-05: open source, by sideloading (see §4). It re
 
 DEC-705 (2026-12-05): the bundle ID is `com.yangchetseng.tetsu`, one ID for the Mac and the iPad.
 Plan: `docs/distribution/README.md`.
+
+### Step 8. App Store iPad app (Tetsu Remote)
+
+Owner decision APS-001 to APS-004, 2026-12-09 (see §4). Plan 12, topic code APS: `docs/app-store/README.md`.
+It builds on the Mac relay of branch `feature/mac-relay` (Tetsu 1.1.0, not merged).
+
+Acceptance: the owner pairs the iPad with the Mac once, streams the PS5 through the Mac over
+Tailscale with a DualSense, and Apple accepts the app in App Review.
 
 ## 6. Notes to verify
 
