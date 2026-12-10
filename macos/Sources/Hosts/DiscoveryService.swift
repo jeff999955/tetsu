@@ -3,9 +3,7 @@
 
 import Darwin
 import Foundation
-#if os(iOS)
 import Network
-#endif
 import Observation
 import CChiaki
 
@@ -117,10 +115,13 @@ extension Hosts {
 		private(set) var hosts: [DiscoveredHost] = []
 		/// True while the broadcast services run.
 		private(set) var isActive = false
-		/// True when Tetsu has no local network permission. macOS: a send failed with "Host is
-		/// down" or "No route to host", and no console answered for `localNetworkGraceSeconds`
-		/// after it. iPadOS: the permission probe was denied. A console that answers clears it.
+		/// True when Tetsu has no local network permission. The permission probe decides when it
+		/// can: denied shows the banner, granted never does. macOS without an answer from the
+		/// probe: a send failed with "Host is down" or "No route to host", and no console answered
+		/// for `localNetworkGraceSeconds` after it. A console that answers clears it.
 		private(set) var localNetworkProblem = false
+		/// The answer of the permission probe: true granted, false denied, nil not known yet.
+		private(set) var localNetworkPermission: Bool?
 
 		/// Called after `hosts` changed.
 		@ObservationIgnored var onHostsUpdated: (() -> Void)?
@@ -131,11 +132,9 @@ extension Hosts {
 		@ObservationIgnored private var ipv4: ServiceHandle?
 		@ObservationIgnored private var ipv6: ServiceHandle?
 		@ObservationIgnored private var manualServices: [String: ServiceHandle] = [:]
-		#if os(iOS)
 		/// A Bonjour browse while discovery runs: it shows the Local Network prompt at launch
 		/// (Apple TN3179) and tells if the permission is denied. Its type is in NSBonjourServices.
 		@ObservationIgnored private var permissionProbe: NWBrowser?
-		#endif
 		@ObservationIgnored private var manualAddresses: Set<String> = []
 		@ObservationIgnored private var resultsByService: [ObjectIdentifier: [DiscoveredHost]] = [:]
 		@ObservationIgnored private var localNetworkMessageLogged = false
@@ -182,12 +181,14 @@ extension Hosts {
 
 		/// A send failed with a local network error. Starts the wait if no console answered.
 		private func noteSendError() {
+			// The probe said granted: the send failed for another reason (a console that is off)
+			guard localNetworkPermission != true else { return }
 			guard hosts.isEmpty, !localNetworkProblem, sendErrorCheck == nil else { return }
 			sendErrorCheck = Task { @MainActor [weak self] in
 				try? await Task.sleep(for: .seconds(DiscoveryService.localNetworkGraceSeconds))
 				guard let self, !Task.isCancelled else { return }
 				self.sendErrorCheck = nil
-				guard DiscoveryService.shouldShowLocalNetworkProblem(
+				guard self.localNetworkPermission != true, DiscoveryService.shouldShowLocalNetworkProblem(
 					secondsSinceError: DiscoveryService.localNetworkGraceSeconds,
 					active: self.isActive, consoleAnswered: !self.hosts.isEmpty) else { return }
 				self.noteLocalNetworkProblem()
@@ -219,8 +220,8 @@ extension Hosts {
 				// CON-606: no broadcast on iPadOS (it needs the multicast entitlement). Discovery is
 				// the unicast probes of the manual services alone (Platform/iOS/Hosts).
 				isActive = true
-				startPermissionProbe()
 				#endif
+				startPermissionProbe()
 				syncManualServices()
 			} else {
 				guard isActive || ipv4 != nil || ipv6 != nil || !manualServices.isEmpty else { return }
@@ -233,10 +234,8 @@ extension Hosts {
 				}
 				manualServices = [:]
 				resultsByService = [:]
-				#if os(iOS)
 				permissionProbe?.cancel()
 				permissionProbe = nil
-				#endif
 				sendErrorCheck?.cancel()
 				sendErrorCheck = nil
 				isActive = false
@@ -313,7 +312,6 @@ extension Hosts {
 			publish()
 		}
 
-		#if os(iOS)
 		/// The browse is ready: permission granted. It waits with PolicyDenied: permission denied.
 		private func startPermissionProbe() {
 			guard permissionProbe == nil else { return }
@@ -330,7 +328,18 @@ extension Hosts {
 				}
 				guard let denied else { return }
 				CallbackBox.toMain {
-					self?.localNetworkProblem = denied
+					guard let self else { return }
+					if self.localNetworkPermission != !denied {
+						AppLog.app.notice("Local Network permission probe: \(denied ? "denied" : "granted", privacy: .public)")
+					}
+					self.localNetworkPermission = !denied
+					if denied {
+						self.noteLocalNetworkProblem()
+					} else {
+						self.localNetworkProblem = false
+						self.sendErrorCheck?.cancel()
+						self.sendErrorCheck = nil
+					}
 				}
 			}
 			probe.start(queue: .main)
@@ -342,7 +351,6 @@ extension Hosts {
 			if case .dns(let code) = error { return code == -65570 }
 			return false
 		}
-		#endif
 
 		private func publish() {
 			var result: [DiscoveredHost] = []

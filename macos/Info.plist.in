@@ -32,6 +32,10 @@
 	<string>NSApplication</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Tetsu finds and connects to your PlayStation on the local network.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_tetsu._tcp</string>
+	</array>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>For mic support, Tetsu requires access to your microphone.</string>
 </dict>

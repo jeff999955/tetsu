@@ -116,6 +116,13 @@ extension Hosts {
 		return result == hidden ? nil : result
 	}
 
+	/// The message when a console does not wake up.
+	static let wakeNoAnswerText = """
+		Wake Up works only when the PS5 is in rest mode. If the PS5 is fully off, turn it on with its power button.
+
+		To wake it from rest mode, turn on these settings on the PS5: Settings > System > Power Saving > Features Available in Rest Mode > Stay Connected to the Internet, and Enable Turning On PS5 from Network.
+		"""
+
 	/// A message for the user (`QmlBackend::error`).
 	struct Message: Identifiable, Equatable {
 		let id = UUID()
@@ -293,8 +300,36 @@ extension Hosts {
 		/// `QmlBackend::wakeUpHost` (`:871`).
 		func wake(_ item: Item) {
 			guard item.isRegistered, !item.entry.address.isEmpty else { return }
-			if !sendWakeup(item) {
+			guard sendWakeup(item) else {
 				AppLog.app.warning("Couldn't wakeup server")
+				return
+			}
+			watchWake(item)
+		}
+
+		@ObservationIgnored private var wakeWatch: Task<Void, Never>?
+
+		/// After Wake Up: sends the wakeup again every second until discovery sees the console.
+		/// If it does not appear in `wakeupWaitSeconds`, tells the user why (a PS5 that is fully
+		/// off, or rest mode without network wake). Needs discovery, which is how Tetsu sees it.
+		private func watchWake(_ item: Item) {
+			guard discovery.isActive, let registered = item.entry.registered else { return }
+			let mac = item.entry.mac
+			let name = item.entry.name
+			let host = item.entry.address
+			wakeWatch?.cancel()
+			wakeWatch = Task { @MainActor [weak self] in
+				let start = Date()
+				while Date().timeIntervalSince(start) < Hosts.wakeupWaitSeconds {
+					try? await Task.sleep(for: .seconds(Hosts.wakeupResendSeconds))
+					guard let self, !Task.isCancelled else { return }
+					if self.items.contains(where: { $0.entry.mac == mac && $0.isDiscovered }) { return }
+					try? self.discovery.sendWakeup(host: host, registKey: registered.rpRegistKey, ps5: registered.isPS5)
+				}
+				guard let self, !Task.isCancelled,
+					!self.items.contains(where: { $0.entry.mac == mac && $0.isDiscovered }) else { return }
+				AppLog.app.notice("Wake Up: no answer from the console in \(Int(Hosts.wakeupWaitSeconds)) s")
+				self.message = Message(title: "No answer from \(name)", text: Hosts.wakeNoAnswerText)
 			}
 		}
 
