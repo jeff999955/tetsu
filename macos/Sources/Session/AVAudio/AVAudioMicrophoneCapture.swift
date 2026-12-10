@@ -230,8 +230,16 @@ extension Session {
 			lock.withLock { self.converter = converter }
 			let tapFrames = AVAudioFrameCount(max(256, Double(blockFrames) * hardware.sampleRate / rate))
 			do {
-				try input.installAudioTap(onBus: 0, bufferSize: tapFrames, format: nil) { [weak self] buffer, _ in
-					self?.deliver(buffer, converter: converter)
+				if #available(macOS 27.0, iOS 27.0, *) {
+					try input.installAudioTap(onBus: 0, bufferSize: tapFrames, format: nil) { [weak self] buffer, _ in
+						self?.deliver(AVAudioPCMBuffer(copying: buffer), converter: converter)
+					}
+				} else {
+					// macOS 26: the tap API before the throwing one. The buffer is only valid in
+					// the block; `deliver` converts it there, under the lock.
+					input.installTap(onBus: 0, bufferSize: tapFrames, format: nil) { [weak self] buffer, _ in
+						self?.deliver(buffer, converter: converter)
+					}
 				}
 			} catch {
 				AppLog.app.error("Microphone: failed to install the tap: \(error.localizedDescription, privacy: .public)")
@@ -242,8 +250,7 @@ extension Session {
 		}
 
 		/// On the tap thread.
-		private func deliver(_ buffer: AVReadOnlyAudioPCMBuffer, converter: S16Converter) {
-			let pcm = AVAudioPCMBuffer(copying: buffer)
+		private func deliver(_ pcm: AVAudioPCMBuffer, converter: S16Converter) {
 			lock.withLock {
 				// `close` clears `capture` under this lock: no delivery after it returns
 				guard !muted, let capture, self.converter === converter else { return }

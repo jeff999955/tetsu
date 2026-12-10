@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/jeff999955/tetsu/releases"><img alt="Download" src="https://img.shields.io/github/v/release/jeff999955/tetsu?label=download&color=4c8dff"></a>
-  <img alt="macOS 27+" src="https://img.shields.io/badge/macOS-27%2B-222?logo=apple">
+  <img alt="macOS 26+" src="https://img.shields.io/badge/macOS-26%2B-222?logo=apple">
   <img alt="iPadOS 27+" src="https://img.shields.io/badge/iPadOS-27%2B-222?logo=apple">
   <img alt="Apple Silicon" src="https://img.shields.io/badge/Apple%20Silicon-only-222">
   <a href="COPYING"><img alt="AGPL-3.0" src="https://img.shields.io/badge/licence-AGPL--3.0-blue"></a>
@@ -106,7 +106,7 @@ The same frame, zoomed in: Tetsu on the left, the PS5's own screenshot on the ri
 
 ### Requirements
 
-- Mac with Apple Silicon, macOS 27 or later. Or an iPad with M1 or later, iPadOS 27 or later.
+- Mac with Apple Silicon, macOS 26 or later. Or an iPad with M1 or later, iPadOS 27 or later.
 - A PS5 on the same network. Away from home, use your own VPN and add the console as a manual host.
 
 ### Problems?

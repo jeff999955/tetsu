@@ -99,7 +99,8 @@ for macOS, iOS and iPadOS. Read these first:
 
 ## 5. Facts that often matter
 
-- Minimum macOS is **27.0**, fixed. Apple Silicon only. No signing.
+- Minimum macOS is **26.0** (owner, 2026-12-10; was 27.0). Minimum iPadOS is 27.0. Apple Silicon only.
+  A macOS 27 API needs an `if #available(macOS 27.0, *)` fallback: the build now checks it.
 - No vcpkg. The fork builds its own pinned libraries (`cmake/Dependencies.cmake`). The other
   libraries come from Homebrew (`scripts/build-macos.sh -h`).
 - Home network only: remote play over the internet is being removed. Players outside the

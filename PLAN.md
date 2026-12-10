@@ -85,7 +85,7 @@ The agent must not reopen these.
 | Upstream | **Hard fork.** The fork branches away from `streetpea/chiaki-ng` and does not rebase onto it. The owner accepts every future PS5 firmware change as his own work. |
 | Architecture | Apple Silicon. The owner has no Intel Mac. |
 | Network scope | Home network only. Remote play over the internet (PSN hole punching, RUDP, PSN auto-registration) is dropped. Anyone playing from outside reaches the PS5 over their own VPN (for example Tailscale) with a manual host address. (2026-12-03) |
-| Minimum macOS | macOS 27.0, fixed. Compatibility with older macOS is not a goal for now. (2026-12-03) |
+| Minimum macOS | **macOS 26.0** (owner, 2026-12-10: the owner's Mac mini runs macOS 26). Was 27.0 (2026-12-03). The macOS 27 sound APIs keep a macOS 26 fallback behind `#available`. iPadOS stays 27.0. |
 | Dependencies | No vcpkg. The fork builds its own pinned libraries from source. Qt comes from Qt's official binaries or a self-built Qt, supplied by the developer. (2026-12-03) |
 
 ## 5. Instructions

@@ -1,11 +1,19 @@
 
 cmake_minimum_required(VERSION 3.10)
 
-# One fixed minimum macOS (owner decision 2026-12-03: macOS 27, no older Macs), set before
-# project() so every target and Info.plist use it. Fixed, not read from sw_vers, so the
-# result does not depend on the build machine. iOS and iPadOS builds
-# (CMAKE_SYSTEM_NAME=iOS, scripts/build-ipados.sh) use the same number: iPadOS 27.0.
-set(CMAKE_OSX_DEPLOYMENT_TARGET "27.0" CACHE STRING "Minimum macOS or iOS version" FORCE)
+# One fixed minimum OS, set before project() so every target and Info.plist use it. Fixed, not
+# read from sw_vers, so the result does not depend on the build machine.
+# macOS 26.0 (owner decision 2026-12-10; was 27.0 from 2026-12-03). iPadOS stays 27.0
+# (CMAKE_SYSTEM_NAME=iOS, scripts/build-ipados.sh).
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+	set(CMAKE_OSX_DEPLOYMENT_TARGET "27.0" CACHE STRING "Minimum macOS or iOS version" FORCE)
+else()
+	set(CMAKE_OSX_DEPLOYMENT_TARGET "26.0" CACHE STRING "Minimum macOS or iOS version" FORCE)
+	# The Ninja generator passes no -target to swiftc: without this, Swift builds for the build
+	# Mac's own macOS and never checks the availability of newer APIs.
+	set(CMAKE_Swift_COMPILER_TARGET "arm64-apple-macosx${CMAKE_OSX_DEPLOYMENT_TARGET}" CACHE STRING
+		"Swift target triple" FORCE)
+endif()
 
 project(chiaki)
 

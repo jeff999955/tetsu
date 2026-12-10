@@ -327,13 +327,13 @@ extension Session {
 					// and 4 stay channels 3 and 4 (the owner felt nothing through the mixer,
 					// task TSK-613 step 5). The mixer applied no volume: `push` scales the sound.
 					// Do not touch `mainMixerNode` here: that connects it to the output.
-					try engine.connectNode(source, to: engine.outputNode, format: sourceFormat)
+					try Self.connect(engine, source, to: engine.outputNode, format: sourceFormat)
 					Self.setIdentityChannelMap(engine.outputNode)
 				} else {
-					try engine.connectNode(source, to: engine.mainMixerNode, format: format)
+					try Self.connect(engine, source, to: engine.mainMixerNode, format: format)
 				}
 				#else
-				try engine.connectNode(source, to: engine.mainMixerNode, format: format)
+				try Self.connect(engine, source, to: engine.mainMixerNode, format: format)
 				#endif
 				engine.prepare()
 				try engine.start()
@@ -570,6 +570,16 @@ extension Session {
 		}
 		#endif
 
+		/// `connectNode` (macOS 27, throws) or, on macOS 26, `connect` (no error to catch).
+		static func connect(_ engine: AVAudioEngine, _ node: AVAudioNode, to target: AVAudioNode,
+			format: AVAudioFormat?) throws {
+			if #available(macOS 27.0, iOS 27.0, *) {
+				try engine.connectNode(node, to: target, format: format)
+			} else {
+				engine.connect(node, to: target, format: format)
+			}
+		}
+
 		#if os(macOS)
 		/// The named device went away (`AudioDevices.AliveWatch`, on a global queue).
 		private func deviceLost(_ device: AudioDeviceID) {
@@ -602,12 +612,16 @@ extension Session {
 		/// Sets the Core Audio device of `node` (the engine's output or input node). Call it
 		/// before the first use of the node's format. Shared with `AVAudioMicrophoneCapture`.
 		static func setDevice(_ device: AudioDeviceID, on node: AVAudioIONode) -> Bool {
-			node.withAudioUnit { unit -> Bool in
+			func set(_ unit: AudioUnit?) -> Bool {
 				guard let unit else { return false }
 				var id = device
 				return AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
 					&id, UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr
 			}
+			if #available(macOS 27.0, *) {
+				return node.withAudioUnit { set($0) }
+			}
+			return set(node.audioUnit)
 		}
 		#endif
 	}
