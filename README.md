@@ -1,3 +1,5 @@
+> **Archived.** chiaki-ng 2.0 now ships an official native app for iPhone/iPad on the App Store (Mac in beta): https://chiaki-ng.github.io/chiaki-ng/apple/ — use that. Tetsu was a fork built before it existed; future feature work belongs upstream in chiaki-ng 2.0. This repo stays as-is for reference.
+
 <p align="center">
   <img src="macos/Resources/AppIcon/AppIcon-1024.png" width="160" alt="Tetsu icon">
 </p>
@@ -24,7 +26,7 @@
 ---
 
 Sony's PS Remote Play app on iPad cannot take a console address, so your
-WireGuard/Tailscale tunnel does not help. chiaki-ng has no iPad app.
+WireGuard/Tailscale tunnel does not help. chiaki-ng 2.0 now has an official iPad app, but away-from-home goes through PSN and its docs say to turn off VPN.
 Tetsu lets you add the PS5 by IP and play from anywhere your VPN reaches —
 no port forwarding, no PSN relay.
 
@@ -65,9 +67,9 @@ and play from anywhere your tunnel reaches.
 
 |  | Sony PS Remote Play (iPad) | chiaki-ng | Tetsu |
 |---|---|---|---|
-| iPad app | Yes | No | **Yes** |
-| Manual host/IP on iPad | No | No iPad app | **Yes** |
-| Play over your own VPN on iPad | No | No iPad app | **Yes** |
+| iPad app | Yes | Yes (2.0, App Store) | **Yes** |
+| Manual host/IP on iPad | No | No | **Yes** |
+| Play over your own VPN on iPad | No | No (PSN internet) | **Yes** |
 | Port forwarding needed with your own VPN | n/a | Desktop: no | **No** |
 | Apple Silicon hardware decode + Metal | n/a | No | **Yes** |
 
