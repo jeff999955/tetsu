@@ -5,7 +5,8 @@
 <h1 align="center">Tetsu</h1>
 
 <p align="center">
-  <b>Play your PS5 on your Mac and iPad. Open, adjustable, and reachable over your own VPN.</b>
+  <b>Play your PS5 on your iPad over your own VPN.</b><br>
+  Manual host/IP, no port forwarding. Mac too.
 </p>
 
 <p align="center">
@@ -22,9 +23,18 @@
 
 ---
 
-Tetsu is a remote play client written from the ground up for Apple devices. No Qt, no FFmpeg,
-no Vulkan layers: just SwiftUI, VideoToolbox and Metal, so it feels like a Mac app and an iPad
-app, not a port.
+Sony's PS Remote Play app on iPad cannot take a console address, so your
+WireGuard/Tailscale tunnel does not help. chiaki-ng has no iPad app.
+Tetsu lets you add the PS5 by IP and play from anywhere your VPN reaches —
+no port forwarding, no PSN relay.
+
+Built for Apple Silicon: hardware video decode, Metal rendering, optional AI upscaling.
+No Qt, no FFmpeg, no Vulkan layers.
+
+**Get it:** [Mac DMG / iPad IPA — latest release](https://github.com/jeff999955/tetsu/releases)
+Requirements: Apple Silicon Mac on macOS 26+, or M1+ iPad on iPadOS 27+
+(sideloaded via AltStore/SideStore, 7-day refresh on a free Apple ID).
+Free, open source (AGPL-3.0), no tracking. Fork of chiaki-ng.
 
 ## Contents
 
@@ -52,6 +62,14 @@ type an address, so a WireGuard or Tailscale tunnel does not help.
 
 Tetsu lets you add the console by its IP address. Connect your VPN, add the PS5's address once,
 and play from anywhere your tunnel reaches.
+
+|  | Sony PS Remote Play (iPad) | chiaki-ng | Tetsu |
+|---|---|---|---|
+| iPad app | Yes | No | **Yes** |
+| Manual host/IP on iPad | No | No iPad app | **Yes** |
+| Play over your own VPN on iPad | No | No iPad app | **Yes** |
+| Port forwarding needed with your own VPN | n/a | Desktop: no | **No** |
+| Apple Silicon hardware decode + Metal | n/a | No | **Yes** |
 
 ### 🔍 Transparent
 
